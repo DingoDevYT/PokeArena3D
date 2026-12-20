@@ -1,0 +1,154 @@
+{
+ "pm0342_00_00-BodyASpc02": {
+  "tex": "models/home/342/BodyA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0342_00_00-BodyADesukarnVco": {
+  "tex": "models/home/342/BodyA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0342_00_00-BodyBSpc": {
+  "tex": "models/home/342/BodyB_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0342_00_00-BodyBSpcVco": {
+  "tex": "models/home/342/BodyB_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0342_00_00-BodyASpcVco": {
+  "tex": "models/home/342/BodyA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0342_00_00-BodyASpc03": {
+  "tex": "models/home/342/BodyA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0342_00_00-Eye": {
+  "tex": "models/home/342/Eye_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   -0.5,
+   0
+  ],
+  "colorBaseU": -0.5,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0342_00_00-BodyASpc": {
+  "tex": "models/home/342/BodyA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ }
+}

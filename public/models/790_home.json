@@ -1,0 +1,162 @@
+{
+ "pm0790_00_00-SmokeCore": {
+  "tex": "models/home/790/BodyA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   1,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": null,
+  "cull": null,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": [
+   1.1731184,
+   1.1731184,
+   1.1731184
+  ],
+  "layerColor": [
+   1.0000067,
+   1.0000067,
+   1.0000067
+  ]
+ },
+ "pm0790_00_00-SmokeMask": {
+  "tex": "models/home/790/BodyA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   1,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": null,
+  "cull": null,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0790_00_00-BodyStarVco": {
+  "tex": "models/home/790/ScrollA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   1,
+   3
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 2,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0790_00_00-BodyBVco": {
+  "tex": "models/home/790/BodyB_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0790_00_00-BodyDVco": {
+  "tex": "models/home/790/BodyD_col.png",
+  "uvIndex": 0,
+  "scale": [
+   1,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0790_00_00-BodyAVco": {
+  "tex": "models/home/790/BodyA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": {
+   "enable": 1,
+   "uvIndex": 0,
+   "guid": "b62b36d5630a6c540b5c664c352355a0",
+   "scale": [
+    2,
+    1
+   ],
+   "offset": [
+    0,
+    0
+   ],
+   "base": [
+    0,
+    0
+   ],
+   "priority": 0,
+   "overLerp": 0,
+   "tex": "models/home/790/BodyA_lyc.png"
+  },
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0790_00_00-BodyCVco": {
+  "tex": "models/home/790/BodyC_col.png",
+  "uvIndex": 0,
+  "scale": [
+   1,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 1,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ }
+}

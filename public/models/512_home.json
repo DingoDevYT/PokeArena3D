@@ -1,0 +1,154 @@
+{
+ "pm0512_00_00-BodyB": {
+  "tex": "models/home/512/BodyB_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0512_00_00-BodyBVco": {
+  "tex": "models/home/512/BodyB_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0512_00_00-BodyAVco": {
+  "tex": "models/home/512/BodyA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0512_00_00-LEye": {
+  "tex": "models/home/512/Eye_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   -0.5,
+   0
+  ],
+  "colorBaseU": -0.5,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": {
+   "enable": 1,
+   "uvIndex": 0,
+   "guid": "123032a910eb92b4486533fae524d9d3",
+   "scale": [
+    4,
+    4
+   ],
+   "offset": [
+    0,
+    0
+   ],
+   "base": [
+    0,
+    0
+   ],
+   "priority": 1,
+   "overLerp": 1,
+   "tex": "models/home/512/Iris_lyc.png"
+  },
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0512_00_00-REye": {
+  "tex": "models/home/512/Eye_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   -0.5,
+   0
+  ],
+  "colorBaseU": -0.5,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": {
+   "enable": 1,
+   "uvIndex": 0,
+   "guid": "123032a910eb92b4486533fae524d9d3",
+   "scale": [
+    4,
+    4
+   ],
+   "offset": [
+    0,
+    0
+   ],
+   "base": [
+    0,
+    0
+   ],
+   "priority": 1,
+   "overLerp": 1,
+   "tex": "models/home/512/Iris_lyc.png"
+  },
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0512_00_00-BodyA": {
+  "tex": "models/home/512/BodyA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ }
+}

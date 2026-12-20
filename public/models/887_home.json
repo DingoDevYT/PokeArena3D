@@ -1,0 +1,268 @@
+{
+ "pm0887_00_00-BodyA00": {
+  "tex": "models/home/887/BodyA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": {
+   "enable": 1,
+   "uvIndex": 1,
+   "guid": "04d300effd8af34409e4f970febbcee2",
+   "scale": [
+    1,
+    1
+   ],
+   "offset": [
+    0,
+    0
+   ],
+   "base": [
+    0,
+    0
+   ],
+   "priority": 0,
+   "overLerp": 1,
+   "tex": "models/home/887/BodyA_lyc.png"
+  },
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0887_00_00-BodyAVco00": {
+  "tex": "models/home/887/BodyA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0887_00_00-BodyA01": {
+  "tex": "models/home/887/BodyA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": {
+   "enable": 1,
+   "uvIndex": 1,
+   "guid": "04d300effd8af34409e4f970febbcee2",
+   "scale": [
+    1,
+    1
+   ],
+   "offset": [
+    0,
+    0
+   ],
+   "base": [
+    0,
+    0
+   ],
+   "priority": 0,
+   "overLerp": 1,
+   "tex": "models/home/887/BodyA_lyc.png"
+  },
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0887_00_00-ALEye": {
+  "tex": "models/home/887/EyeA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   -0.5,
+   0
+  ],
+  "colorBaseU": -0.5,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": {
+   "enable": 1,
+   "uvIndex": 0,
+   "guid": "f8963f255fca2bb499f85a5dce97b16d",
+   "scale": [
+    4,
+    4
+   ],
+   "offset": [
+    0,
+    0
+   ],
+   "base": [
+    0,
+    0
+   ],
+   "priority": 1,
+   "overLerp": 1,
+   "tex": "models/home/887/Iris_lyc.png"
+  },
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0887_00_00-AREye": {
+  "tex": "models/home/887/EyeA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   -0.5,
+   0
+  ],
+  "colorBaseU": -0.5,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": {
+   "enable": 1,
+   "uvIndex": 0,
+   "guid": "f8963f255fca2bb499f85a5dce97b16d",
+   "scale": [
+    4,
+    4
+   ],
+   "offset": [
+    0,
+    0
+   ],
+   "base": [
+    0,
+    0
+   ],
+   "priority": 1,
+   "overLerp": 1,
+   "tex": "models/home/887/Iris_lyc.png"
+  },
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0887_00_00-BodyB00": {
+  "tex": "models/home/887/BodyB_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0887_00_00-BodyB01": {
+  "tex": "models/home/887/BodyB_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0887_00_00-BEye": {
+  "tex": "models/home/887/EyeB_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   -0.5,
+   0
+  ],
+  "colorBaseU": -0.5,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0887_00_00-CEye": {
+  "tex": "models/home/887/EyeB_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   -0.5,
+   0
+  ],
+  "colorBaseU": -0.5,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0887_00_00-BodyAVco01": {
+  "tex": "models/home/887/BodyA_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 1,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ }
+}

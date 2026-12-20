@@ -1,0 +1,30 @@
+{
+  "name": "pokearena3d",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "postinstall": "node -e \"require('fs').cpSync('node_modules/three/examples/jsm/libs/draco/gltf','public/draco',{recursive:true})\"",
+    "import-assets": "node tools/import-assets.mjs",
+    "sim-check": "node tools/sim-check.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "fetch-sprites": "node tools/fetch-sprites.mjs",
+    "import-ui": "node tools/import-ui.mjs"
+  },
+  "dependencies": {
+    "peerjs": "^1.5.4",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "@types/three": "^0.187.0",
+    "draco3dgltf": "^1.5.9",
+    "meshoptimizer": "^1.3.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.8"
+  }
+}

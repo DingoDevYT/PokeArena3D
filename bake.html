@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PokeArena3D bake</title>
+<style>
+  html, body { margin: 0; background: #2a3140; color: #eee; font: 12px system-ui, sans-serif; }
+  #c { width: 512px; height: 512px; display: block; background: repeating-conic-gradient(#3a4250 0 25%, #4a5260 0 50%) 0 0 / 32px 32px; }
+  #sheet { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; }
+  #sheet figure { margin: 0; width: 128px; text-align: center; }
+  #sheet img { width: 128px; height: 128px; background: #b9d3f0; border-radius: 12px; display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="512" height="512"></canvas>
+<div id="log"></div>
+<div id="sheet"></div>
+<script type="module" src="/src/bake.ts"></script>
+</body>
+</html>

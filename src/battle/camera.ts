@@ -1,0 +1,157 @@
+import { PerspectiveCamera, Plane, Ray, Vector3 } from 'three/webgpu';
+import { Input } from '../game/input';
+import { PX, sx, sy } from '../game/coords';
+import type { MonView } from './mon';
+
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+/* Low over-the-shoulder camera behind your Pokemon. Free aim: mouse / right stick turn it, and moves fire at whatever
+   is under the crosshair (screen centre). Lock-on (Tab / middle mouse / R3): the camera swings to keep the foe framed
+   and the aim snaps to them; small mouse movement nudges the aim off them within a cone. Shake and the "punch" zoom
+   come from the sim's B.cam (decayed here, as the 2D camera did). */
+export class TPSCamera {
+  readonly cam: PerspectiveCamera;
+  yaw = 0;          // direction the camera looks along: (sin yaw, 0, cos yaw)
+  pitch = 0.3;
+  locked = false;
+  private lockOff = 0;
+  private dist = 6;
+  private pos = new Vector3();
+  private look = new Vector3();
+  private shakeV = new Vector3();
+  readonly aimWorld = new Vector3();
+  readonly aimDir = { x: 1, y: 0 }; // sim-space unit aim
+  private ray = new Ray();
+  private plane = new Plane(new Vector3(0, 1, 0), -0.9);
+  private tmp = new Vector3();
+  private baseFov = 62;
+  zoom = 1; // wheel
+
+  constructor(aspect: number) {
+    this.cam = new PerspectiveCamera(this.baseFov, aspect, 0.1, 900);
+  }
+
+  /** Face the foe at the start of a fight. */
+  reset(me: MonView, foe: MonView) {
+    this.yaw = Math.atan2(foe.root.position.x - me.root.position.x, foe.root.position.z - me.root.position.z);
+    this.pitch = 0.28; this.place(me, 1, 1); this.orbitInit = false;
+  }
+
+  toggleLock() { this.locked = !this.locked; this.lockOff = 0; }
+
+  update(dt: number, me: MonView, foe: MonView, b: Battle, half: { x: number; z: number }, freeLook: boolean) {
+    const L = Input.look;
+    this.zoom = clamp(this.zoom + Input.wheel * 0.08, 0.7, 1.6);
+    const foeAlive = !activeMon(foe.side).fainted && foe.side.ent.hidden <= 0;
+    if (this.locked && !foeAlive) this.locked = false;
+    if (freeLook) {
+      if (this.locked) {
+        // swing behind me toward the foe; the mouse only nudges the aim off them
+        const want = Math.atan2(foe.root.position.x - me.root.position.x, foe.root.position.z - me.root.position.z);
+        this.yaw += angDiff(want, this.yaw) * (1 - Math.exp(-dt * 6));
+        this.lockOff = clamp((this.lockOff + L.dx + L.sx * dt) * Math.exp(-dt * 1.5), -0.55, 0.55);
+        const d = Math.hypot(foe.root.position.x - me.root.position.x, foe.root.position.z - me.root.position.z);
+        const wantPitch = clamp(0.42 - d * 0.012, 0.14, 0.42);
+        this.pitch += (wantPitch - this.pitch) * (1 - Math.exp(-dt * 3));
+      } else {
+        this.yaw -= L.dx + L.sx * dt;
+        this.pitch = clamp(this.pitch + L.dy + L.sy * dt, -0.25, 1.05);
+      }
+    }
+    this.place(me, dt, this.zoom);
+
+    // shake + punch from the sim (decay as render.js updateCamera did)
+    const c = b.cam;
+    c.punch = Math.max(0, c.punch - dt * 0.8);
+    c.shake = Math.max(0, c.shake - dt * 30);
+    const sh = c.shake / PX * 0.35;
+    this.shakeV.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
+    this.cam.position.copy(this.pos).add(this.shakeV);
+    this.cam.lookAt(this.look);
+    const fov = this.baseFov * (1 - c.punch * 0.22);
+    if (Math.abs(this.cam.fov - fov) > 0.01) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
+
+    // aim: the crosshair ray onto a plane at body height; locked = at the foe (plus the nudge)
+    this.cam.updateMatrixWorld();
+    const mp = me.root.position;
+    if (this.locked) {
+      const a = Math.atan2(foe.root.position.x - mp.x, foe.root.position.z - mp.z) - this.lockOff;
+      this.aimWorld.set(mp.x + Math.sin(a) * 10, 0.9, mp.z + Math.cos(a) * 10);
+      if (Math.abs(this.lockOff) < 0.02) this.aimWorld.copy(foe.root.position).setY(0.9);
+    } else {
+      this.ray.origin.copy(this.cam.position);
+      this.cam.getWorldDirection(this.ray.direction);
+      const hit = this.ray.intersectPlane(this.plane, this.tmp);
+      if (!hit || hit.distanceTo(this.cam.position) > 120) this.aimWorld.copy(this.cam.position).addScaledVector(this.ray.direction, 120).setY(0.9);
+      else this.aimWorld.copy(hit);
+      // too close (looking at my own feet): aim along the view instead
+      if (Math.hypot(this.aimWorld.x - mp.x, this.aimWorld.z - mp.z) < 1.2) this.aimWorld.set(mp.x + Math.sin(this.yaw) * 10, 0.9, mp.z + Math.cos(this.yaw) * 10);
+    }
+    const dx = this.aimWorld.x - mp.x, dz = this.aimWorld.z - mp.z, l = Math.hypot(dx, dz) || 1;
+    this.aimDir.x = dx / l; this.aimDir.y = dz / l;
+    void half;
+  }
+
+  /** Title-screen demo: a slow side-on orbit framing both fighters. */
+  orbit(dt: number, a: MonView, b: MonView) {
+    this.orbitT = (this.orbitT ?? 0) + dt;
+    const pa = a.root.position, pb = b.root.position, mid = this.tmp.copy(pa).add(pb).multiplyScalar(0.5);
+    const d = Math.hypot(pb.x - pa.x, pb.z - pa.z), r = 4.5 + d * 0.75, h = 1.4 + d * 0.12 + Math.max(a.height, b.height) * 0.3;
+    // film from whichever side of the pair has the clearer view (rocks and trees between the lens and the fight)
+    const at = (flip: number) => { const s = Math.atan2(pb.x - pa.x, pb.z - pa.z) + flip * Math.PI / 2 + Math.sin(this.orbitT! * 0.12) * 0.5; return new Vector3(mid.x + Math.sin(s) * r, h, mid.z + Math.cos(s) * r); };
+    const blocked = (p: Vector3) => {
+      let worst = 0;
+      for (const k of B?.rocks ?? []) {
+        if (k.hp !== undefined && k.hp <= 0) continue;
+        const kx = (k.x - sx(0)) / PX, kz = (k.y - sy(0)) / PX, rr = k.r / PX + 0.6;
+        const ax = p.x - mid.x, az = p.z - mid.z, l2 = ax * ax + az * az, t = Math.max(0, Math.min(1, ((kx - mid.x) * ax + (kz - mid.z) * az) / l2));
+        const dd = Math.hypot(mid.x + ax * t - kx, mid.z + az * t - kz);
+        if (dd < rr) worst = Math.max(worst, rr - dd + (t > 0.85 ? 2 : 0));
+      }
+      return worst;
+    };
+    const cur = at(this.orbitSide), other = at(-this.orbitSide);
+    if (blocked(cur) > 0.3 && blocked(other) < blocked(cur) * 0.5) { this.orbitSide = -this.orbitSide; this.orbitInit = false; }
+    const want = at(this.orbitSide);
+    const k = dt >= 1 || !this.orbitInit ? 1 : 1 - Math.exp(-dt * 2.5);
+    this.orbitInit = true;
+    this.pos.lerp(want, k); this.look.lerp(mid.setY(Math.max(a.height, b.height) * 0.45), k);
+    this.cam.position.copy(this.pos); this.cam.lookAt(this.look);
+    if (this.cam.fov !== this.baseFov) { this.cam.fov = this.baseFov; this.cam.updateProjectionMatrix(); }
+    this.yaw = Math.atan2(this.look.x - this.pos.x, this.look.z - this.pos.z);
+  }
+  private orbitT?: number;
+  private orbitInit = false;
+  private orbitSide = 1;
+
+  /** Camera-relative move (WASD / left stick) in sim space. */
+  moveVec(mx: number, my: number) {
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw); // forward on the floor
+    const rx = -fz, rz = fx;                                  // screen right
+    // W (my = -1) walks forward, D (mx = +1) walks right
+    return { x: rx * mx - fx * my, y: rz * mx - fz * my };
+  }
+
+  /** sim-space aim point for core.js screenToWorld (battle.js aims from e.y - 12 * SS) */
+  simAim() { return { x: sx(this.aimWorld.x), y: sy(this.aimWorld.z) - 24 }; }
+
+  private place(me: MonView, dt: number, zoom: number) {
+    const H = Math.max(0.8, me.height);
+    const want = (3.1 + H * 1.25) * zoom;
+    this.dist += (want - this.dist) * (1 - Math.exp(-dt * 4));
+    const f = new Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    const right = new Vector3(-f.z, 0, f.x);
+    const tgt = this.tmp.copy(me.root.position).setY(me.root.position.y + H * 0.78 + 0.35);
+    const shoulder = 0.45 + H * 0.22;
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const desired = tgt.clone().addScaledVector(f, -this.dist * cp).addScaledVector(right, shoulder).setY(tgt.y + this.dist * sp);
+    desired.y = Math.max(0.35, desired.y);
+    const k = dt >= 1 ? 1 : 1 - Math.exp(-dt * 14);
+    this.pos.lerp(desired, k);
+    // look a little ahead of the mon along the view, shifted by the same shoulder offset so the crosshair sits beside it
+    const ahead = tgt.clone().addScaledVector(f, 4).addScaledVector(right, shoulder);
+    ahead.y = tgt.y - Math.sin(this.pitch) * 2.2 + 0.4;
+    this.look.lerp(ahead, dt >= 1 ? 1 : 1 - Math.exp(-dt * 18));
+  }
+}

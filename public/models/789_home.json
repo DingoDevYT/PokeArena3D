@@ -1,0 +1,246 @@
+{
+ "pm0789_00_00-BodyDOmoVco": {
+  "tex": "models/home/789/Body_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0789_00_00-BodyAIncVco": {
+  "tex": "models/home/789/Body_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": {
+   "enable": 1,
+   "uvIndex": 0,
+   "guid": "4a99feb113fcf87458a99a47897579b4",
+   "scale": [
+    2,
+    1
+   ],
+   "offset": [
+    0,
+    0
+   ],
+   "base": [
+    0,
+    0
+   ],
+   "priority": 0,
+   "overLerp": 0,
+   "tex": "models/home/789/Body_lyc.png"
+  },
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0789_00_00-Eye": {
+  "tex": "models/home/789/Eye_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   -0.5,
+   0
+  ],
+  "colorBaseU": -0.5,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": {
+   "enable": 1,
+   "uvIndex": 0,
+   "guid": "41e92b4264a794b49bee9a52557fd2fc",
+   "scale": [
+    2,
+    1
+   ],
+   "offset": [
+    0,
+    0
+   ],
+   "base": [
+    -0.5,
+    0
+   ],
+   "priority": 0,
+   "overLerp": 0,
+   "tex": "models/home/789/Eye_lyc.png"
+  },
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0789_00_00-Mouth": {
+  "tex": "models/home/789/Mouth_col.png",
+  "uvIndex": 0,
+  "scale": [
+   1,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0789_00_00-BodyBEnvVco": {
+  "tex": "models/home/789/Body_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0789_00_00-BodyCVco": {
+  "tex": "models/home/789/Body_col.png",
+  "uvIndex": 0,
+  "scale": [
+   2,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": 0,
+  "cull": 2,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0789_00_00-SmokeCoreAVco": {
+  "tex": "models/home/789/Body_col.png",
+  "uvIndex": 0,
+  "scale": [
+   1,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": null,
+  "cull": null,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": [
+   0.9500025,
+   0.9500025,
+   0.9500025
+  ],
+  "layerColor": [
+   0.9500025,
+   0.9500025,
+   0.9500025
+  ]
+ },
+ "pm0789_00_00-SmokeCoreBVco": {
+  "tex": "models/home/789/Body_col.png",
+  "uvIndex": 0,
+  "scale": [
+   1,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": null,
+  "cull": null,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": [
+   0.9500025,
+   0.9500025,
+   0.9500025
+  ],
+  "layerColor": [
+   0.9500025,
+   0.9500025,
+   0.9500025
+  ]
+ },
+ "pm0789_00_00-SmokeMaskBVco": {
+  "tex": "models/home/789/Body_col.png",
+  "uvIndex": 0,
+  "scale": [
+   1,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": null,
+  "cull": null,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ },
+ "pm0789_00_00-SmokeMaskAVco": {
+  "tex": "models/home/789/Body_col.png",
+  "uvIndex": 0,
+  "scale": [
+   1,
+   1
+  ],
+  "offset": [
+   0,
+   0
+  ],
+  "colorBaseU": null,
+  "cull": null,
+  "blend": 0,
+  "cutoff": 0.5,
+  "layer1": null,
+  "baseColor": null,
+  "layerColor": null
+ }
+}

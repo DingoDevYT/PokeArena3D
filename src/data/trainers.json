@@ -1,0 +1,24 @@
+[
+  {
+    "id": "red", "name": "Red", "title": "Pokemon Trainer", "music": "assets/music/spl-elite4.mp3", "difficulty": "champion", "color": "#e8473f",
+    "team": [
+      { "species": "lapras", "level": 80, "moves": ["hydropump", "icebeam", "thunderbolt", "psychic"], "ability": "Water Absorb", "item": "Leftovers", "nature": "Modest" },
+      { "species": "snorlax", "level": 82, "moves": ["bodyslam", "crunch", "earthquake", "bellydrum"], "ability": "Thick Fat", "item": "Leftovers", "nature": "Careful" },
+      { "species": "venusaur", "level": 84, "moves": ["gigadrain", "sludgebomb", "earthpower", "sleeppowder"], "ability": "Overgrow", "item": "Life Orb", "nature": "Modest" },
+      { "species": "charizard", "level": 84, "moves": ["flamethrower", "solarbeam", "airslash", "focusblast"], "ability": "Blaze", "item": "Heavy-Duty Boots", "nature": "Timid" },
+      { "species": "blastoise", "level": 84, "moves": ["hydropump", "icebeam", "darkpulse", "flashcannon"], "ability": "Torrent", "item": "Expert Belt", "nature": "Modest" },
+      { "species": "pikachu", "level": 88, "moves": ["volttackle", "thunderbolt", "irontail", "quickattack"], "ability": "Lightning Rod", "item": "Light Ball", "nature": "Hasty" }
+    ]
+  },
+  {
+    "id": "blue", "name": "Blue", "title": "Champion", "music": "assets/music/bw-rival.mp3", "difficulty": "champion", "color": "#3f7fe8",
+    "team": [
+      { "species": "exeggutor", "level": 70, "moves": ["energyball", "psychic", "sleeppowder", "ancientpower"], "ability": "Harvest", "item": "Sitrus Berry", "nature": "Modest" },
+      { "species": "gyarados", "level": 71, "moves": ["waterfall", "icefang", "earthquake", "dragondance"], "ability": "Intimidate", "item": "Leftovers", "nature": "Adamant" },
+      { "species": "rhydon", "level": 72, "moves": ["earthquake", "stoneedge", "megahorn", "stealthrock"], "ability": "Lightning Rod", "item": "Eviolite", "nature": "Adamant" },
+      { "species": "arcanine", "level": 72, "moves": ["flareblitz", "extremespeed", "wildcharge", "closecombat"], "ability": "Intimidate", "item": "Life Orb", "nature": "Adamant" },
+      { "species": "alakazam", "level": 73, "moves": ["psychic", "shadowball", "focusblast", "energyball"], "ability": "Magic Guard", "item": "Life Orb", "nature": "Timid" },
+      { "species": "pidgeot", "level": 75, "moves": ["hurricane", "heatwave", "roost", "quickattack"], "ability": "Keen Eye", "item": "Sharp Beak", "nature": "Timid" }
+    ]
+  }
+]

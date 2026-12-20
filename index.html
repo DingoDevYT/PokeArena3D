@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>PokeArena 3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<canvas id="view3d"></canvas>
+<canvas id="game"></canvas>
+<!-- PokeArena: data tables, sim and the original UI, as classic scripts sharing globals (DEX, B, startBattle, SCENE, ...) -->
+<script src="/sim/dex.js"></script>
+<script src="/sim/move-behaviour.js"></script>
+<script src="/sim/vfx.js"></script>
+<script src="/sim/sfx.js"></script>
+<script src="/ui/sprites.js"></script>
+<script src="/ui/portraits.js"></script>
+<script src="/ui/world3d.js"></script>
+<script src="/ui/ui-icons.js"></script>
+<script src="/ui/item-icons.js"></script>
+<script src="/ui/trainer-avatars.js"></script>
+<script src="/sim/custom-species.js"></script>
+<script src="/ui/core.js"></script>
+<script src="/ui/touch.js"></script>
+<script src="/sim/battle.js"></script>
+<script src="/sim/netsync.js"></script>
+<script src="/ui/render.js"></script>
+<script src="/ui/teambuilder.js"></script>
+<script src="/ui/ui.js"></script>
+<script src="/ui/online.js"></script>
+<!-- the 3D view under it all -->
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+import type { Renderer } from './engine/renderer';
+import { Battle3D } from './battle/battle3d';
+import { Stage } from './battle/stage';
+
+/* window.R3D: what the original PokeArena UI (public/ui/*.js, patched by tools/import-ui.mjs) calls to show its battle
+   in 3D. The 2D game's scenes, menus, HUD and online code run unchanged on the overlay canvas above this one. */
+export function createR3D(R: Renderer) {
+  const battle = new Battle3D(R);
+  let stage: Stage | undefined;
+  const st = () => (stage ??= new Stage(R));
+  const api = {
+    battle,
+    /** before a fight (LoadingScene, the title demo): arena + both teams' models */
+    load: (cfg: unknown, onProgress?: (f: number) => void) => battle.load(cfg, onProgress),
+    /** right after startBattle */
+    attach: () => battle.attach(),
+    /** drawBattle(dt) */
+    draw: (dt: number) => battle.draw(dt),
+    /** drawBattleOverlay: crosshair, lock-on, swap wheel */
+    overlay: () => battle.overlay(),
+    toScreen: (x: number, y: number) => battle.toScreen(x, y),
+    preview: (b: Battle, x: number, y: number, w: number, h: number, dt: number) => st().preview(b, x, y, w, h, dt),
+    previewToScreen: (x: number, y: number) => st().toScreen(x, y),
+    showcase: (id: string, x: number, y: number, w: number, h: number) => st().showcase(id, x, y, w, h),
+  };
+  window.PRE_UPDATE = (dt) => battle.preUpdate(dt);
+  window.R3D = api;
+  return api;
+}

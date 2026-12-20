@@ -1,0 +1,361 @@
+import { Box3, Color, Group, LoopOnce, LoopRepeat, Vector3, type AnimationAction, type Bone, type Object3D, type SkinnedMesh } from 'three/webgpu';
+import { spawnModel, type Model } from '../engine/models';
+import { setFade } from '../engine/toon';
+import { PX, hex, wx, wz } from '../game/coords';
+import type { Expression } from '../engine/anim/EyeController';
+
+const CLIP = { idle: 'Idle', walk: 'Walk_Loop', run: 'Run_Loop', phys: 'Attack_Physical', spec: 'Attack_Special', roar: 'Roar', sleep: 'Sleep' };
+const FLIPPERS = new Set(['pikachu', 'charizard', 'pidgeot']); // dodge with a flip (and, in the air, a barrel roll)
+const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+const ease = { out: (k: number) => 1 - (1 - k) ** 3, in: (k: number) => k * k, inOut: (k: number) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2) };
+
+/** Per-species measurements, taken once on a live copy: when each attack clip's blow lands, and the run speed it suits. */
+interface Measure { impact: Record<string, number>; dur: Record<string, number> }
+const measures = new Map<string, Measure>();
+
+/* One side's Pokemon on the field. Reads the sim's entity every frame and turns it into a pose: the HOME clip that
+   fits (idle / walk / run / physical / special / roar), retimed so the clip's blow lands exactly when the sim fires the
+   move, plus a procedural layer on the body pivot for everything the clips lack: hit recoil, the dodge jump, charge
+   crouch, faint topple, send-out and recall, sleep, freeze, dig and fly. */
+export class MonView {
+  readonly root = new Group();
+  model?: Model;
+  private models = new Map<number, Model>();
+  private cur = -1;
+  private act: unknown = null;
+  private actClip = '';
+  private holdT = 0;       // seconds spent pinning the attack clip (charge hold / channelled laser)
+  private running = false; // gait hysteresis: walk <-> run
+  private moveK = 0;       // 0 standing .. 1 moving: eases the procedural gait in and out
+  private stepPhase = 0;
+  private bank = 0;        // flyers roll into turns
+  private yaw = 0;
+  private recoil = { v: 0, x: 0 }; // spring: tilt back on a hit
+  private squash = { v: 0, x: 0 };
+  private flashK = 0;
+  private lastFlash = 0;
+  private faintT = -1;
+  private landT = -9;
+  private hidePhase = 0; // 0 visible .. 1 gone (fly / dig)
+  private ghost?: { m: Model; t: number };
+  private chest = new Vector3();
+  wade = 0;
+  height = 1;
+  speciesId = '';
+  /** world position of the body's centre, for projectiles, numbers, rings */
+  readonly centre = new Vector3();
+  readonly head = new Vector3();
+
+  constructor(public side: Side, private scene: Group) {
+    this.root.name = 'side' + side.idx;
+    scene.add(this.root);
+  }
+
+  /** Follow a new battle's side (same team species): the move preview restarts its mini fight every loop. */
+  rebind(side: Side) {
+    this.side = side; this.cur = -1; this.act = null; this.actClip = ''; this.faintT = -1; this.hidePhase = 0; this.landT = -9;
+    this.endGhost();
+    for (const m of this.models.values()) m.root.visible = false;
+    this.model = undefined;
+  }
+
+  dispose() { this.root.removeFromParent(); for (const m of this.models.values()) m.anim.dispose(); this.models.clear(); }
+
+  async preload() {
+    await Promise.all(this.side.team.map((m, i) => this.modelFor(i, m)));
+  }
+
+  private async modelFor(i: number, m: Mon): Promise<Model> {
+    let mod = this.models.get(i);
+    if (!mod) {
+      mod = await spawnModel(m.sp.isMega ? m.sp.baseSpecies : m.sp.id);
+      mod.root.visible = false;
+      this.root.add(mod.root);
+      this.models.set(i, mod);
+      measureSpecies(mod);
+    }
+    return mod;
+  }
+
+  update(dt: number, b: Battle) {
+    const s = this.side, e = s.ent, m = activeMon(s);
+    // ---- swap: the old body recalls (shrinks into red light), the new one is the active model
+    if (s.cur !== this.cur) {
+      this.endGhost(); // a recall still shrinking when the next swap comes would be left behind, small and red
+      if (this.model && this.cur >= 0 && !this.model.root.userData.fainted) this.ghost = { m: this.model, t: 0 };
+      else if (this.model) this.model.root.visible = false;
+      this.cur = s.cur;
+      this.model = this.models.get(s.cur);
+      this.act = null; this.actClip = ''; this.faintT = -1; this.hidePhase = 0; this.moveK = 0; this.bank = 0;
+      if (this.model) {
+        if (this.ghost?.m === this.model) this.endGhost(); // swapped straight back in
+        this.model.root.visible = true; this.model.root.userData.fainted = false;
+        setFade(this.model.fx, 1); this.model.body.rotation.set(0, 0, 0); this.model.body.position.set(0, 0, 0);
+        this.model.spin.rotation.set(0, 0, 0); this.model.body.scale.setScalar(1);
+        this.model.anim.play(CLIP.idle);
+        this.yaw = Math.atan2(e.aimX, e.aimY);
+      }
+      this.speciesId = m.sp.id;
+    }
+    this.updateGhost(dt);
+    const mod = this.model;
+    if (!mod) return;
+    this.height = mod.height;
+
+    // ---- place + face
+    const moving = Math.hypot(e.vx, e.vy) > 20;
+    let want = this.yaw;
+    if (e.laser) want = Math.atan2(Math.cos(e.laser.ang), Math.sin(e.laser.ang));
+    else if (e.dash) want = Math.atan2(e.dash.dx, e.dash.dy);
+    else if (e.act || e.aimIdle < 1 || (INPUT.mouseAim && !s.cpu && !s.remote)) want = Math.atan2(e.aimX, e.aimY);
+    else if (moving && !e.dodge) want = Math.atan2(e.vx, e.vy);
+    if (s.cpu && !e.act && !e.laser && !e.dash) want = moving && (s as Side & { ai: { faceMove?: boolean } }).ai.faceMove ? Math.atan2(e.vx, e.vy) : Math.atan2(e.aimX, e.aimY);
+    const yaw0 = this.yaw;
+    if (!m.fainted && !(m.status === 'frz')) this.yaw += angDiff(want, this.yaw) * (1 - Math.exp(-dt * (e.act || e.dash ? 22 : 12)));
+    this.root.position.set(wx(e.x), 0, wz(e.y));
+    this.root.rotation.y = this.yaw;
+    let lift = e.z / PX; // hover / hop / dodge arc from the sim
+    if (e.dodge) lift += Math.sin((1 - e.dodge.t / (e.dodge.T || 0.33)) * Math.PI) * 0.45; // the dodge reads as a real jump
+    // wading: grounded fighters sink into a pond (the floor dips under the water)
+    const pond = b.puddles.find((p) => Math.hypot(p.x - e.x, p.y - e.y) < p.r * 0.92);
+    this.wade += ((pond && e.z < 2 ? Math.min(0.22, this.height * 0.09) : 0) - this.wade) * (1 - Math.exp(-dt * 6));
+    lift -= this.wade;
+
+    // ---- choose a clip
+    const A = mod.anim, has = (n: string) => A.actions.has(n);
+    let clip = has(CLIP.idle) ? CLIP.idle : A.idleName ?? '';
+    let speed = 1;
+    let hold = -1; // >= 0: pin the attack clip at this time instead of playing it (charge hold, channelled laser)
+    const act = e.act;
+    if (act && act !== this.act) { this.act = act; this.actClip = ''; this.holdT = 0; }
+    if (!act) { this.act = null; this.actClip = ''; }
+    const spd = Math.hypot(e.vx, e.vy) / PX; // m/s
+    // Charizard and Pidgeot idle in flight and Exeggutor has no gait: they move on their idle plus a procedural layer
+    const gaitless = !has(CLIP.walk) && !has(CLIP.run);
+    const scaleH = Math.sqrt(mod.height / 2);
+    if (m.fainted) clip = A.current ? this.clipName(A.current) : clip;
+    else if (act) {
+      const mv = act.move, cat = mv.category;
+      clip = cat === 'Physical' ? CLIP.phys : cat === 'Special' ? CLIP.spec : CLIP.roar;
+      if (!has(clip)) clip = has(CLIP.spec) ? CLIP.spec : has(CLIP.phys) ? CLIP.phys : clip;
+      const imp = measures.get(mod.sp.id)?.impact[clip] ?? 0.6, dur = measures.get(mod.sp.id)?.dur[clip] ?? 1.5;
+      if (this.actClip !== clip) {
+        this.actClip = clip; this.restart(clip);
+        // a short wind-up starts the clip part-way in, so the blow still lands on the fire moment at a sane speed
+        const a = A.actions.get(clip); if (a && !act.fired) a.time = Math.max(0, imp - Math.max(0.05, act.wind - act.t) * 2.2);
+      }
+      const ct = this.clipTime(clip);
+      if (!act.fired) {
+        if (act.canCharge && act.t >= act.wind) {
+          // holding a charge shot: draw back a little from the blow and tremble there until release (a frozen clip
+          // reads as a stalled model)
+          this.holdT += dt;
+          hold = Math.max(0, imp - 0.12 * ease.out(clamp(this.holdT / 0.3, 0, 1)) + 0.02 * Math.sin(this.holdT * 27));
+        } else speed = clamp((imp - ct) / Math.max(0.08, act.wind - act.t + 0.001), 0.05, 3); // land the blow on the fire moment
+      } else if (e.laser && ct >= imp - 0.02) {
+        // channelling: hold the firing pose with a pulse, so the body pushes the beam rather than freezing
+        this.holdT += dt;
+        hold = imp + 0.035 * (0.5 + 0.5 * Math.sin(this.holdT * 34));
+      } else if (e.laser) speed = 2.4;
+      else speed = clamp((dur - imp) / Math.max(0.15, act.recover + 0.25), 0.8, 2.2);
+    } else if (e.dash) { clip = has(CLIP.run) ? CLIP.run : has(CLIP.walk) ? CLIP.walk : clip; speed = 1.8; }
+    else if (m.status === 'slp' && has(CLIP.sleep)) clip = CLIP.sleep;
+    else if (moving && !e.dodge) {
+      const thr = 3.4 * scaleH;
+      this.running = spd > thr * (this.running ? 0.88 : 1.12);
+      clip = this.running && has(CLIP.run) ? CLIP.run : has(CLIP.walk) ? CLIP.walk : has(CLIP.run) ? CLIP.run : clip;
+      speed = gaitless ? 1.15 + 0.35 * clamp(spd / thr, 0, 1.5) // quicker wingbeats / bob
+        : clamp(spd / ((clip === CLIP.run ? 4.6 : 2.4) * scaleH), 0.6, 1.9);
+    }
+    if (m.status === 'frz') speed = 0;
+    if (b.hitstop > 0 && !b.over) speed *= 0.05; // hit-stop freezes the clips too
+    if (clip && A.current?.getClip().name.split('|').pop() !== clip && !(act && this.actClip === clip)) A.play(clip);
+    const cur = A.current;
+    if (cur) {
+      // the attack's retiming only applies while the attack is what's playing (it hands back to idle when it ends)
+      const attacking = !!act && !!this.actClip && cur === A.actions.get(this.actClip);
+      const stop = b.hitstop > 0 && !b.over;
+      if (attacking && hold >= 0 && !stop) { cur.time += (Math.min(hold, cur.getClip().duration) - cur.time) * (1 - Math.exp(-dt * 30)); cur.timeScale = 0; }
+      else cur.timeScale = act && !attacking ? (m.status === 'frz' ? 0 : stop ? 0.05 : 1) : speed;
+    }
+    A.update(dt);
+
+    // ---- procedural layer (pivot = body group at the feet)
+    const body = mod.body, H = mod.height;
+    // hit recoil: the sim sets e.flash on every hit
+    if (e.flash > 0 && this.lastFlash <= 0) { this.recoil.v -= 9; this.squash.v += 6; this.flashK = 1; }
+    this.lastFlash = e.flash;
+    spring(this.recoil, 0, 120, 11, dt); spring(this.squash, 0, 260, 13, dt);
+    this.flashK = Math.max(0, this.flashK - dt * 7);
+    let rx = this.recoil.x * 0.06, rz = 0, py = lift + mod.anim.lift() * mod.height, sy = 1 + this.squash.x * 0.03, spinX = 0, spinZ = 0;
+    // windup / charge crouch, laser recoil shake
+    if (act && !act.fired) { const k = clamp(act.t / Math.max(0.1, act.wind), 0, 1); sy *= 1 - 0.06 * ease.out(k) * (act.charging ? 1.5 : 1); if (act.charging || act.pow) rz += Math.sin(b.time * 60) * 0.012; }
+    if (e.laser) { rx += -0.04 + Math.sin(b.time * 50) * 0.01; }
+    // dodge jump: crouch, stretch up, tuck forward, land squash
+    if (e.dodge) {
+      const p = 1 - e.dodge.t / (e.dodge.T || 0.33);
+      sy *= p < 0.12 ? 1 - 0.18 * (p / 0.12) : p < 0.5 ? 1.12 : 1 - 0.06 * Math.sin((p - 0.5) * Math.PI);
+      const dl = Math.atan2(e.dodge.dx, e.dodge.dy) - this.yaw; // jump direction relative to facing
+      rx += Math.cos(dl) * 0.3 * Math.sin(p * Math.PI); rz -= Math.sin(dl) * 0.3 * Math.sin(p * Math.PI);
+      // Light bodies flip forward / back (about the middle, not the feet); a sidestep barrel-rolls only in the air. Every
+      // other dodge is a leaning hop: heavy bodies cartwheeling, or anything rolling on foot, read as the model tipping
+      // onto its side.
+      const sideways = Math.abs(Math.sin(dl)) > 0.6;
+      if (FLIPPERS.has(mod.sp.id) && (!sideways || mod.flying)) {
+        const turn = ease.inOut(clamp((p - 0.08) / 0.84, 0, 1)) * Math.PI * 2;
+        if (sideways) spinZ = -Math.sign(Math.sin(dl)) * turn; else spinX = Math.sign(Math.cos(dl)) * turn;
+      }
+    }
+    // dash: lean into it
+    if (e.dash) rx += 0.22;
+    else if (moving && !act) rx += clamp(spd * 0.025, 0, 0.12);
+    // no walk / run clip: flyers pitch into the flight, climb a little and bank into turns; walkers bob and sway a step
+    const travel = gaitless && (moving || e.dash) && !act && !e.dodge && !m.fainted && m.status !== 'frz';
+    this.moveK += ((travel ? clamp(spd / (3.4 * scaleH), 0.35, 1.3) : 0) - this.moveK) * (1 - Math.exp(-dt * 5));
+    const turn = dt > 0 ? angDiff(this.yaw, yaw0) / dt : 0;
+    this.bank += ((travel && mod.flying ? clamp(-turn * 0.09, -0.45, 0.45) : 0) - this.bank) * (1 - Math.exp(-dt * 6));
+    if (gaitless && mod.flying) { rx += 0.26 * this.moveK; py += 0.05 * H * this.moveK; rz += this.bank; }
+    else if (gaitless) {
+      if (travel) this.stepPhase += (spd * dt) / (0.32 * H) * Math.PI;
+      const st = Math.sin(this.stepPhase), k = Math.min(1, this.moveK);
+      py += Math.abs(st) * 0.03 * H * k; rz += st * 0.05 * k; sy *= 1 - 0.035 * (1 - Math.abs(st)) * k;
+    }
+    // send-out: grow out of the ball's light
+    let scale = 1;
+    if (e.enterT > 0) { const k = 1 - e.enterT / 0.35; scale = Math.max(0.05, ease.out(clamp(k, 0, 1))); mod.fx.flash.value = Math.max(mod.fx.flash.value, 1 - k); }
+    // sleep: settle low, slow breath
+    if (m.status === 'slp' && !this.actClip) { sy *= 0.9 + Math.sin(b.time * 2.2) * 0.03; rx += 0.08; }
+    // fly / dig: vanish upward or into the ground; land with a drop and a squash
+    const hidden = e.hidden > 0 && !m.fainted;
+    this.hidePhase = clamp(this.hidePhase + (hidden ? dt / 0.22 : -dt / 0.1), 0, 1);
+    if (hidden) { if (e.flying) py += ease.in(this.hidePhase) * 9; else py -= this.hidePhase * H * 1.1; }
+    if (!hidden && this.hidePhase > 0) py += this.hidePhase * (e.flying === false ? -H : 6);
+    if (e.landT && e.landT !== this.landT) { this.landT = e.landT; this.squash.v -= 10; }
+    mod.root.visible = this.hidePhase < 0.98 || !hidden;
+    // faint: topple over, sink, fade
+    if (m.fainted) {
+      if (this.faintT < 0) { this.faintT = 0; mod.root.userData.fainted = true; }
+      this.faintT += dt;
+      const k = clamp(this.faintT / 0.7, 0, 1);
+      rz += ease.in(k) * 1.45 * (this.side.idx ? -1 : 1);
+      py -= ease.in(clamp((this.faintT - 0.5) / 0.8, 0, 1)) * H * 0.25;
+      if (k >= 1 && this.faintT < 0.8) this.squash.v -= 4;
+      setFade(mod.fx, clamp(1 - (this.faintT - 1.0) / 0.6, 0, 1));
+      if (mod.anim.current) mod.anim.current.timeScale = Math.max(0, 1 - this.faintT * 2);
+    }
+    body.position.y = py;
+    body.rotation.x = rx; body.rotation.z = rz;
+    mod.spin.rotation.set(spinX, 0, spinZ);
+    body.scale.set(scale / Math.sqrt(sy), scale * sy, scale / Math.sqrt(sy));
+
+    // ---- shading tells (render.js outlineTell): type colour while winding up / charging / channelling, white when hit, red under 25% HP
+    const fx = mod.fx;
+    fx.flash.value = Math.max(this.flashK * 0.85, e.enterT > 0 ? fx.flash.value : 0) * (m.fainted ? 0 : 1);
+    const tellType = (act && (!act.fired || e.laser)) ? act.move.type : '';
+    const low = m.hp / m.maxHp < 0.25 && !m.fainted && Math.floor(b.time * 4) % 2 === 0;
+    const rimCol = tellType ? hex(TYPE_COLOR[tellType]) : low ? 0xff3030 : 0xfff6e8;
+    fx.rim.value.lerp(new Color(rimCol), 1 - Math.exp(-dt * 18));
+    fx.rimAmt.value += ((tellType ? 1.6 + (act?.pow ?? 0) * 1.6 : low ? 1.1 : 0.32) - fx.rimAmt.value) * (1 - Math.exp(-dt * 14));
+    // status glow
+    const st = m.status, pulse = 0.5 + 0.5 * Math.sin(b.time * 6);
+    const tint = st === 'frz' ? [0.45, 0.75, 1.0, 0.55] : st === 'psn' || st === 'tox' ? [0.6, 0.15, 0.8, 0.35 * pulse] : st === 'brn' ? [1, 0.3, 0.05, 0.3 * (Math.random() < 0.3 ? 1 : 0.4)] : st === 'par' ? [1, 0.9, 0.2, Math.random() < 0.06 ? 0.7 : 0] : [0, 0, 0, 0];
+    fx.tint.value.setRGB(tint[0], tint[1], tint[2]); fx.tintAmt.value = tint[3];
+    // iframes blink (swap-in invulnerability, not the dodge)
+    const blink = e.iframes > 0 && !e.dodge && e.enterT <= 0 && Math.floor(b.time * 20) % 2 === 0;
+    if (!m.fainted) setFade(fx, blink ? 0.45 : 1);
+    // face
+    const face: Expression = m.fainted || st === 'slp' ? 'closed' : this.flashK > 0.3 ? 'blink' : act ? 'sharp' : m.hp / m.maxHp < 0.25 ? 'half' : 'neutral';
+    mod.eyes.expression = face; mod.eyes.update(dt);
+
+    // ---- anchors for effects
+    this.root.updateMatrixWorld(true);
+    this.centre.set(this.root.position.x, py + H * 0.5, this.root.position.z);
+    this.head.set(this.root.position.x, py + H * 1.02, this.root.position.z);
+    this.chest.copy(this.centre);
+  }
+
+  private clipName(a: AnimationAction) { return a.getClip().name.split('|').pop()!; }
+  private clipTime(name: string) { const a = this.model?.anim.actions.get(name); return a && this.model?.anim.current === a ? a.time : 0; }
+  private restart(name: string) {
+    const A = this.model!.anim, a = A.actions.get(name);
+    if (!a) return;
+    a.setLoop(LoopOnce, 1); a.clampWhenFinished = true;
+    if (A.current === a) { a.reset().play(); return; }
+    A.play(name, 0.1); // short: the wind-up is often under 0.3 s and the blow must not land half-blended
+  }
+
+  private endGhost() {
+    const g = this.ghost;
+    if (!g) return;
+    g.m.root.visible = false; g.m.fx.tintAmt.value = 0; g.m.body.scale.setScalar(1); g.m.body.position.y = 0;
+    this.ghost = undefined;
+  }
+
+  private updateGhost(dt: number) {
+    const g = this.ghost;
+    if (!g) return;
+    g.t += dt;
+    const k = clamp(g.t / 0.28, 0, 1);
+    g.m.fx.flash.value = 0; g.m.fx.tint.value.setRGB(1, 0.15, 0.1); g.m.fx.tintAmt.value = 2 * k;
+    const s = 1 - ease.in(k);
+    g.m.body.scale.setScalar(Math.max(0.01, s));
+    g.m.body.position.y += dt * 1.5;
+    g.m.anim.update(dt);
+    if (k >= 1) this.endGhost();
+  }
+
+  /** Floor shadow size and where on screen hit numbers go. */
+  get radius() { return this.model?.radius ?? 0.5; }
+}
+
+function spring(s: { v: number; x: number }, target: number, k: number, d: number, dt: number) {
+  const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
+  for (let i = 0; i < n; i++) { s.v += (k * (target - s.x) - d * s.v) * h; s.x += s.v * h; }
+}
+
+/* When each attack clip's blow lands: the fastest stretch of the body's motion, and where it stops (speed falls under 40%
+   of the peak), searched from 12% of the clip up to where the pose is furthest from its start (the strike can't land
+   after the body is fully extended: Snorlax's slow special used to time its blow on the return to idle, at 86%).
+   Bones Game Freak parks far off the body (hidden vines, ~300k units out) are left out: one twitch swamps the sum. */
+function measureSpecies(mod: Model) {
+  if (measures.has(mod.sp.id)) return;
+  const A = mod.anim, root = mod.root, out: Measure = { impact: {}, dur: {} };
+  let bones: Bone[] = [];
+  root.traverse((o) => { if ((o as SkinnedMesh).isSkinnedMesh && !bones.length) bones = (o as SkinnedMesh).skeleton.bones; });
+  const p = new Vector3();
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const rest = bones.map((b) => b.getWorldPosition(new Vector3()));
+  const mid = new Vector3(...(['x', 'y', 'z'] as const).map((k) => rest.map((v) => v[k]).sort((a, b) => a - b)[rest.length >> 1] ?? 0));
+  bones = bones.filter((_, i) => rest[i].distanceTo(mid) < 1.5 * mod.height);
+  for (const name of [CLIP.phys, CLIP.spec, CLIP.roar]) {
+    const action = A.actions.get(name);
+    if (!action) continue;
+    const clip = action.getClip(), N = 48;
+    out.dur[name] = clip.duration;
+    A.mixer.stopAllAction(); action.reset().play();
+    const speed: number[] = [], disp: number[] = []; let prev: number[] = [], first: number[] = [];
+    for (let s = 0; s <= N; s++) {
+      action.time = (s / N) * clip.duration; A.mixer.update(0); root.updateMatrixWorld(true);
+      const cur = bones.flatMap((b) => p.setFromMatrixPosition(b.matrixWorld).applyMatrix4(inv).toArray());
+      if (!s) first = cur;
+      let sp = 0, d = 0;
+      for (let i = 0; i < cur.length; i += 3) {
+        if (prev.length) sp += Math.hypot(cur[i] - prev[i], cur[i + 1] - prev[i + 1], cur[i + 2] - prev[i + 2]);
+        d += Math.hypot(cur[i] - first[i], cur[i + 1] - first[i + 1], cur[i + 2] - first[i + 2]);
+      }
+      prev = cur; speed.push(sp); disp.push(d);
+    }
+    let far = 0; for (let i = 1; i <= N; i++) if (disp[i] > disp[far]) far = i;
+    let fast = -1;
+    for (let i = Math.round(N * 0.12); i <= Math.max(Math.round(N * 0.3), Math.min(far, Math.round(N * 0.85))); i++) if (fast < 0 || speed[i] > speed[fast]) fast = i;
+    let end = fast; while (end < fast + 8 && end < N && speed[end + 1] > speed[fast] * 0.4) end++;
+    out.impact[name] = (end / N) * clip.duration;
+  }
+  A.stopAll();
+  if (A.actions.has(CLIP.idle)) { const a = A.actions.get(CLIP.idle)!; a.setLoop(LoopRepeat, Infinity); }
+  A.play(A.idleName ?? CLIP.idle); A.mixer.update(0);
+  measures.set(mod.sp.id, out);
+  void Box3; void ({} as Object3D);
+}

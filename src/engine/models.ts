@@ -1,0 +1,452 @@
+import { AnimationMixer, BackSide, Box3, CapsuleGeometry, ConeGeometry, DoubleSide, FrontSide, Group, Mesh, MeshStandardMaterial, MirroredRepeatWrapping, RepeatWrapping, SRGBColorSpace, SphereGeometry, Texture, TextureLoader, TorusGeometry, Vector3, type AnimationClip, type BufferGeometry, type Material, type Object3D, type SkinnedMesh } from 'three/webgpu';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { procClips } from './anim/procRig';
+import { autoRig, hasSkeleton, hideEffectMeshes, type Arch } from './anim/autoRig';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { loadGameFreakClips } from './anim/gameFreakClips';
+import { AnimationController } from './anim/AnimationController';
+import { EyeController } from './anim/EyeController';
+import { materials, toonifyCharacter, type ToonFx } from './toon';
+import roster from '../data/roster.json';
+
+/* Species manifest for the 12-mon roster. Models are the official HOME rigs (below) except Pikachu, which is Ultimate
+   Pokemon's. Clips: `_gf.json` = HOME Idle/Roar/Attack_Physical/Attack_Special, `_custom` = Walk_Loop/Run_Loop (+ Sleep
+   etc. for some) authored in Blender on Ultimate Pokemon's models. */
+export interface Species { id: string; dex: string; height: number; textures?: Record<string, string>; hide?: string[]; homeRig?: boolean; home?: boolean; sv?: string; p3d?: string; arch?: Arch; float?: boolean; heavy?: boolean }
+/* The official HOME model (tools/fetch-home.mjs): the HOME rig GLB, textured through the Unity .mat bindings, playing
+   the HOME clips with no retarget, plus Ultimate Pokemon's Blender walk / run / sleep retargeted onto it
+   (tools/retarget-custom.mjs -> NNN_home_custom.json). Every species but Pikachu: Ultimate Pokemon's retargeted HOME
+   clips crumpled Charizard's wings and body (its Sketchfab mesh doesn't skin like the HOME one) and left Alakazam's
+   spoons floating; Pikachu's Pokemon-3D-api mesh plays its retargeted clips cleanly. */
+const HOME = new Set(['003', '006', '009', '018', '059', '065', '103', '112', '130', '131', '143']);
+/* HOME species with Blender clips (NNN_home_custom.json). Charizard and Pidgeot idle in flight, so their ground walk
+   (a belly-down glide / a squat hop) swapped the body in and out of the air at every step: they fly on their idle
+   instead (MonView's gaitless layer), as does Exeggutor, which never had one. */
+const HOME_CUSTOM = new Set(['003', '009', '059', '065', '112', '130', '131', '143']);
+
+const tex = (dex: string, map: Record<string, string>) => Object.fromEntries(Object.entries(map).map(([m, f]) => [m, `textures/${dex}/${f}.png`]));
+const TEXTURES: Record<string, Record<string, string>> = {
+  '003': tex('003', { 'Material #62': 'BodyA_col', 'Material #63': 'BodyB_col', 'Material #60': 'BodyC_col', 'Material #61': 'Eye' }),
+  '009': tex('009', { 'Material #85': 'BodyA_col', 'Material #86': 'BodyB_col', 'Material #87': 'Eye' }),
+  '018': tex('018', { BodyA00: 'BodyA_col', BodyB01: 'BodyB_col', Eye: 'Eye' }),
+  '059': tex('059', { 'Material #35': 'BodyA_col', 'Material #37': 'BodyB_col', 'Material #36': 'Eye' }),
+  '112': tex('112', { 'Material #63': 'BodyA_col', 'Material #64': 'BodyB_col', 'Material #65': 'Eye' }),
+  '130': tex('130', { 'Material #142': 'BodyA_col', 'Material #140': 'BodyB_col', 'Material #141': 'Eye' }),
+  // Exeggutor (HOME rig, ships untextured): HOME material -> HOME sheet
+  '103': tex('103', { 'pm0103_00_00-BodyA': 'BodyA_col', 'pm0103_00_00-BodyB': 'BodyB_col', 'pm0103_00_00-BodyB01': 'BodyB_col',
+    'pm0103_00_00-BodyAKurumiru_Leaf': 'BodyA_col', 'pm0103_00_00-BodyAKurumiru_LeafVco': 'BodyA_col',
+    'pm0103_00_00-EyeA': 'EyeA_col', 'pm0103_00_00-EyeB': 'EyeB_col', 'pm0103_00_00-EyeC': 'EyeC_col', 'pm0103_00_00-Mouth': 'Mouth_col' }),
+};
+const HIDE: Record<string, string[]> = { '009': ['Material #88'], '059': ['Material #38'], '130': ['Material #143'] };
+
+export const SPECIES: Species[] = (roster as { id: string; dex: string; height: number; arch?: Arch }[]).map((r) =>
+  HOME.has(r.dex) ? { ...r, home: true } : { ...r, textures: TEXTURES[r.dex], hide: HIDE[r.dex] });
+// PokeArena's joke fighter: Flowery (DELTARUNE), a Garry's Mod playermodel (tools/flowery-convert.py, textures by
+// tools/vtf2png.mjs) with hand-keyed clips from tools/flowery-anims.py
+SPECIES.push({ id: 'flowery', dex: 'flowery', height: 1.8, arch: 'biped' });
+export const speciesById = (id: string) => SPECIES.find((s) => s.id === id);
+
+/* Scarlet/Violet models (tools/sv-convert.py, from the user's rip packs; tools/sv-watch.mjs keeps models/sv/index.json
+   current). Where one exists it replaces the HOME / Ultimate Pokemon model: SV ships the full field set (walk, run, idle,
+   attacks, special start/loop/end, hurt, faint, sleep), already named for the game. Call once before any model loads. */
+export async function loadSvIndex() {
+  try {
+    const j = (await (await fetch(`${BASE}models/sv/index.json`, { cache: 'no-store' })).json()) as { base: Record<string, string> };
+    for (const s of SPECIES) { const f = j.base[String(+s.dex)]; if (f && !/[?&]nosv/.test(location.search)) s.sv = f; }
+  } catch { /* no SV models yet */ }
+  // fallback for species the SV packs don't cover: Pokemon-3D-api models that ship a full Trinity clip set (models/p3d)
+  let p3d: Record<string, { clips?: number }> = {};
+  try {
+    p3d = ((await (await fetch(`${BASE}models/p3d/index.json`, { cache: 'no-store' })).json()) as { files: typeof p3d }).files;
+    for (const s of SPECIES) { const k = String(+s.dex); if (!s.sv && p3d[k]) s.p3d = k; }
+  } catch { /* none */ }
+  // the official HOME rip (tools/fetch-home.mjs: HOME rig, textures, and the species' OWN HOME clips - Idle, Roar,
+  // Attack_Physical, Attack_Special) for every species without its own full clip set. `?nohome`: off.
+  try {
+    const h = (await (await fetch(`${BASE}models/home/index.json`, { cache: 'no-store' })).json()) as string[];
+    if (!/[?&]nohome/.test(location.search)) for (const s of SPECIES) {
+      if (!s.sv && h.includes(s.dex) && !((p3d[String(+s.dex)]?.clips ?? 0) >= 5)) { s.home = true; s.p3d = undefined; s.textures = undefined; s.hide = undefined; }
+    }
+  } catch { /* none */ }
+}
+
+/* Trinity clip names (pm0149_00_00_20001_battlewait01_loop) -> the game's. The Pokemon-3D-api files hold two sets, field
+   (0xxxx) and battle (2xxxx): battle wins. */
+const GAME_CLIPS: [RegExp, string][] = [
+  [/_battlewait01_loop$/, 'Idle'], [/_defaultwait01_loop$/, 'Wait'], [/_walk01_loop$/, 'Walk_Loop'], [/_run01_loop$/, 'Run_Loop'],
+  [/_attack01$/, 'Attack_Physical'], [/_attack02$/, 'Attack_Physical2'], [/_rangeattack01$/, 'Attack_Special'],
+  [/_rangeattack02_start$/, 'Special_Start'], [/_rangeattack02_loop$/, 'Special_Loop'], [/_rangeattack02_end$/, 'Special_End'],
+  [/_roar01$/, 'Roar'], [/_damage01$/, 'Hurt'], [/_stun01_loop$/, 'Stun'], [/_down01_start$/, 'Faint'], [/_down01_loop$/, 'Down_Loop'],
+  [/_sleep01_loop$/, 'Sleep'], [/_glad01$/, 'Happy'], [/_eye01$/, 'Blink'],
+];
+/** Pokemon-3D-api clips: their own Trinity set where they ship one; otherwise (most of the set) clips generated from the rig */
+export function p3dClips(g: GLTF, sp?: Pick<Species, 'arch' | 'float' | 'heavy'>): AnimationClip[] {
+  if (g.userData.clips) return g.userData.clips as AnimationClip[];
+  // move props parked on the body (Skeledirge's song stream, Chikorita's vines) would also inflate the height fit
+  hideEffectMeshes(g.scene);
+  let clips = gameClips(g.animations);
+  const need = ['Idle', 'Walk_Loop', 'Run_Loop', 'Attack_Physical', 'Attack_Special', 'Hurt', 'Faint'];
+  if (need.some((n) => !clips.some((c) => c.name === n))) {
+    const info = { arch: sp?.arch, float: sp?.float, heavy: sp?.heavy };
+    if (!hasSkeleton(g.scene)) autoRig(g.scene, sp?.arch);   // plain meshes: a skeleton fitted to the body plan
+    let proc = procClips(g.scene, info);
+    if (!proc.length && autoRig(g.scene, sp?.arch, true)) proc = procClips(g.scene, info);   // a rig too small to read: re-skin it
+    clips = [...clips, ...proc.filter((p) => !clips.some((c) => c.name === p.name))];
+  }
+  return (g.userData.clips = clips);
+}
+
+export function gameClips(clips: AnimationClip[]): AnimationClip[] {
+  const sorted = [...clips].sort((a, b) => +/_2\d{4}_/.test(b.name) - +/_2\d{4}_/.test(a.name));
+  const out: AnimationClip[] = [];
+  for (const [re, name] of GAME_CLIPS) {
+    const c = sorted.find((k) => re.test(k.name));
+    if (c && !out.some((o) => o.name === name)) { const k = c.clone(); k.name = name; out.push(k); }
+  }
+  const wait = out.find((c) => c.name === 'Wait');
+  if (!out.some((c) => c.name === 'Idle') && wait) { const k = wait.clone(); k.name = 'Idle'; out.push(k); }
+  return out;
+}
+
+const BASE = import.meta.env.BASE_URL;
+const draco = new DRACOLoader().setDecoderPath(`${BASE}draco/`);
+const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);   // tools/compress-models.mjs
+const texLoader = new TextureLoader();
+const gltfCache = new Map<string, Promise<GLTF>>();
+
+function loadGltf(url: string) {
+  let p = gltfCache.get(url);
+  if (!p) { p = loader.loadAsync(url); p.catch(() => gltfCache.delete(url)); gltfCache.set(url, p); }
+  return p;
+}
+
+export interface SpeciesAsset { sp: Species; gltf: GLTF; clips: AnimationClip[] }
+const speciesCache = new Map<string, Promise<SpeciesAsset>>();
+
+/** The species' model (welded, HOME-textured, iris overlays dropped) and every clip it can play. Cached. */
+export function loadSpecies(id: string): Promise<SpeciesAsset> {
+  let p = speciesCache.get(id);
+  if (p) return p;
+  p = (async () => {
+    const sp = speciesById(id);
+    if (!sp) throw new Error('no 3D model for ' + id);
+    if (sp.sv) {
+      const g = await loadGltf(`${BASE}models/sv/${sp.sv}.glb`);
+      pinLoops(g.animations); liftLoops(g.scene, g.animations);
+      return { sp, gltf: g, clips: g.animations };
+    }
+    if (sp.id === 'flowery') {
+      const g = await loadGltf(`${BASE}models/flowery/flowery.glb`);
+      if (!g.userData.prepared) {
+        g.userData.prepared = true;
+        const jobs: Promise<void>[] = [];
+        g.scene.traverse((o) => {
+          if (!(o as Mesh).isMesh) return;
+          for (const m of materials(o as Mesh) as MeshStandardMaterial[]) {
+            if (!/^M_Flowery_/.test(m.name)) continue;
+            jobs.push(texLoader.loadAsync(`${BASE}models/flowery/${m.name}.png`).then((t) => {
+              t.colorSpace = SRGBColorSpace; t.flipY = false; t.anisotropy = 8;
+              m.map = t; m.color.set(0xffffff); m.transparent = m.name === 'M_Flowery_Hair'; m.alphaTest = 0.4; m.needsUpdate = true;
+            }));
+          }
+        });
+        await Promise.all(jobs);
+      }
+      return { sp, gltf: g, clips: g.animations };
+    }
+    if (sp.p3d) {
+      const g = await loadGltf(`${BASE}models/p3d/${sp.p3d}.glb`);
+      const clips = p3dClips(g, sp);
+      pinLoops(clips); liftLoops(g.scene, clips);
+      return { sp, gltf: g, clips };
+    }
+    const gltf = await loadGltf(`${BASE}models/${sp.dex}${sp.home ? '_home' : ''}.glb`);
+    if (!gltf.userData.prepared) {
+      gltf.userData.prepared = true;
+      weldSeams(gltf.scene);
+      if (sp.hide?.length) {
+        const drop: Object3D[] = [];
+        gltf.scene.traverse((o) => { if ((o as Mesh).isMesh && materials(o as Mesh).some((m) => sp.hide!.includes(m.name))) drop.push(o); });
+        for (const o of drop) o.removeFromParent();
+      }
+      if (sp.home) await applyHomeBinding(gltf.scene, await (await fetch(`${BASE}models/${sp.dex}_home.json`)).json());
+      else if (sp.textures) await applyHomeMaps(gltf.scene, sp.textures, false);
+    }
+    const custom = sp.home
+      ? HOME_CUSTOM.has(sp.dex) ? await loadGameFreakClips(`${BASE}models/${sp.dex}_home_custom.json`, gltf.scene).catch(() => [] as AnimationClip[]) : []
+      : await loadGltf(`${BASE}models/${sp.dex}_custom.glb`).then((g) => g.animations, () => [] as AnimationClip[]);
+    // HOME clips ship packed (tools/pack-clips.mjs, 8x smaller than the JSON)
+    const gf = await loadGameFreakClips(`${BASE}models/${sp.dex}${sp.home ? '_home_gf.bin' : '_gf.json'}`, gltf.scene).catch(() => [] as AnimationClip[]);
+    const far = farBones(gltf.scene);
+    const extra = custom.map((c) => {
+      const k = c.clone();
+      k.tracks = k.tracks.filter((t) => !far.has(t.name.slice(0, t.name.lastIndexOf('.'))) && !/model_skeleton/.test(t.name) && !t.name.endsWith('.scale'));
+      return k;
+    });
+    const clips = [...gltf.animations, ...gf, ...extra];
+    pinLoops(clips); liftLoops(gltf.scene, clips);
+    return { sp, gltf, clips };
+  })();
+  p.catch(() => speciesCache.delete(id));
+  speciesCache.set(id, p);
+  return p;
+}
+
+export interface Model {
+  sp: Species;
+  root: Group;          // feet at y = 0, faces +Z; scale = species height
+  body: Object3D;       // pivot at the feet: lean, squash, lift
+  spin: Object3D;       // pivot at mid-height: flips and rolls
+  anim: AnimationController;
+  eyes: EyeController;
+  fx: ToonFx;
+  height: number;
+  radius: number;       // footprint radius in metres (idle pose)
+  flying: boolean;      // the idle hovers (Charizard, Pidgeot, Gyarados)
+}
+
+/** An independent, toon-shaded copy at game height with its own skeleton, mixer and battle uniforms. */
+export async function spawnModel(id: string, height?: number): Promise<Model> {
+  if (!speciesById(id)) return dollModel(id, height ?? 1.1);
+  const { sp, gltf, clips } = await loadSpecies(id);
+  const model = cloneSkinned(gltf.scene);
+  // own materials per copy (eye UV scroll, fade, flash are per character)
+  const copies = new Map<Material, Material>();
+  const own = (m: Material) => copies.get(m) ?? copies.set(m, cloneMat(m)).get(m)!;
+  model.traverse((o) => { const mesh = o as Mesh; if (mesh.isMesh) mesh.material = Array.isArray(mesh.material) ? mesh.material.map(own) : own(mesh.material); });
+  const fx = toonifyCharacter(model);
+  const anim = new AnimationController(model, clips);
+  if (anim.idleName) { anim.play(anim.idleName); anim.mixer.update(0); }
+  model.updateMatrixWorld(true);
+  const H = height ?? sp.height;
+  const box = new Box3().setFromObject(model, true), size = box.getSize(new Vector3());
+  model.scale.setScalar(H / size.y);
+  model.updateMatrixWorld(true);
+  const b2 = new Box3().setFromObject(model, true);
+  // HOME rigs stand on Game Freak's Origin (y = 0): a flyer's idle keeps its feet above it (Charizard +0.18 of its
+  // height, Pidgeot +0.29, Gyarados +0.35). Keep that hover, capped so the body stays near the sim's footprint.
+  // Pokemon-3D-api models stand on their lowest point: floaters (tools/build-roster.mjs) hover by their archetype instead
+  // (SV flyers / floaters whose idle keeps their feet on Game Freak's origin get the same lift)
+  const lift = { flyer: 0.35, buzz: 0.32, floater: 0.25, fish: 0.24 } as Record<string, number>;
+  // Flowery floats through his whole fight: his clips carry their own hover, like the HOME / SV flyers
+  let hover = sp.home || sp.sv || sp.id === 'flowery' ? Math.min(Math.max(0, b2.min.y), 0.2 * H) : sp.p3d && sp.float ? (lift[sp.arch ?? ''] ?? 0.16) * H : anim.current?.getClip().userData.flying ? 0.12 * H : 0;
+  if (sp.sv && sp.float && hover < 0.05 * H && lift[sp.arch ?? '']) hover = lift[sp.arch!] * 0.8 * H;
+  const flying = hover > 0.05 * H;
+  model.position.y = -b2.min.y + hover;
+  // some Pokemon-3D-api files put the mesh far from their origin (Tinkatink 4 body heights to the side, Hattrem nearly 10):
+  // stand those over the sim position
+  const cx = (b2.min.x + b2.max.x) / 2, cz = (b2.min.z + b2.max.z) / 2;
+  if (sp.p3d && Math.hypot(cx, cz) > 0.3 * H) { model.position.x -= cx; model.position.z -= cz; }
+  const s2 = b2.getSize(new Vector3());
+  // root (sim position + yaw) > body (pivot at the feet: lean, squash, lift) > spin (pivot at the middle: flips, rolls)
+  const inner = new Group(); inner.position.y = -H * 0.5; inner.add(model);
+  const spin = new Group(); spin.name = 'spin'; spin.position.y = H * 0.5; spin.add(inner);
+  const body = new Group(); body.name = 'body'; body.add(spin);
+  const root = new Group(); root.name = sp.id; root.add(body);
+  return { sp, root, body, spin, anim, eyes: new EyeController(model), fx, height: H, radius: Math.max(s2.x, s2.z) * 0.5, flying };
+}
+
+/** The team builder's practice target (the sim's Substitute doll): a plush stand-in built from primitives. */
+function dollModel(id: string, H: number): Model {
+  const fabric = new MeshStandardMaterial({ color: 0xe8d6a8 }), seam = new MeshStandardMaterial({ color: 0x6b5236 }), dark = new MeshStandardMaterial({ color: 0x1c1410 });
+  const model = new Group();
+  const add = (g: BufferGeometry, m: Material, x: number, y: number, z: number, rx = 0, rz = 0) => { const o = new Mesh(g, m); o.position.set(x, y, z); o.rotation.set(rx, 0, rz); o.castShadow = true; model.add(o); return o; };
+  add(new CapsuleGeometry(0.3, 0.32, 6, 16), fabric, 0, 0.47, 0);                       // body
+  add(new SphereGeometry(0.3, 20, 14), fabric, 0, 1.02, 0.02);                           // head
+  for (const s of [-1, 1]) {
+    add(new ConeGeometry(0.09, 0.34, 10), fabric, s * 0.17, 1.35, 0, 0, -s * 0.45);      // ears
+    add(new SphereGeometry(0.035, 8, 6), dark, s * 0.1, 1.06, 0.29);                     // button eyes
+    add(new CapsuleGeometry(0.08, 0.16, 4, 8), fabric, s * 0.34, 0.55, 0.04, 0, s * 0.7); // arms
+    add(new CapsuleGeometry(0.09, 0.08, 4, 8), fabric, s * 0.15, 0.12, 0.08, Math.PI / 2); // feet
+  }
+  add(new TorusGeometry(0.29, 0.012, 6, 28), seam, 0, 0.6, 0, Math.PI / 2);            // stitched waist
+  const box = new Box3().setFromObject(model);
+  model.scale.setScalar(H / (box.max.y - box.min.y));
+  const fx = toonifyCharacter(model);
+  const inner = new Group(); inner.position.y = -H * 0.5; inner.add(model);
+  const spin = new Group(); spin.name = 'spin'; spin.position.y = H * 0.5; spin.add(inner);
+  const body = new Group(); body.name = 'body'; body.add(spin);
+  const root = new Group(); root.name = id; root.add(body);
+  return { sp: { id, dex: '000', height: H }, root, body, spin, anim: new AnimationController(model, []), eyes: new EyeController(model), fx, height: H, radius: 0.32, flying: false };
+}
+
+function cloneMat(m: Material): Material {
+  const c = m.clone() as MeshStandardMaterial;
+  const src = m as MeshStandardMaterial;
+  if (src.map) { c.map = src.map.clone(); c.map.userData = { ...src.map.userData }; c.map.needsUpdate = true; } // EyeController scrolls offsets per copy
+  c.userData = { ...src.userData };
+  return c;
+}
+
+/* HOME sheets onto the shipped materials. Most HOME sheets are half-width and the game samples them at U scale 2 with
+   mirrored repeat: decided per texture from the shipped map's aspect. The HOME rig (Exeggutor) has no shipped maps and
+   carries HOME's own UVs, so its sheets map 1:1 unless they are half-width (then mirrored x2). */
+async function applyHomeMaps(root: Object3D, maps: Record<string, string>, homeRig: boolean) {
+  const jobs: Promise<void>[] = [];
+  root.traverse((o) => {
+    if (!(o as Mesh).isMesh) return;
+    for (const m of materials(o as Mesh) as MeshStandardMaterial[]) {
+      const src = maps[m.name];
+      if (!src || m.userData.home || (!m.map && !homeRig)) continue;
+      m.userData.home = src;
+      const old = m.map;
+      jobs.push(texLoader.loadAsync(`${BASE}${src}`).then((t) => {
+        t.colorSpace = SRGBColorSpace; t.flipY = false; t.anisotropy = 8;
+        const img = t.image as HTMLImageElement;
+        let doubled: boolean;
+        if (old) { t.channel = old.channel; const a = (i: { width: number; height: number }) => i.width / i.height; doubled = Math.abs(a(old.image as HTMLImageElement) - 2 * a(img)) < 0.01; old.dispose(); }
+        else doubled = /Body/.test(src) && img.width * 2 === img.height; // HOME half-width body sheets
+        t.wrapS = doubled ? MirroredRepeatWrapping : RepeatWrapping; t.wrapT = RepeatWrapping;
+        t.repeat.set(doubled ? 2 : 1, 1);
+        m.map = t;
+        if (homeRig) { m.color.set(1, 1, 1); m.metalness = 0; }
+        m.needsUpdate = true;
+      }));
+    }
+  });
+  await Promise.all(jobs);
+}
+
+interface HomeBind {
+  tex: string | null; uvIndex: number; scale: [number, number]; offset: [number, number]; colorBaseU: number | null;
+  cull: number | null; blend: number; cutoff: number | null;
+  color?: [number, number, number]; // no sheet shipped (Charizard's fire masks): flat colour, > 1 so the bloom catches it
+  layer1: null | { tex: string; uvIndex: number | null; scale: [number, number]; offset: [number, number]; base: [number, number]; priority: number | null; overLerp: number | null };
+}
+/* HOME rig materials from their Unity .mat (PokeSolo's binder): which sheet, UV scale [2,1] with MIRRORED U (one half
+   of the sheet serves both sides of the body), the eye atlas column offset, cull mode, opaque vs cutout (opaque
+   ignores alpha: Game Freak keeps other masks there), and the iris layer composited over the sclera. */
+async function applyHomeBinding(root: Object3D, bind: Record<string, HomeBind>) {
+  const imgs = new Map<string, Promise<Texture>>();
+  const load = (p: string) => imgs.get(p) ?? imgs.set(p, texLoader.loadAsync(`${BASE}${p}`)).get(p)!;
+  const prep = (t: Texture, ch: number) => { t.colorSpace = SRGBColorSpace; t.flipY = false; t.wrapS = MirroredRepeatWrapping; t.wrapT = RepeatWrapping; t.channel = ch; t.anisotropy = 8; t.needsUpdate = true; return t; };
+  const jobs: Promise<void>[] = [];
+  root.traverse((o) => {
+    if (!(o as Mesh).isMesh) return;
+    for (const m of materials(o as Mesh) as MeshStandardMaterial[]) {
+      const b = bind[m.name];
+      if (b?.color && !m.userData.home) { m.userData.home = true; m.map = null; m.color.setRGB(...b.color); m.metalness = 0; m.roughness = 1; continue; }
+      if (!b?.tex || m.userData.home) continue;
+      m.userData.home = true;
+      jobs.push((async () => {
+        const t = prep((await load(b.tex!)).clone(), b.uvIndex | 0);
+        t.repeat.set(b.scale[0], b.scale[1]); t.offset.set(b.offset[0], b.offset[1]);
+        t.userData.baseOffset = [b.offset[0], b.offset[1]];
+        t.userData.eye = /Eye/i.test(m.name) && /Eye[A-C]?_col/.test(b.tex!);
+        m.map = t; m.color.set(1, 1, 1); m.metalness = 0; m.roughness = 0.85;
+        m.side = b.cull === 0 ? DoubleSide : b.cull === 1 ? BackSide : FrontSide;
+        if (b.blend === 1) { m.alphaTest = b.cutoff ?? 0.5; m.transparent = false; }
+        else if (b.blend >= 2) { m.transparent = true; m.alphaTest = 0; }
+        else { m.transparent = false; m.alphaTest = 0; }
+        if (b.layer1) {
+          const L = b.layer1, l = prep((await load(L.tex)).clone(), (L.uvIndex ?? 0) || (b.uvIndex | 0));
+          m.userData.layer1 = { map: l, xf: [L.scale[0], L.scale[1], L.base[0] + L.scale[0] * L.offset[0], L.base[1] + L.scale[1] * L.offset[1]], amount: L.overLerp ?? 1, under: L.priority === 1 };
+        }
+        m.needsUpdate = true;
+      })());
+    }
+  });
+  await Promise.all(jobs);
+}
+
+/* Game Freak meshes are one primitive per material, stitched by position only; Draco quantises each primitive apart,
+   so border vertices drift (hairline cracks) and normals split. Snap smaller siblings' border vertices onto the largest. */
+const WELD = ['position', 'normal', 'skinIndex', 'skinWeight'];
+function weldSeams(root: Object3D) {
+  const siblings = new Map<Object3D, Mesh[]>();
+  root.traverse((o) => { const m = o as Mesh; if (m.isMesh && m.parent) (siblings.get(m.parent) ?? siblings.set(m.parent, []).get(m.parent)!).push(m); });
+  for (const meshes of siblings.values()) {
+    if (meshes.length < 2) continue;
+    meshes.sort((a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count);
+    const ref = meshes[0].geometry, rp = ref.attributes.position;
+    ref.computeBoundingBox();
+    const eps = ref.boundingBox!.getSize(new Vector3()).length() * 0.002;
+    const cell = (v: number) => Math.round(v / eps);
+    const grid = new Map<string, number[]>();
+    for (let i = 0; i < rp.count; i++) { const k = `${cell(rp.getX(i))},${cell(rp.getY(i))},${cell(rp.getZ(i))}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push(i); }
+    for (const mesh of meshes.slice(1)) {
+      // skin indices only mean the same bones within one skeleton (Charizard's fire meshes each have their own)
+      if ((mesh as SkinnedMesh).skeleton !== (meshes[0] as SkinnedMesh).skeleton) continue;
+      const g = mesh.geometry, p = g.attributes.position;
+      let welded = 0;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        let best = -1, bestD = eps * eps;
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++)
+          for (const j of grid.get(`${cell(x) + dx},${cell(y) + dy},${cell(z) + dz}`) ?? []) {
+            const d = (rp.getX(j) - x) ** 2 + (rp.getY(j) - y) ** 2 + (rp.getZ(j) - z) ** 2;
+            if (d < bestD) { bestD = d; best = j; }
+          }
+        if (best < 0) continue;
+        for (const name of WELD) { const a = g.attributes[name], b = ref.attributes[name]; if (a && b) for (let c = 0; c < a.itemSize; c++) a.setComponent(i, c, b.getComponent(best, c)); }
+        welded++;
+      }
+      if (welded) for (const name of WELD) if (g.attributes[name]) g.attributes[name].needsUpdate = true;
+    }
+  }
+}
+
+// Bones parked wildly far from the body (Game Freak hides parts ~300k units away): their custom-clip tracks are dropped.
+function farBones(root: Object3D): Set<string> {
+  root.updateMatrixWorld(true);
+  const bones: Object3D[] = [];
+  root.traverse((o) => { if ((o as Object3D & { isBone?: boolean }).isBone) bones.push(o); });
+  const pos = bones.map((b) => b.getWorldPosition(new Vector3()));
+  const mid = (k: 'x' | 'y' | 'z') => pos.map((p) => p[k]).sort((a, b) => a - b)[pos.length >> 1] ?? 0;
+  const centre = new Vector3(mid('x'), mid('y'), mid('z'));
+  const d = pos.map((p) => p.distanceTo(centre));
+  const typical = [...d].sort((a, b) => a - b)[d.length >> 1] || 1;
+  return new Set(bones.filter((_, i) => d[i] > 50 * typical).map((b) => b.name));
+}
+
+/* A Blender walk / run is floor-locked to Ultimate Pokemon's ground, but a HOME flyer's idle hovers above Game Freak's
+   Origin (Gyarados +0.35 of its height), so walking dropped it into the floor and stopping popped it back up. Measure
+   each loop's lowest point against the idle's (skinned bounds over the cycle) and keep the difference, as a fraction
+   of the idle's height, in clip.userData.lift; the AnimationController blends it and MonView raises the body by it. */
+/* Game Freak walk / run cycles carry root motion: the Origin bone travels forward through the cycle (Sandshrew's run
+   1.2 m, about two body lengths) and snaps back when it loops - the sim already moves the body, so in battle it surged
+   ahead and jumped back every stride. Pin the travel: any position track whose x or z runs one way through the whole
+   cycle (end - start most of its range) is held at its start. Bobs and sways (which come back) are left alone. */
+function pinLoops(clips: AnimationClip[]) {
+  for (const c of clips) {
+    if (c.userData.pinned || !/(Walk|Run)/i.test(c.name)) continue;
+    c.userData.pinned = true;
+    for (const t of c.tracks) {
+      if (!t.name.endsWith('.position') || t.values.length < 6) continue;
+      const v = t.values, n = v.length / 3;
+      for (const k of [0, 2]) {
+        let lo = Infinity, hi = -Infinity;
+        for (let i = 0; i < n; i++) { lo = Math.min(lo, v[i * 3 + k]); hi = Math.max(hi, v[i * 3 + k]); }
+        if (hi - lo > 1e-4 && Math.abs(v[(n - 1) * 3 + k] - v[k]) > 0.6 * (hi - lo)) for (let i = 1; i < n; i++) v[i * 3 + k] = v[k];
+      }
+    }
+  }
+}
+
+function liftLoops(scene: Object3D, clips: AnimationClip[]) {
+  const idle = clips.find((c) => /idle/i.test(c.name)), loops = clips.filter((c) => /(^|\|)(Walk|Run)_Loop$/.test(c.name));
+  if (!idle || !loops.length || idle.userData.liftDone) return;
+  idle.userData.liftDone = true;
+  const mixer = new AnimationMixer(scene), box = new Box3();
+  const span = (clip: AnimationClip) => {
+    const a = mixer.clipAction(clip).play();
+    let lo = Infinity, hi = -Infinity;
+    for (let k = 0; k < 8; k++) {
+      a.time = (k / 8) * clip.duration; mixer.update(0); scene.updateMatrixWorld(true);
+      box.setFromObject(scene, true); lo = Math.min(lo, box.min.y); hi = Math.max(hi, box.max.y);
+    }
+    a.stop();
+    return [lo, hi];
+  };
+  const [lo, hi] = span(idle);
+  for (const c of loops) c.userData.lift = (lo - span(c)[0]) / Math.max(1e-6, hi - lo);
+  mixer.stopAllAction(); mixer.uncacheRoot(scene); scene.updateMatrixWorld(true);
+}
+
+export function disposeModel(m: Model) {
+  m.anim.dispose();
+  m.root.traverse((o) => { const mesh = o as Mesh; if (mesh.isMesh) for (const mt of materials(mesh)) { const map = (mt as MeshStandardMaterial).map as Texture | null; map?.dispose(); mt.dispose(); } });
+  m.root.removeFromParent();
+}

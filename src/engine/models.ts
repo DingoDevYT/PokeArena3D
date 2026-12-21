@@ -64,6 +64,11 @@ const SV_USE_HOME = new Set([
   'lickitung', 'rhyhorn', 'rhydon', 'tangela', 'horsea', 'seadra', 'scyther', 'jynx', 'magmar', 'magikarp', 'vaporeon',
   'articuno', 'aerodactyl', 'dragonair', 'mew', 'golisopod', 'nihilego', 'ditto',
 ]);
+// Pokemon-3D-api files with a full clip set but wrong colours (Metagross / Kyogre near black, Spiritomb and Elgyem green):
+// the HOME rip wins anyway (lab.html?compare)
+const P3D_USE_HOME = new Set(['metagross', 'kyogre', 'elgyem']);
+// HOME rigs whose look is all shader (Spiritomb's vortex covers it): keep the Pokemon-3D-api model
+const HOME_SKIP = new Set(['spiritomb']);
 export async function loadSvIndex() {
   try {
     const j = (await (await fetch(`${BASE}models/sv/index.json`, { cache: 'no-store' })).json()) as { base: Record<string, string> };
@@ -84,7 +89,7 @@ export async function loadSvIndex() {
     // the sim only offers Mega Evolution to Megas whose model is baked (import-sim patch 'mega models')
     (window as unknown as { MEGA_MODELS: Set<string> }).MEGA_MODELS = new Set(Object.entries(megas as unknown as Record<string, [string, number]>).filter(([, [d]]) => h.includes(d)).map(([id]) => id));
     if (!/[?&]nohome/.test(location.search)) for (const s of SPECIES) {
-      if (!s.sv && h.includes(s.dex) && !((p3d[String(+s.dex)]?.clips ?? 0) >= 5)) { s.home = true; s.p3d = undefined; s.textures = undefined; s.hide = undefined; }
+      if (!s.sv && !HOME_SKIP.has(s.id) && h.includes(s.dex) && (P3D_USE_HOME.has(s.id) || !((p3d[String(+s.dex)]?.clips ?? 0) >= 5))) { s.home = true; s.p3d = undefined; s.textures = undefined; s.hide = undefined; }
     }
   } catch { /* none */ }
 }
@@ -194,7 +199,21 @@ export function loadSpecies(id: string): Promise<SpeciesAsset> {
         gltf.scene.traverse((o) => { if ((o as Mesh).isMesh && materials(o as Mesh).some((m) => sp.hide!.includes(m.name))) drop.push(o); });
         for (const o of drop) o.removeFromParent();
       }
-      if (sp.home) await applyHomeBinding(gltf.scene, await (await fetch(`${BASE}models/${sp.dex}_home.json`)).json());
+      if (sp.home) {
+        await applyHomeBinding(gltf.scene, await (await fetch(`${BASE}models/${sp.dex}_home.json`)).json(), glowFor(sp));
+        // CusAnimVis_ meshes are alternates Game Freak's clips switch on and off (no visibility tracks come through): left
+        // all visible, aura shells, offset shells, closed eyes and second faces cover the body (Spiritomb, Magcargo,
+        // Cofagrigus read as dark blobs). Keep the default variant.
+        // A closed variant (wings, eyes, mouth) hides only when its open / plain twin exists in the same model.
+        const part = (n: string) => n.replace(/^(CusAnimVis_)?pm\d+_\d+_\d+_/, '').replace(/Skin(_\d+)?$/, '').toLowerCase();
+        const parts = new Set<string>(); gltf.scene.traverse((o) => { if ((o as Mesh).isMesh) parts.add(part(o.name)); });
+        gltf.scene.traverse((o) => {
+          if (!(o as Mesh).isMesh || !/^CusAnimVis_/.test(o.name)) return;
+          const p = part(o.name);
+          if (/offset|aura|^faceb$/.test(p)) o.visible = false;
+          else if (/close/.test(p) && [p.replace(/closed?/, 'open'), p.replace(/closed?/, ''), p.replace(/closed?/, 'normal')].some((t) => t !== p && parts.has(t))) o.visible = false;
+        });
+      }
       else if (sp.textures) await applyHomeMaps(gltf.scene, sp.textures, false);
     }
     const custom = sp.home
@@ -366,7 +385,16 @@ function isBlack(img: CanvasImageSource) {
   return black;
 }
 
-async function applyHomeBinding(root: Object3D, bind: Record<string, HomeBind>) {
+// glow colour for HOME light parts by the species' type (Magcargo's lava orange, Chinchou's lures yellow, ghosts violet)
+// in priority order (Chinchou is Water / Electric: its lures glow electric); kept near 1 so the bloom tints instead of whitening
+const GLOW: [string, [number, number, number]][] = [['Fire', [1.25, 0.32, 0.06]], ['Electric', [1.2, 1.0, 0.2]], ['Ghost', [0.7, 0.35, 1.2]], ['Psychic', [1.2, 0.45, 1.0]], ['Fairy', [1.25, 0.6, 1.0]], ['Dragon', [0.6, 0.5, 1.25]], ['Poison', [0.85, 0.35, 1.15]], ['Grass', [0.6, 1.25, 0.3]], ['Ice', [0.55, 1.0, 1.3]], ['Water', [0.35, 0.9, 1.3]]];
+function glowFor(sp: Species): [number, number, number] {
+  const types = (globalThis as { DEX?: { species: Record<string, { types?: string[] }> } }).DEX?.species?.[sp.id]?.types ?? [];
+  for (const [t, c] of GLOW) if (types.includes(t)) return c;
+  return [1.5, 1.35, 0.7];
+}
+
+async function applyHomeBinding(root: Object3D, bind: Record<string, HomeBind>, glow: [number, number, number] = [1.5, 1.35, 0.7]) {
   const imgs = new Map<string, Promise<Texture>>();
   const load = (p: string) => imgs.get(p) ?? imgs.set(p, texLoader.loadAsync(`${BASE}${p}`)).get(p)!;
   const prep = (t: Texture, ch: number) => { t.colorSpace = SRGBColorSpace; t.flipY = false; t.wrapS = MirroredRepeatWrapping; t.wrapT = RepeatWrapping; t.channel = ch; t.anisotropy = 8; t.needsUpdate = true; return t; };
@@ -382,7 +410,7 @@ async function applyHomeBinding(root: Object3D, bind: Record<string, HomeBind>) 
         const src = await load(b.tex!);
         // HOME lights (Chinchou / Lanturn lures, glow orbs) are blended parts with an all-black colour map: their colour
         // comes from shader emission the bake doesn't carry. Draw them as a warm glow the bloom picks up, not black.
-        if (b.blend >= 2 && isBlack(src.image as CanvasImageSource)) { m.map = null; m.color.setRGB(1.5, 1.35, 0.7); m.metalness = 0; m.roughness = 1; m.transparent = false; m.needsUpdate = true; return; }
+        if (b.blend >= 2 && isBlack(src.image as CanvasImageSource)) { m.map = null; m.color.setRGB(...glow); m.metalness = 0; m.roughness = 1; m.transparent = false; m.needsUpdate = true; return; }
         const t = prep(src.clone(), b.uvIndex | 0);
         t.repeat.set(b.scale[0], b.scale[1]); t.offset.set(b.offset[0], b.offset[1]);
         t.userData.baseOffset = [b.offset[0], b.offset[1]];

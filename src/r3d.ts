@@ -12,6 +12,8 @@ export function createR3D(R: Renderer) {
   let lineup: Lineup | undefined;
   const api = {
     battle,
+    /** the fighters are built and on screen (LoadingScene waits for this before the fight shows) */
+    get ready() { return battle.ready; },
     /** before a fight (LoadingScene, the title demo): arena + both teams' models */
     load: (cfg: unknown, onProgress?: (f: number) => void) => battle.load(cfg, onProgress),
     /** right after startBattle */

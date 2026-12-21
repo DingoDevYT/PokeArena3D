@@ -3,7 +3,8 @@
 // the sim only keeps time: a longer charge, the whole fight frozen through the reveal too, and none of the old 2D spark /
 // pillar / sheet cues (they drew over the 3D sequence). MEGA_CHARGE / MEGA_REVEAL must match fx/mega.ts.
 export const MEGA_PATCHES = [
-  ['mega timing', 'const MEGA_CHARGE = 1.1,', 'const MEGA_CHARGE = 1.7, MEGA_REVEAL = 0.95,'],
+  // 3.64 s: the hit in public/assets/sfx/mega-evolve.mp3 is the evolution (fx/mega.ts MEGA_SFX_HIT)
+  ['mega timing', 'const MEGA_CHARGE = 1.1,', 'const MEGA_CHARGE = 3.64, MEGA_REVEAL = 0.95,'],
   ['mega freeze', `  e.act = null; e.dash = null; e.iframes = Math.max(e.iframes, MEGA_CHARGE + 0.6);
   B.mega = { side, m, ms, t: 0 };
   B.hitstop = Math.max(B.hitstop, MEGA_CHARGE);

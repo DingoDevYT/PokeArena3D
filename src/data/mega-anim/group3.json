@@ -1,0 +1,2703 @@
+{
+ "sceptilemega": {
+  "map": {
+   "LForeArm": "LForeArm",
+   "RForeArm": "RForeArm",
+   "LFingerA1": "LHand",
+   "LFingerA2": "LHand",
+   "LFingerB1": "LHand",
+   "LFingerB2": "LHand",
+   "LFingerC1": "LHand",
+   "LFingerC2": "LHand",
+   "RFingerA1": "RHand",
+   "RFingerA2": "RHand",
+   "RFingerB1": "RHand",
+   "RFingerB2": "RHand",
+   "RFingerC1": "RHand",
+   "RFingerC2": "RHand",
+   "LFeelerA1": "LForeArm",
+   "LFeelerA2": "LForeArm",
+   "LFeelerB1": "LForeArm",
+   "LFeelerB2": "LForeArm",
+   "RFeelerA1": "RForeArm",
+   "RFeelerA2": "RForeArm",
+   "RFeelerB1": "RForeArm",
+   "RFeelerB2": "RForeArm",
+   "LToe1": "LToe1",
+   "LToe2": "LToe2",
+   "RToe1": "RToe1",
+   "RToe2": "RToe2"
+  },
+  "rot": {
+   "LArm": [
+    -0.012,
+    0.045,
+    0.523
+   ],
+   "LForeArm": [
+    0.008,
+    -0.03,
+    0.523
+   ],
+   "LHand": [
+    -0.014,
+    0.002,
+    0.528
+   ],
+   "RArm": [
+    0.012,
+    0.045,
+    -0.523
+   ],
+   "RForeArm": [
+    -0.008,
+    -0.03,
+    -0.523
+   ],
+   "RHand": [
+    0.014,
+    0.002,
+    -0.528
+   ],
+   "LFingerA1": [
+    -0.015,
+    -0.528,
+    -0.002
+   ],
+   "LFingerA2": [
+    -0.007,
+    -0.361,
+    -0.015
+   ],
+   "LFingerB1": [
+    0.552,
+    -0.796,
+    0.375
+   ],
+   "LFingerB2": [
+    0.238,
+    -0.6,
+    0.384
+   ],
+   "LFingerC1": [
+    -0.434,
+    -0.404,
+    -0.326
+   ],
+   "LFingerC2": [
+    -0.06,
+    -0.132,
+    -0.391
+   ],
+   "RFingerA1": [
+    0.016,
+    -0.822,
+    0.003
+   ],
+   "RFingerA2": [
+    0.009,
+    -0.621,
+    0.017
+   ],
+   "RFingerB1": [
+    -0.469,
+    -0.73,
+    -0.307
+   ],
+   "RFingerB2": [
+    -0.213,
+    -0.574,
+    -0.342
+   ],
+   "RFingerC1": [
+    0.567,
+    -0.38,
+    0.274
+   ],
+   "RFingerC2": [
+    0.359,
+    -0.374,
+    0.507
+   ],
+   "LFeelerA1": [
+    0.342,
+    0.07,
+    0.381
+   ],
+   "LFeelerA2": [
+    0.342,
+    0.07,
+    0.381
+   ],
+   "LFeelerB1": [
+    -0.386,
+    -0.064,
+    0.338
+   ],
+   "LFeelerB2": [
+    -0.387,
+    -0.064,
+    0.337
+   ],
+   "RFeelerA1": [
+    -0.342,
+    0.07,
+    -0.381
+   ],
+   "RFeelerA2": [
+    -0.342,
+    0.07,
+    -0.381
+   ],
+   "RFeelerB1": [
+    0.386,
+    -0.064,
+    -0.338
+   ],
+   "RFeelerB2": [
+    0.387,
+    -0.064,
+    -0.337
+   ]
+  }
+ },
+ "blazikenmega": {
+  "map": {
+   "LForeArm": "LForeArm",
+   "LHandSub": "LHand",
+   "LFingerA1": "LFingerA1",
+   "LFingerA2": "LFingerA2",
+   "LFingerB1": "LFingerB1",
+   "LFingerB2": "LFingerB2",
+   "LFingerC1": "LFingerC1",
+   "LFingerC2": "LFingerC2",
+   "RForeArm": "RForeArm",
+   "RHandSub": "RHand",
+   "RFingerA1": "RFingerA1",
+   "RFingerA2": "RFingerA2",
+   "RFingerB1": "RFingerB1",
+   "RFingerB2": "RFingerB2",
+   "RFingerC1": "RFingerC1",
+   "RFingerC2": "RFingerC2",
+   "FeelerI1": "LForeArm",
+   "FeelerI2": "LForeArm",
+   "FeelerI3": "LForeArm",
+   "FeelerI4": "LForeArm",
+   "FeelerI5": "LForeArm",
+   "FeelerI6": "LForeArm",
+   "FeelerJ1": "LForeArm",
+   "FeelerJ2": "LForeArm",
+   "FeelerJ3": "LForeArm",
+   "FeelerJ4": "LForeArm",
+   "FeelerJ5": "LForeArm",
+   "FeelerJ6": "LForeArm",
+   "FeelerL1": "RForeArm",
+   "FeelerL2": "RForeArm",
+   "FeelerL3": "RForeArm",
+   "FeelerL4": "RForeArm",
+   "FeelerL5": "RForeArm",
+   "FeelerL6": "RForeArm",
+   "FeelerM1": "RForeArm",
+   "FeelerM2": "RForeArm",
+   "FeelerM3": "RForeArm",
+   "FeelerM4": "RForeArm",
+   "FeelerM5": "RForeArm",
+   "FeelerM6": "RForeArm",
+   "LToeA": "LFoot",
+   "LToeB": "LFoot",
+   "LToeC": "LFoot",
+   "LToeD": "LFoot",
+   "RToeA": "RFoot",
+   "RToeB": "RFoot",
+   "RToeC": "RFoot",
+   "RToeD": "RFoot"
+  },
+  "rot": {
+   "LArm": [
+    0.012,
+    -0.028,
+    0.786
+   ],
+   "LForeArm": [
+    0.009,
+    -0.021,
+    0.784
+   ],
+   "LHandSub": [
+    -0.072,
+    0.013,
+    0.881
+   ],
+   "RArm": [
+    -0.012,
+    -0.028,
+    -0.786
+   ],
+   "RForeArm": [
+    -0.009,
+    -0.021,
+    -0.784
+   ],
+   "RHandSub": [
+    0.072,
+    0.013,
+    -0.881
+   ],
+   "FeelerI1": [
+    0.189,
+    -0.397,
+    1.06
+   ],
+   "FeelerI2": [
+    0.147,
+    -0.396,
+    1.27
+   ],
+   "FeelerI3": [
+    -0.639,
+    -0.228,
+    0.893
+   ],
+   "FeelerI4": [
+    -0.505,
+    -0.534,
+    1.505
+   ],
+   "FeelerI5": [
+    -0.219,
+    -0.636,
+    1.157
+   ],
+   "FeelerI6": [
+    -0.341,
+    -0.691,
+    1.269
+   ],
+   "FeelerJ1": [
+    -1.32,
+    1.019,
+    0.122
+   ],
+   "FeelerJ2": [
+    1.707,
+    1.472,
+    -2.559
+   ],
+   "FeelerJ3": [
+    -1.691,
+    0.749,
+    0.788
+   ],
+   "FeelerJ4": [
+    -1.407,
+    1.143,
+    0.569
+   ],
+   "FeelerJ5": [
+    2.726,
+    1.313,
+    1.975
+   ],
+   "FeelerJ6": [
+    -1.76,
+    1.108,
+    0.546
+   ],
+   "FeelerL1": [
+    0.573,
+    0.807,
+    -0.635
+   ],
+   "FeelerL2": [
+    0.683,
+    0.52,
+    -1.637
+   ],
+   "FeelerL3": [
+    0.765,
+    0.705,
+    -2.043
+   ],
+   "FeelerL4": [
+    1.062,
+    0.832,
+    -2.108
+   ],
+   "FeelerL5": [
+    1.004,
+    0.585,
+    -2.139
+   ],
+   "FeelerL6": [
+    1.084,
+    0.538,
+    -1.705
+   ],
+   "FeelerM1": [
+    -3.047,
+    -0.309,
+    -1.924
+   ],
+   "FeelerM2": [
+    3.103,
+    -0.221,
+    -1.891
+   ],
+   "FeelerM3": [
+    -3.132,
+    -0.169,
+    -0.742
+   ],
+   "FeelerM4": [
+    2.918,
+    -0.027,
+    -1.427
+   ],
+   "FeelerM5": [
+    -3.127,
+    0.052,
+    -1.832
+   ],
+   "FeelerM6": [
+    3.045,
+    0.252,
+    -2.178
+   ],
+   "LToeA": [
+    0.391,
+    -0.403,
+    0.14
+   ],
+   "LToeB": [
+    -0.307,
+    -0.313,
+    -0.022
+   ],
+   "LToeC": [
+    0,
+    0,
+    0
+   ],
+   "LToeD": [
+    0.334,
+    -0.132,
+    0.028
+   ],
+   "RToeA": [
+    -0.391,
+    -0.403,
+    -0.14
+   ],
+   "RToeB": [
+    0.307,
+    -0.313,
+    0.022
+   ],
+   "RToeC": [
+    0,
+    0,
+    0
+   ],
+   "RToeD": [
+    0.516,
+    0.015,
+    -0.005
+   ]
+  }
+ },
+ "swampertmega": {
+  "map": {
+   "LForeArmSub": "LForeArm",
+   "LHandSub": "LHand",
+   "LFingerA1": "LFingerA1",
+   "LFingerA2": "LFingerA2",
+   "LFingerB1": "LFingerB1",
+   "LFingerB2": "LFingerB2",
+   "LFingerC1": "LFingerC1",
+   "LFingerC2": "LFingerC2",
+   "LToe": "LToe",
+   "RForeArmSub": "RForeArm",
+   "RHandSub": "RHand",
+   "RFingerA1": "RFingerA1",
+   "RFingerA2": "RFingerA2",
+   "RFingerB1": "RFingerB1",
+   "RFingerB2": "RFingerB2",
+   "RFingerC1": "RFingerC1",
+   "RFingerC2": "RFingerC2",
+   "RToe": "RToe",
+   "Tail1": "TailA1",
+   "Tail2": "TailA1",
+   "TailB": "TailA2",
+   "TailA": "TailB"
+  }
+ },
+ "gardevoirmega": {
+  "drop": [
+   "Hips"
+  ],
+  "map": {
+   "LArm": "LForeArm",
+   "RArm": "RForeArm",
+   "LToe": "LFoot",
+   "RToe": "RFoot",
+   "Feeler1": "Spine2",
+   "Feeler2": "Spine2",
+   "LHandSub": "LHand",
+   "LFingerA": "LHand",
+   "LFingerB1": "LHand",
+   "LFingerB2": "LHand",
+   "RHandSub": "RHand",
+   "RFingerA": "RHand",
+   "RFingerB1": "RHand",
+   "RFingerB2": "RHand",
+   "FeelerA": "LFoot",
+   "FeelerB1": "LFoot",
+   "FeelerB2": "LFoot",
+   "FeelerB3": "LFoot",
+   "FeelerB4": "LFoot",
+   "FeelerB5": "LFoot",
+   "FeelerF1": "LFoot",
+   "FeelerF2": "LFoot",
+   "FeelerF3": "LFoot",
+   "LFeelerF1": "LFoot",
+   "LFeelerF2": "LFoot",
+   "LFeelerF3": "LFoot",
+   "LFeelerF4": "LFoot",
+   "RFeelerF1": "LFoot",
+   "RFeelerF2": "LFoot",
+   "RFeelerF3": "LFoot",
+   "RFeelerF4": "LFoot",
+   "LFeelerC1": "LFoot",
+   "LFeelerC2": "LFoot",
+   "LFeelerC3": "LFoot",
+   "LFeelerC4": "LFoot",
+   "LFeelerC5": "LFoot",
+   "LFeelerD1": "LFoot",
+   "LFeelerD2": "LFoot",
+   "LFeelerD3": "LFoot",
+   "LFeelerD4": "LFoot",
+   "LFeelerD5": "LFoot",
+   "LFeelerE1": "LFoot",
+   "LFeelerE2": "LFoot",
+   "LFeelerE3": "LFoot",
+   "LFeelerE4": "LFoot",
+   "LFeelerE5": "LFoot",
+   "LFeelerE6": "LFoot",
+   "RFeelerC1": "LFoot",
+   "RFeelerC2": "LFoot",
+   "RFeelerC3": "LFoot",
+   "RFeelerC4": "LFoot",
+   "RFeelerC5": "LFoot",
+   "RFeelerD1": "LFoot",
+   "RFeelerD2": "LFoot",
+   "RFeelerD3": "LFoot",
+   "RFeelerD4": "LFoot",
+   "RFeelerD5": "LFoot",
+   "RFeelerE1": "LFoot",
+   "RFeelerE2": "LFoot",
+   "RFeelerE3": "LFoot",
+   "RFeelerE4": "LFoot",
+   "RFeelerE5": "LFoot",
+   "RFeelerE6": "LFoot"
+  },
+  "rot": {
+   "LToe": [
+    0,
+    0,
+    0
+   ],
+   "RToe": [
+    0,
+    0,
+    0
+   ],
+   "Feeler1": [
+    0,
+    0,
+    0
+   ],
+   "Feeler2": [
+    0,
+    0,
+    0
+   ],
+   "LHandSub": [
+    0,
+    0,
+    -0.041
+   ],
+   "LFingerA": [
+    0.033,
+    0.248,
+    -0.173
+   ],
+   "LFingerB1": [
+    0,
+    0.087,
+    0
+   ],
+   "LFingerB2": [
+    0,
+    0.138,
+    0
+   ],
+   "RHandSub": [
+    0,
+    0,
+    0.041
+   ],
+   "RFingerA": [
+    -0.033,
+    0.248,
+    0.173
+   ],
+   "RFingerB1": [
+    0,
+    0.087,
+    0
+   ],
+   "RFingerB2": [
+    0,
+    0.138,
+    0
+   ],
+   "FeelerA": [
+    0.002,
+    -0.245,
+    0.03
+   ],
+   "FeelerB1": [
+    0.011,
+    -0.223,
+    0.03
+   ],
+   "FeelerB2": [
+    0.005,
+    -0.19,
+    0.03
+   ],
+   "FeelerB3": [
+    -0.001,
+    -0.083,
+    0.029
+   ],
+   "FeelerB4": [
+    -0.005,
+    -0.066,
+    0.029
+   ],
+   "FeelerB5": [
+    -0.008,
+    -0.136,
+    0.028
+   ],
+   "FeelerF1": [
+    -0.014,
+    0.123,
+    -0.024
+   ],
+   "FeelerF2": [
+    -0.018,
+    -0.051,
+    -0.024
+   ],
+   "FeelerF3": [
+    -0.024,
+    -0.261,
+    -0.024
+   ],
+   "LFeelerF1": [
+    -0.077,
+    -0.504,
+    0.006
+   ],
+   "LFeelerF2": [
+    -0.097,
+    -0.573,
+    -0.002
+   ],
+   "LFeelerF3": [
+    -0.123,
+    -0.695,
+    0.005
+   ],
+   "LFeelerF4": [
+    -0.138,
+    -0.623,
+    -0.013
+   ],
+   "RFeelerF1": [
+    0.015,
+    -0.434,
+    -0.053
+   ],
+   "RFeelerF2": [
+    0.029,
+    -0.574,
+    -0.05
+   ],
+   "RFeelerF3": [
+    0.046,
+    -0.697,
+    -0.06
+   ],
+   "RFeelerF4": [
+    0.066,
+    -0.627,
+    -0.038
+   ],
+   "LFeelerC1": [
+    -0.021,
+    -0.118,
+    -0.025
+   ],
+   "LFeelerC2": [
+    -0.013,
+    -0.118,
+    0.006
+   ],
+   "LFeelerC3": [
+    -0.01,
+    -0.118,
+    0.005
+   ],
+   "LFeelerC4": [
+    -0.006,
+    -0.118,
+    0.005
+   ],
+   "LFeelerC5": [
+    -0.002,
+    -0.066,
+    0.007
+   ],
+   "LFeelerD1": [
+    -0.007,
+    -0.044,
+    -0.063
+   ],
+   "LFeelerD2": [
+    -0.008,
+    -0.097,
+    -0.063
+   ],
+   "LFeelerD3": [
+    -0.002,
+    -0.097,
+    -0.028
+   ],
+   "LFeelerD4": [
+    -0.006,
+    -0.1,
+    0.02
+   ],
+   "LFeelerD5": [
+    -0.047,
+    -0.101,
+    -0.006
+   ],
+   "LFeelerE1": [
+    -0.208,
+    0.083,
+    -0.069
+   ],
+   "LFeelerE2": [
+    -0.259,
+    -0.059,
+    -0.054
+   ],
+   "LFeelerE3": [
+    -0.368,
+    -0.223,
+    0.03
+   ],
+   "LFeelerE4": [
+    -0.45,
+    -0.425,
+    0.055
+   ],
+   "LFeelerE5": [
+    -0.551,
+    -0.456,
+    0.02
+   ],
+   "LFeelerE6": [
+    -0.626,
+    -0.493,
+    0.025
+   ],
+   "RFeelerC1": [
+    0.031,
+    -0.098,
+    0.084
+   ],
+   "RFeelerC2": [
+    0.014,
+    -0.098,
+    0.053
+   ],
+   "RFeelerC3": [
+    0.005,
+    -0.098,
+    0.053
+   ],
+   "RFeelerC4": [
+    -0.009,
+    -0.099,
+    0.051
+   ],
+   "RFeelerC5": [
+    -0.024,
+    -0.047,
+    0.044
+   ],
+   "RFeelerD1": [
+    -0.008,
+    0.013,
+    0.067
+   ],
+   "RFeelerD2": [
+    -0.01,
+    -0.059,
+    0.066
+   ],
+   "RFeelerD3": [
+    -0.019,
+    -0.06,
+    0.028
+   ],
+   "RFeelerD4": [
+    -0.018,
+    -0.065,
+    -0.019
+   ],
+   "RFeelerD5": [
+    0.022,
+    -0.068,
+    -0.006
+   ],
+   "RFeelerE1": [
+    0.188,
+    0.107,
+    0.021
+   ],
+   "RFeelerE2": [
+    0.231,
+    -0.039,
+    0.004
+   ],
+   "RFeelerE3": [
+    0.327,
+    -0.206,
+    -0.078
+   ],
+   "RFeelerE4": [
+    0.395,
+    -0.413,
+    -0.107
+   ],
+   "RFeelerE5": [
+    0.492,
+    -0.454,
+    -0.072
+   ],
+   "RFeelerE6": [
+    0.564,
+    -0.493,
+    -0.076
+   ]
+  }
+ },
+ "sableyemega": {},
+ "mawilemega": {
+  "map": {
+   "LHairB1": "Hair1",
+   "LHairB2": "Hair2",
+   "LHairB3": "Hair3",
+   "LHairB4": "Hair3",
+   "LLowerBeak1": "LowerBeak1",
+   "LLowerBeak2": "LowerBeak2",
+   "LLowerBeak3": "LowerBeak3",
+   "LUpperBeak1": "UpperBeak1",
+   "LUpperBeak2": "UpperBeak2",
+   "LUpperBeak3": "UpperBeak3",
+   "RHairB1": "Hair1",
+   "RHairB2": "Hair2",
+   "RHairB3": "Hair3",
+   "RHairB4": "Hair3",
+   "RLowerBeak1": "LowerBeak1",
+   "RLowerBeak2": "LowerBeak2",
+   "RLowerBeak3": "LowerBeak3",
+   "RUpperBeak1": "UpperBeak1",
+   "RUpperBeak2": "UpperBeak2",
+   "RUpperBeak3": "UpperBeak3",
+   "LForeArm": "LForeArm",
+   "RForeArm": "RForeArm",
+   "LHandSub": "LHandSub",
+   "RHandSub": "RHandSub",
+   "LFeelerC1": "Hips",
+   "LFeelerC2": "Hips",
+   "LFeelerC3": "Hips",
+   "LToe": "LFoot",
+   "RFeelerC1": "Hips",
+   "RFeelerC2": "Hips",
+   "RFeelerC3": "Hips",
+   "RToe": "RFoot",
+   "LFingerA1": "LHandSub",
+   "LFingerB1": "LHandSub",
+   "LFingerC1": "LHandSub",
+   "LHairA1": "Head",
+   "LHairA2": "Head",
+   "LHairA3": "Head",
+   "LHairA4": "Head",
+   "LHairA5": "Head",
+   "LFeelerA1": "UpperBeak1",
+   "LFeelerA2": "UpperBeak1",
+   "LFeelerB1": "UpperBeak1",
+   "LFeelerB2": "UpperBeak1",
+   "RHairA1": "Head",
+   "RHairA2": "Head",
+   "RHairA3": "Head",
+   "RHairA4": "Head",
+   "RHairA5": "Head",
+   "RFeelerA1": "UpperBeak1",
+   "RFeelerA2": "UpperBeak1",
+   "RFeelerB1": "UpperBeak1",
+   "RFeelerB2": "UpperBeak1",
+   "RFingerA1": "RHandSub",
+   "RFingerB1": "RHandSub",
+   "RFingerC1": "RHandSub"
+  },
+  "rot": {
+   "LHairB1": [
+    -0.277,
+    -0.051,
+    -0.197
+   ],
+   "LHairB2": [
+    -0.319,
+    -0.088,
+    -0.424
+   ],
+   "LHairB3": [
+    -0.096,
+    -0.145,
+    -0.657
+   ],
+   "LHairB4": [
+    0.476,
+    -0.077,
+    -0.429
+   ],
+   "LLowerBeak1": [
+    0.692,
+    0.016,
+    -0.279
+   ],
+   "LLowerBeak2": [
+    0.539,
+    0.233,
+    0.407
+   ],
+   "LLowerBeak3": [
+    0.513,
+    0.234,
+    0.436
+   ],
+   "LUpperBeak1": [
+    0.621,
+    -0.204,
+    -0.221
+   ],
+   "LUpperBeak2": [
+    0.407,
+    -0.219,
+    -0.494
+   ],
+   "LUpperBeak3": [
+    0.461,
+    -0.236,
+    -0.44
+   ],
+   "RHairB1": [
+    -0.491,
+    -0.028,
+    -0.171
+   ],
+   "RHairB2": [
+    -0.523,
+    0.113,
+    -0.462
+   ],
+   "RHairB3": [
+    -0.274,
+    0.211,
+    -0.821
+   ],
+   "RHairB4": [
+    0.495,
+    0.079,
+    -0.841
+   ],
+   "RLowerBeak1": [
+    0.85,
+    0.191,
+    0.374
+   ],
+   "RLowerBeak2": [
+    0.043,
+    0.05,
+    0.972
+   ],
+   "RLowerBeak3": [
+    0,
+    0.034,
+    0.975
+   ],
+   "RUpperBeak1": [
+    0.403,
+    -0.164,
+    -0.822
+   ],
+   "RUpperBeak2": [
+    0.037,
+    0.011,
+    -0.953
+   ],
+   "RUpperBeak3": [
+    0.082,
+    -0.053,
+    -0.948
+   ],
+   "LArm": [
+    -0.019,
+    0.069,
+    0.541
+   ],
+   "LForeArm": [
+    0.013,
+    -0.049,
+    0.541
+   ],
+   "RArm": [
+    0.019,
+    0.069,
+    -0.541
+   ],
+   "RForeArm": [
+    -0.013,
+    -0.049,
+    -0.541
+   ],
+   "LFeelerC1": [
+    -0.107,
+    -0.355,
+    0.095
+   ],
+   "LFeelerC2": [
+    -0.204,
+    0.133,
+    0.084
+   ],
+   "LFeelerC3": [
+    0.002,
+    0.02,
+    0.202
+   ],
+   "LToe": [
+    -0.044,
+    -0.07,
+    -0.003
+   ],
+   "RFeelerC1": [
+    0.054,
+    -0.196,
+    -0.133
+   ],
+   "RFeelerC2": [
+    0.034,
+    0.167,
+    -0.118
+   ],
+   "RFeelerC3": [
+    -0.029,
+    0.03,
+    -0.107
+   ],
+   "RToe": [
+    0.044,
+    -0.07,
+    0.003
+   ],
+   "LFingerA1": [
+    0,
+    0,
+    -0.029
+   ],
+   "LFingerB1": [
+    0,
+    0,
+    0.054
+   ],
+   "LFingerC1": [
+    0,
+    0,
+    -0.019
+   ],
+   "LHairA1": [
+    -0.264,
+    -0.508,
+    -0.946
+   ],
+   "LHairA2": [
+    -0.57,
+    -0.621,
+    -1.213
+   ],
+   "LHairA3": [
+    -0.74,
+    -0.637,
+    -1.368
+   ],
+   "LHairA4": [
+    -0.759,
+    -0.618,
+    -1.493
+   ],
+   "LHairA5": [
+    -0.631,
+    -0.58,
+    -1.484
+   ],
+   "LFeelerA1": [
+    -0.262,
+    -0.043,
+    -0.664
+   ],
+   "LFeelerA2": [
+    -0.056,
+    -0.113,
+    -0.7
+   ],
+   "LFeelerB1": [
+    0.084,
+    -0.163,
+    -0.678
+   ],
+   "LFeelerB2": [
+    0.382,
+    -0.233,
+    -0.51
+   ],
+   "RHairA1": [
+    0.081,
+    -0.158,
+    0.949
+   ],
+   "RHairA2": [
+    0.359,
+    -0.317,
+    1.169
+   ],
+   "RHairA3": [
+    0.513,
+    -0.37,
+    1.336
+   ],
+   "RHairA4": [
+    0.553,
+    -0.386,
+    1.459
+   ],
+   "RHairA5": [
+    0.5,
+    -0.384,
+    1.512
+   ],
+   "RFeelerA1": [
+    -0.785,
+    0.199,
+    -0.443
+   ],
+   "RFeelerA2": [
+    -0.559,
+    0.22,
+    -0.692
+   ],
+   "RFeelerB1": [
+    -0.385,
+    0.184,
+    -0.824
+   ],
+   "RFeelerB2": [
+    0.001,
+    0.013,
+    -0.953
+   ],
+   "RFingerA1": [
+    0,
+    0,
+    0.029
+   ],
+   "RFingerB1": [
+    0,
+    0,
+    -0.054
+   ],
+   "RFingerC1": [
+    0,
+    0,
+    0.019
+   ]
+  }
+ },
+ "aggronmega": {
+  "map": {
+   "LForeArm": "LForeArm",
+   "RForeArm": "RForeArm",
+   "LHandSub": "LHand",
+   "RHandSub": "RHand",
+   "LFingerA": "LFingerA",
+   "LFingerB": "LFingerB",
+   "LFingerC": "LFingerC",
+   "RFingerA": "RFingerA",
+   "RFingerB": "RFingerB",
+   "RFingerC": "RFingerC"
+  },
+  "rot": {
+   "Tail1": [
+    0.081,
+    0.432,
+    -0.174
+   ],
+   "Tail2": [
+    -0.023,
+    0.407,
+    0.026
+   ],
+   "Tail3": [
+    -0.072,
+    0.409,
+    0.033
+   ],
+   "Tail4": [
+    -0.12,
+    0.449,
+    -0.021
+   ],
+   "Tail5": [
+    -0.106,
+    0.349,
+    -0.081
+   ],
+   "Spine1": [
+    -0.132,
+    0.623,
+    0.162
+   ],
+   "Spine2": [
+    -0.158,
+    0.699,
+    0.193
+   ],
+   "LShoulder": [
+    -0.409,
+    0.06,
+    0.448
+   ],
+   "LArm": [
+    -0.206,
+    0.253,
+    -0.03
+   ],
+   "LForeArm": [
+    -0.247,
+    0.419,
+    0.245
+   ],
+   "LHandSub": [
+    0.21,
+    0.293,
+    0.599
+   ],
+   "LFingerA": [
+    -0.095,
+    0.255,
+    0.809
+   ],
+   "LFingerB": [
+    -0.052,
+    0.355,
+    0.917
+   ],
+   "LFingerC": [
+    0.075,
+    0.463,
+    0.798
+   ],
+   "Neck": [
+    -0.108,
+    0.755,
+    0.106
+   ],
+   "Head": [
+    -0.11,
+    0.771,
+    0.101
+   ],
+   "Jaw": [
+    0.013,
+    0.647,
+    0.074
+   ],
+   "RShoulder": [
+    0.466,
+    0.215,
+    -0.453
+   ],
+   "RArm": [
+    0.242,
+    0.414,
+    0.053
+   ],
+   "RForeArm": [
+    0.358,
+    0.549,
+    -0.322
+   ],
+   "RHandSub": [
+    -0.073,
+    0.372,
+    -0.669
+   ],
+   "RFingerA": [
+    0.239,
+    0.225,
+    -0.864
+   ],
+   "RFingerB": [
+    0.209,
+    0.319,
+    -0.995
+   ],
+   "RFingerC": [
+    0.106,
+    0.454,
+    -0.911
+   ]
+  }
+ },
+ "medichammega": {
+  "map": {
+   "LForeArm": "LForeArm",
+   "RForeArm": "RForeArm",
+   "LFeelerN2": "Hips",
+   "LFeelerP2": "Hips",
+   "LFeelerQ2": "Hips",
+   "LFeelerR2": "Hips",
+   "LFeelerS2": "Hips",
+   "LToe": "LFoot",
+   "RFeelerO2": "Hips",
+   "RFeelerP2": "Hips",
+   "RFeelerQ2": "Hips",
+   "RFeelerR2": "Hips",
+   "RFeelerS2": "Hips",
+   "RToe": "RFoot",
+   "LFeelerE1": "Spine1",
+   "LFeelerE2": "Spine1",
+   "LFeelerE3": "Spine1",
+   "LFeelerE4": "Spine1",
+   "LFeelerE5": "Spine1",
+   "LFeelerE6": "Spine1",
+   "LFeelerE7": "Spine1",
+   "LFeelerH1": "Spine1",
+   "LFeelerH2": "Spine1",
+   "LFeelerH3": "Spine1",
+   "LFeelerI1": "Spine1",
+   "LFeelerI2": "Spine1",
+   "LFeelerI3": "Spine1",
+   "LFeelerJ1": "Spine1",
+   "LFeelerJ2": "Spine1",
+   "LFeelerJ3": "Spine1",
+   "LFeelerF1": "Spine1",
+   "LFeelerF2": "Spine1",
+   "LFeelerF3": "Spine1",
+   "LFeelerF4": "Spine1",
+   "LFeelerF5": "Spine1",
+   "LFeelerF6": "Spine1",
+   "LFeelerF7": "Spine1",
+   "LFeelerK1": "Spine1",
+   "LFeelerK2": "Spine1",
+   "LFeelerK3": "Spine1",
+   "LFeelerL1": "Spine1",
+   "LFeelerL2": "Spine1",
+   "LFeelerL3": "Spine1",
+   "LFeelerM1": "Spine1",
+   "LFeelerM2": "Spine1",
+   "LFeelerM3": "Spine1",
+   "RFeelerE1": "Spine1",
+   "RFeelerE2": "Spine1",
+   "RFeelerE3": "Spine1",
+   "RFeelerE4": "Spine1",
+   "RFeelerE5": "Spine1",
+   "RFeelerE6": "Spine1",
+   "RFeelerE7": "Spine1",
+   "RFeelerH1": "Spine1",
+   "RFeelerH2": "Spine1",
+   "RFeelerH3": "Spine1",
+   "RFeelerI1": "Spine1",
+   "RFeelerI2": "Spine1",
+   "RFeelerI3": "Spine1",
+   "RFeelerJ1": "Spine1",
+   "RFeelerJ2": "Spine1",
+   "RFeelerJ3": "Spine1",
+   "LFingerA1": "LHand",
+   "LFingerA2": "LHand",
+   "LFingerB1": "LHand",
+   "LFingerB2": "LHand",
+   "LFingerC1": "LHand",
+   "LFingerC2": "LHand",
+   "FeelerA1": "Head",
+   "FeelerA2": "Head",
+   "FeelerB": "Head",
+   "LFeelerC": "Head",
+   "LFeelerD": "Head",
+   "RFeelerC": "Head",
+   "RFeelerD": "Head",
+   "LowerJaw": "Head",
+   "UpperJaw": "Head",
+   "RFingerA1": "RHand",
+   "RFingerA2": "RHand",
+   "RFingerB1": "RHand",
+   "RFingerB2": "RHand",
+   "RFingerC1": "RHand",
+   "RFingerC2": "RHand",
+   "RFeelerF1": "Spine1",
+   "RFeelerF2": "Spine1",
+   "RFeelerF3": "Spine1",
+   "RFeelerF4": "Spine1",
+   "RFeelerF5": "Spine1",
+   "RFeelerF6": "Spine1",
+   "RFeelerF7": "Spine1",
+   "RFeelerK1": "Spine1",
+   "RFeelerK2": "Spine1",
+   "RFeelerK3": "Spine1",
+   "RFeelerL1": "Spine1",
+   "RFeelerL2": "Spine1",
+   "RFeelerL3": "Spine1",
+   "RFeelerM1": "Spine1",
+   "RFeelerM2": "Spine1",
+   "RFeelerM3": "Spine1"
+  },
+  "rot": {
+   "LFeelerN2": [
+    0.225,
+    -0.061,
+    0.158
+   ],
+   "LFeelerP2": [
+    0.245,
+    -0.372,
+    0.305
+   ],
+   "LFeelerQ2": [
+    0.08,
+    0.087,
+    0.283
+   ],
+   "LFeelerR2": [
+    -0.259,
+    0.202,
+    0.457
+   ],
+   "LFeelerS2": [
+    -0.241,
+    0.075,
+    0.402
+   ],
+   "LToe": [
+    0,
+    0,
+    0
+   ],
+   "RFeelerO2": [
+    0.178,
+    0.172,
+    -0.004
+   ],
+   "RFeelerP2": [
+    -0.118,
+    0.005,
+    0.217
+   ],
+   "RFeelerQ2": [
+    0.043,
+    0.329,
+    0.054
+   ],
+   "RFeelerR2": [
+    -0.072,
+    0.22,
+    -0.244
+   ],
+   "RFeelerS2": [
+    -0.185,
+    0.112,
+    0.05
+   ],
+   "RToe": [
+    0,
+    0,
+    0
+   ],
+   "LFeelerE1": [
+    -0.033,
+    0.267,
+    0.277
+   ],
+   "LFeelerE2": [
+    -0.068,
+    0.106,
+    0.414
+   ],
+   "LFeelerE3": [
+    -0.092,
+    -0.033,
+    0.644
+   ],
+   "LFeelerE4": [
+    -0.19,
+    -0.047,
+    0.843
+   ],
+   "LFeelerE5": [
+    -0.344,
+    -0.033,
+    0.825
+   ],
+   "LFeelerE6": [
+    -0.568,
+    0.032,
+    0.715
+   ],
+   "LFeelerE7": [
+    -0.781,
+    0.181,
+    0.55
+   ],
+   "LFeelerH1": [
+    -0.901,
+    0.373,
+    0.413
+   ],
+   "LFeelerH2": [
+    -0.892,
+    0.357,
+    0.41
+   ],
+   "LFeelerH3": [
+    -0.811,
+    0.183,
+    0.504
+   ],
+   "LFeelerI1": [
+    -0.869,
+    0.342,
+    0.496
+   ],
+   "LFeelerI2": [
+    -0.858,
+    0.327,
+    0.493
+   ],
+   "LFeelerI3": [
+    -0.759,
+    0.152,
+    0.585
+   ],
+   "LFeelerJ1": [
+    -0.837,
+    0.285,
+    0.486
+   ],
+   "LFeelerJ2": [
+    -0.817,
+    0.252,
+    0.481
+   ],
+   "LFeelerJ3": [
+    -0.719,
+    0.072,
+    0.581
+   ],
+   "LFeelerF1": [
+    0.074,
+    0.126,
+    -0.082
+   ],
+   "LFeelerF2": [
+    -0.015,
+    -0.012,
+    0.143
+   ],
+   "LFeelerF3": [
+    -0.103,
+    0.007,
+    0.324
+   ],
+   "LFeelerF4": [
+    -0.226,
+    0.081,
+    0.304
+   ],
+   "LFeelerF5": [
+    -0.383,
+    0.225,
+    0.214
+   ],
+   "LFeelerF6": [
+    -0.541,
+    0.405,
+    0.097
+   ],
+   "LFeelerF7": [
+    -0.648,
+    0.487,
+    0.015
+   ],
+   "LFeelerK1": [
+    -0.606,
+    0.431,
+    -0.069
+   ],
+   "LFeelerK2": [
+    -0.575,
+    0.182,
+    0.017
+   ],
+   "LFeelerK3": [
+    -0.514,
+    -0.212,
+    0.194
+   ],
+   "LFeelerL1": [
+    -0.643,
+    0.335,
+    0.016
+   ],
+   "LFeelerL2": [
+    -0.593,
+    0.072,
+    0.1
+   ],
+   "LFeelerL3": [
+    -0.494,
+    -0.315,
+    0.288
+   ],
+   "LFeelerM1": [
+    -0.644,
+    0.441,
+    0.016
+   ],
+   "LFeelerM2": [
+    -0.591,
+    0.187,
+    0.094
+   ],
+   "LFeelerM3": [
+    -0.504,
+    -0.203,
+    0.272
+   ],
+   "RFeelerE1": [
+    0.157,
+    0.273,
+    -0.331
+   ],
+   "RFeelerE2": [
+    0.145,
+    0.09,
+    -0.36
+   ],
+   "RFeelerE3": [
+    0.146,
+    0.007,
+    -0.603
+   ],
+   "RFeelerE4": [
+    0.173,
+    -0.013,
+    -0.79
+   ],
+   "RFeelerE5": [
+    0.146,
+    -0.066,
+    -0.892
+   ],
+   "RFeelerE6": [
+    0.117,
+    -0.126,
+    -1.005
+   ],
+   "RFeelerE7": [
+    0.151,
+    -0.137,
+    -1.056
+   ],
+   "RFeelerH1": [
+    0.478,
+    -0.064,
+    -0.987
+   ],
+   "RFeelerH2": [
+    0.797,
+    0.14,
+    -0.924
+   ],
+   "RFeelerH3": [
+    1.156,
+    0.378,
+    -0.867
+   ],
+   "RFeelerI1": [
+    0.293,
+    -0.057,
+    -1.046
+   ],
+   "RFeelerI2": [
+    0.61,
+    0.152,
+    -0.986
+   ],
+   "RFeelerI3": [
+    0.949,
+    0.418,
+    -0.933
+   ],
+   "RFeelerJ1": [
+    0.311,
+    -0.047,
+    -1.045
+   ],
+   "RFeelerJ2": [
+    0.577,
+    0.128,
+    -0.981
+   ],
+   "RFeelerJ3": [
+    0.788,
+    0.305,
+    -0.877
+   ],
+   "LFingerA1": [
+    -0.058,
+    0.451,
+    0.132
+   ],
+   "LFingerA2": [
+    -0.058,
+    0.451,
+    0.229
+   ],
+   "LFingerB1": [
+    -0.012,
+    0.103,
+    0.118
+   ],
+   "LFingerB2": [
+    -0.012,
+    0.103,
+    0.213
+   ],
+   "LFingerC1": [
+    0.012,
+    -0.1,
+    0.118
+   ],
+   "LFingerC2": [
+    0.012,
+    -0.1,
+    0.212
+   ],
+   "FeelerA1": [
+    -0.005,
+    -0.097,
+    -0.049
+   ],
+   "FeelerA2": [
+    -0.006,
+    -0.115,
+    -0.142
+   ],
+   "FeelerB": [
+    0,
+    0,
+    -0.051
+   ],
+   "LFeelerC": [
+    0,
+    0,
+    -0.059
+   ],
+   "LFeelerD": [
+    0,
+    0,
+    -0.014
+   ],
+   "RFeelerC": [
+    0,
+    0,
+    -0.065
+   ],
+   "RFeelerD": [
+    0,
+    0,
+    -0.016
+   ],
+   "LowerJaw": [
+    0,
+    0.29,
+    0
+   ],
+   "UpperJaw": [
+    0,
+    0.29,
+    0
+   ],
+   "RFingerA1": [
+    0.091,
+    0.407,
+    -0.227
+   ],
+   "RFingerA2": [
+    0.091,
+    0.407,
+    -0.252
+   ],
+   "RFingerB1": [
+    -0.006,
+    -0.025,
+    -0.233
+   ],
+   "RFingerB2": [
+    -0.006,
+    -0.025,
+    -0.256
+   ],
+   "RFingerC1": [
+    -0.051,
+    -0.215,
+    -0.237
+   ],
+   "RFingerC2": [
+    -0.051,
+    -0.215,
+    -0.259
+   ],
+   "RFeelerF1": [
+    -0.018,
+    0.174,
+    0.076
+   ],
+   "RFeelerF2": [
+    0.027,
+    0.068,
+    -0.121
+   ],
+   "RFeelerF3": [
+    0.036,
+    -0.025,
+    -0.283
+   ],
+   "RFeelerF4": [
+    0.058,
+    -0.054,
+    -0.463
+   ],
+   "RFeelerF5": [
+    0.091,
+    -0.058,
+    -0.51
+   ],
+   "RFeelerF6": [
+    0.178,
+    0.013,
+    -0.471
+   ],
+   "RFeelerF7": [
+    0.304,
+    0.149,
+    -0.314
+   ],
+   "RFeelerK1": [
+    0.39,
+    0.483,
+    -0.156
+   ],
+   "RFeelerK2": [
+    0.436,
+    0.697,
+    -0.053
+   ],
+   "RFeelerK3": [
+    0.437,
+    0.734,
+    -0.003
+   ],
+   "RFeelerL1": [
+    0.381,
+    0.366,
+    -0.213
+   ],
+   "RFeelerL2": [
+    0.427,
+    0.539,
+    -0.104
+   ],
+   "RFeelerL3": [
+    0.426,
+    0.543,
+    -0.053
+   ],
+   "RFeelerM1": [
+    0.392,
+    0.396,
+    -0.199
+   ],
+   "RFeelerM2": [
+    0.457,
+    0.646,
+    -0.103
+   ],
+   "RFeelerM3": [
+    0.464,
+    0.707,
+    -0.056
+   ]
+  }
+ },
+ "sharpedomega": {},
+ "cameruptmega": {
+  "map": {
+   "Waist": "LFoot"
+  },
+  "rot": {
+   "Waist": [
+    0,
+    0,
+    0.087
+   ]
+  }
+ },
+ "altariamega": {
+  "map": {
+   "FeelerU": "Hips",
+   "FeelerF1": "Hips",
+   "FeelerJ": "Hips",
+   "FeelerI": "Hips",
+   "FeelerH": "Hips",
+   "FeelerG": "Hips",
+   "LFeelerK1": "Hips",
+   "LFeelerO": "Hips",
+   "LFeelerN": "Hips",
+   "LFeelerM": "Hips",
+   "LFeelerL": "Hips",
+   "LFeelerP1": "Hips",
+   "LFeelerT": "Hips",
+   "LFeelerS": "Hips",
+   "LFeelerR": "Hips",
+   "LFeelerQ": "Hips",
+   "RFeelerK1": "Hips",
+   "RFeelerO": "Hips",
+   "RFeelerN": "Hips",
+   "RFeelerM": "Hips",
+   "RFeelerL": "Hips",
+   "RFeelerP1": "Hips",
+   "RFeelerT": "Hips",
+   "RFeelerS": "Hips",
+   "RFeelerR": "Hips",
+   "RFeelerQ": "Hips",
+   "LToeA1": "LFoot",
+   "LToeA2": "LFoot",
+   "LToeB1": "LFoot",
+   "LToeB2": "LFoot",
+   "LToeC1": "LFoot",
+   "LToeC2": "LFoot",
+   "LToeD": "LFoot",
+   "RToeA1": "RFoot",
+   "RToeA2": "RFoot",
+   "RToeB1": "RFoot",
+   "RToeB2": "RFoot",
+   "RToeC1": "RFoot",
+   "RToeC2": "RFoot",
+   "RToeD": "RFoot",
+   "LFeelerB": "LShoulder",
+   "LFeelerC": "LShoulder",
+   "LFeelerD": "LShoulder",
+   "LFeelerE": "LShoulder",
+   "FeelerA": "Neck3",
+   "HairC1": "Head",
+   "HairC2": "Head",
+   "HairD": "Head",
+   "HairA1": "Head",
+   "HairA2": "Head",
+   "HairE": "Head",
+   "LHairB1": "Head",
+   "LHairB2": "Head",
+   "RHairB1": "Head",
+   "RHairB2": "Head",
+   "LowerBeak": "Head",
+   "UpperBeak": "Head",
+   "RFeelerB": "RShoulder",
+   "RFeelerC": "RShoulder",
+   "RFeelerD": "RShoulder",
+   "RFeelerE": "RShoulder"
+  },
+  "rot": {
+   "FeelerU": [
+    0.035,
+    0.504,
+    0.044
+   ],
+   "Hips": [
+    -0.029,
+    -0.512,
+    -0.002
+   ],
+   "LThigh": [
+    0.017,
+    -0.097,
+    0.025
+   ],
+   "LFoot": [
+    -0.242,
+    -0.198,
+    -0.365
+   ],
+   "LLeg": [
+    0.027,
+    -0.177,
+    -0.006
+   ],
+   "RThigh": [
+    0.049,
+    -0.073,
+    -0.002
+   ],
+   "RFoot": [
+    0.087,
+    -0.258,
+    0.187
+   ],
+   "RLeg": [
+    0.004,
+    -0.207,
+    -0.049
+   ],
+   "Tail1": [
+    -0.013,
+    -0.73,
+    0.01
+   ],
+   "Tail2": [
+    0.049,
+    -1.094,
+    0.088
+   ],
+   "Tail3": [
+    0.039,
+    -1.289,
+    0.084
+   ],
+   "Tail4": [
+    -3.032,
+    -1.459,
+    -2.96
+   ],
+   "LTailB1": [
+    2.959,
+    -1.053,
+    -3.055
+   ],
+   "LTailB2": [
+    2.816,
+    -0.438,
+    -2.928
+   ],
+   "LTailB3": [
+    2.84,
+    -0.245,
+    -2.908
+   ],
+   "LTailB4": [
+    2.869,
+    -0.573,
+    -2.785
+   ],
+   "RTailB1": [
+    2.831,
+    -1.067,
+    2.805
+   ],
+   "RTailB2": [
+    3.006,
+    -0.476,
+    2.998
+   ],
+   "RTailB3": [
+    2.98,
+    -0.412,
+    3.025
+   ],
+   "RTailB4": [
+    2.922,
+    -0.806,
+    3.018
+   ],
+   "Tail5": [
+    2.88,
+    -1.002,
+    2.958
+   ],
+   "Tail6": [
+    2.933,
+    -0.372,
+    3.117
+   ],
+   "Tail7": [
+    2.887,
+    -0.27,
+    -3.125
+   ],
+   "LTailA1": [
+    2.916,
+    -0.441,
+    -2.887
+   ],
+   "LTailA2": [
+    -2.929,
+    -1.196,
+    -2.457
+   ],
+   "RTailA1": [
+    2.831,
+    -0.723,
+    3.103
+   ],
+   "RTailA2": [
+    1.965,
+    -1.514,
+    2.278
+   ],
+   "Tail8": [
+    2.852,
+    -0.336,
+    -3.033
+   ],
+   "Tail9": [
+    2.949,
+    -1.059,
+    -2.892
+   ],
+   "Spine1": [
+    0.029,
+    0.154,
+    -0.012
+   ],
+   "Spine2": [
+    0.03,
+    0.057,
+    0.02
+   ],
+   "LShoulder": [
+    -0.074,
+    -0.24,
+    0.128
+   ],
+   "Neck1": [
+    0.032,
+    0.023,
+    0.029
+   ],
+   "Neck2": [
+    0.027,
+    0.085,
+    0.042
+   ],
+   "Neck3": [
+    0.019,
+    0.056,
+    0.058
+   ],
+   "Head": [
+    0.023,
+    -0.179,
+    0.083
+   ],
+   "RShoulder": [
+    0.096,
+    -0.172,
+    -0.099
+   ],
+   "FeelerF1": [
+    0.232,
+    1.121,
+    -0.154
+   ],
+   "FeelerJ": [
+    0.867,
+    1.379,
+    -0.73
+   ],
+   "FeelerI": [
+    1.124,
+    1.235,
+    -0.967
+   ],
+   "FeelerH": [
+    0.884,
+    1.209,
+    -0.777
+   ],
+   "FeelerG": [
+    0.666,
+    1.207,
+    -0.643
+   ],
+   "LFeelerK1": [
+    -0.734,
+    0.295,
+    -0.151
+   ],
+   "LFeelerO": [
+    -1.129,
+    0.114,
+    0.096
+   ],
+   "LFeelerN": [
+    -0.802,
+    0.209,
+    0.258
+   ],
+   "LFeelerM": [
+    -0.748,
+    0.139,
+    0.472
+   ],
+   "LFeelerL": [
+    -0.618,
+    0.14,
+    0.626
+   ],
+   "LFeelerP1": [
+    -0.464,
+    -0.381,
+    -0.217
+   ],
+   "LFeelerT": [
+    -3.043,
+    -1.214,
+    -2.584
+   ],
+   "LFeelerS": [
+    -0.261,
+    -0.92,
+    0.059
+   ],
+   "LFeelerR": [
+    -0.198,
+    -0.721,
+    0.233
+   ],
+   "LFeelerQ": [
+    -0.083,
+    -0.309,
+    0.33
+   ],
+   "RFeelerK1": [
+    0.572,
+    0.184,
+    0.319
+   ],
+   "RFeelerO": [
+    0.95,
+    0.4,
+    0.142
+   ],
+   "RFeelerN": [
+    1.137,
+    0.27,
+    -0.136
+   ],
+   "RFeelerM": [
+    0.996,
+    0.121,
+    -0.225
+   ],
+   "RFeelerL": [
+    0.851,
+    0.029,
+    -0.31
+   ],
+   "RFeelerP1": [
+    0.318,
+    -0.344,
+    0.332
+   ],
+   "RFeelerT": [
+    0.275,
+    -1.122,
+    0.338
+   ],
+   "RFeelerS": [
+    0.476,
+    -0.793,
+    0.402
+   ],
+   "RFeelerR": [
+    0.572,
+    -0.708,
+    0.379
+   ],
+   "RFeelerQ": [
+    0.475,
+    -0.233,
+    0.064
+   ],
+   "LToeA1": [
+    0.238,
+    0.636,
+    -0.455
+   ],
+   "LToeA2": [
+    1.678,
+    1.212,
+    -1.759
+   ],
+   "LToeB1": [
+    0.164,
+    0.614,
+    -0.466
+   ],
+   "LToeB2": [
+    1.309,
+    1.212,
+    -1.482
+   ],
+   "LToeC1": [
+    0.176,
+    0.716,
+    -0.518
+   ],
+   "LToeC2": [
+    1.588,
+    1.204,
+    -1.803
+   ],
+   "LToeD": [
+    0.793,
+    1.003,
+    -0.709
+   ],
+   "RToeA1": [
+    -0.169,
+    0.615,
+    0.205
+   ],
+   "RToeA2": [
+    -1.28,
+    1.39,
+    1.257
+   ],
+   "RToeB1": [
+    -0.092,
+    0.519,
+    0.213
+   ],
+   "RToeB2": [
+    -0.591,
+    1.27,
+    0.652
+   ],
+   "RToeC1": [
+    -0.06,
+    0.599,
+    0.242
+   ],
+   "RToeC2": [
+    -1.31,
+    1.381,
+    1.416
+   ],
+   "RToeD": [
+    -0.436,
+    1.13,
+    0.435
+   ],
+   "LFeelerB": [
+    0.45,
+    -0.078,
+    0.276
+   ],
+   "LFeelerC": [
+    0.563,
+    -0.009,
+    0.27
+   ],
+   "LFeelerD": [
+    0.616,
+    0.083,
+    0.233
+   ],
+   "LFeelerE": [
+    0.47,
+    0.077,
+    0.462
+   ],
+   "FeelerA": [
+    0.056,
+    0.122,
+    -0.016
+   ],
+   "HairC1": [
+    0.137,
+    -0.935,
+    0.172
+   ],
+   "HairC2": [
+    0.087,
+    -0.378,
+    0.088
+   ],
+   "HairD": [
+    -0.049,
+    -0.2,
+    0.057
+   ],
+   "HairA1": [
+    0.003,
+    0.08,
+    0.258
+   ],
+   "HairA2": [
+    -0.07,
+    0.051,
+    0.252
+   ],
+   "HairE": [
+    -0.049,
+    -0.223,
+    0.055
+   ],
+   "LHairB1": [
+    0.046,
+    0.186,
+    0.128
+   ],
+   "LHairB2": [
+    -0.018,
+    0.291,
+    0.173
+   ],
+   "RHairB1": [
+    -0.186,
+    0.103,
+    -0.086
+   ],
+   "RHairB2": [
+    -0.126,
+    0.217,
+    -0.174
+   ],
+   "LowerBeak": [
+    0.07,
+    -0.181,
+    -0.033
+   ],
+   "UpperBeak": [
+    0.072,
+    0.181,
+    0.029
+   ],
+   "RFeelerB": [
+    -0.076,
+    -0.079,
+    -0.105
+   ],
+   "RFeelerC": [
+    -0.193,
+    -0.03,
+    -0.159
+   ],
+   "RFeelerD": [
+    -0.311,
+    0.033,
+    -0.207
+   ],
+   "RFeelerE": [
+    -0.739,
+    -0.023,
+    -0.23
+   ]
+  }
+ },
+ "banettemega": {
+  "map": {
+   "LForeArm": "LForeArm",
+   "RForeArm": "RForeArm",
+   "LHand1": "LHand",
+   "RHand1": "RHand",
+   "LHand2": "LHand",
+   "RHand2": "RHand",
+   "FeelerD": "Hips",
+   "LFeelerG1": "Hips",
+   "LFeelerG2": "Hips",
+   "LFeelerG3": "Hips",
+   "LFeelerH1": "Hips",
+   "LFeelerH2": "Hips",
+   "RFeelerG1": "Hips",
+   "RFeelerG2": "Hips",
+   "RFeelerG3": "Hips",
+   "RFeelerH1": "Hips",
+   "RFeelerH2": "Hips",
+   "LFeelerB": "LHand",
+   "LFeelerC1": "LHand",
+   "LFeelerC2": "LHand",
+   "LFeelerD": "LHand",
+   "LFeelerE1": "LHand",
+   "LFeelerE2": "LHand",
+   "LFeelerF": "LHand",
+   "LFingerA": "LHand",
+   "LFingerB": "LHand",
+   "LFingerC": "LHand",
+   "FeelerA1": "Head",
+   "FeelerA2": "Head",
+   "FeelerA3": "Head",
+   "FeelerA4": "Head",
+   "FeelerA5": "Head",
+   "FeelerA6": "Head",
+   "FeelerB": "Head",
+   "FeelerC": "Head",
+   "LFeelerA": "Head",
+   "RFeelerA": "Head",
+   "RFeelerB": "RHand",
+   "RFeelerC1": "RHand",
+   "RFeelerC2": "RHand",
+   "RFeelerD": "RHand",
+   "RFeelerE1": "RHand",
+   "RFeelerE2": "RHand",
+   "RFeelerF": "RHand",
+   "RFingerA": "RHand",
+   "RFingerB": "RHand",
+   "RFingerC": "RHand"
+  },
+  "rot": {
+   "FeelerD": [
+    -3.111,
+    1.463,
+    -3.138
+   ],
+   "LFeelerG1": [
+    -0.008,
+    0.003,
+    0.16
+   ],
+   "LFeelerG2": [
+    -0.034,
+    0.005,
+    0.564
+   ],
+   "LFeelerG3": [
+    -0.07,
+    -0.002,
+    0.661
+   ],
+   "LFeelerH1": [
+    -0.043,
+    0.066,
+    0.675
+   ],
+   "LFeelerH2": [
+    -0.074,
+    0.061,
+    0.88
+   ],
+   "RFeelerG1": [
+    -0.005,
+    0.011,
+    -0.16
+   ],
+   "RFeelerG2": [
+    -0.012,
+    0.036,
+    -0.564
+   ],
+   "RFeelerG3": [
+    -0.043,
+    0.04,
+    -0.659
+   ],
+   "RFeelerH1": [
+    -0.061,
+    -0.023,
+    -0.674
+   ],
+   "RFeelerH2": [
+    -0.079,
+    -0.015,
+    -0.877
+   ],
+   "LFeelerB": [
+    0.675,
+    0.593,
+    -0.303
+   ],
+   "LFeelerC1": [
+    0,
+    0,
+    0.155
+   ],
+   "LFeelerC2": [
+    0.197,
+    -0.02,
+    0.29
+   ],
+   "LFeelerD": [
+    0,
+    0,
+    0.061
+   ],
+   "LFeelerE1": [
+    0,
+    0,
+    0.227
+   ],
+   "LFeelerE2": [
+    0.181,
+    0.093,
+    0.661
+   ],
+   "LFeelerF": [
+    0,
+    0,
+    0.318
+   ],
+   "LFingerA": [
+    -0.083,
+    -0.069,
+    -0.153
+   ],
+   "LFingerB": [
+    -0.072,
+    0,
+    -0.021
+   ],
+   "LFingerC": [
+    -0.062,
+    0.069,
+    0.109
+   ],
+   "FeelerA1": [
+    0.032,
+    0.037,
+    0.054
+   ],
+   "FeelerA2": [
+    0.164,
+    -0.102,
+    0.361
+   ],
+   "FeelerA3": [
+    -0.129,
+    -0.026,
+    0.103
+   ],
+   "FeelerA4": [
+    0.174,
+    -0.131,
+    0.825
+   ],
+   "FeelerA5": [
+    -0.326,
+    -0.177,
+    0.027
+   ],
+   "FeelerA6": [
+    -0.013,
+    -0.555,
+    0.432
+   ],
+   "FeelerB": [
+    0.018,
+    0.021,
+    0.054
+   ],
+   "FeelerC": [
+    -0.015,
+    -0.2,
+    0.176
+   ],
+   "LFeelerA": [
+    0.018,
+    0.021,
+    0.075
+   ],
+   "RFeelerA": [
+    0.018,
+    0.021,
+    0.075
+   ],
+   "RFeelerB": [
+    -0.752,
+    0.622,
+    0.461
+   ],
+   "RFeelerC1": [
+    0,
+    0,
+    -0.184
+   ],
+   "RFeelerC2": [
+    -0.136,
+    0.063,
+    -0.258
+   ],
+   "RFeelerD": [
+    0,
+    0,
+    -0.09
+   ],
+   "RFeelerE1": [
+    0,
+    0,
+    -0.248
+   ],
+   "RFeelerE2": [
+    -0.079,
+    0.059,
+    -0.606
+   ],
+   "RFeelerF": [
+    0,
+    0,
+    -0.339
+   ],
+   "RFingerA": [
+    0,
+    -0.07,
+    -0.041
+   ],
+   "RFingerB": [
+    0,
+    0,
+    -0.221
+   ],
+   "RFingerC": [
+    0,
+    0.07,
+    -0.226
+   ]
+  }
+ }
+}

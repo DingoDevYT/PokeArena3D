@@ -16,7 +16,11 @@ import type { MonView } from '../mon';
    Timing is the sim's (B.mega.t, synced to guests): the shell breaks exactly when battle.js megaFlash swaps the species,
    which is the frame MonView swaps in the Mega model. Everything else here is looks only. */
 
-export const MEGA_CHARGE = 1.7, MEGA_END = MEGA_CHARGE + 0.95; // tools/sim-mega.mjs sets the sim to the same beats
+/* The Mega Evolution sound (public/assets/sfx/mega-evolve.mp3) builds for 3.64 s to one big hit: that hit IS the evolution,
+   so the charge lasts exactly that long and the shell breaks on it. The show was designed on a 1.7 s charge (DESIGN):
+   its charge beats stretch to fit; the camera cut, the dim and the reveal keep their own pace. */
+const MEGA_SFX = 'assets/sfx/mega-evolve.mp3', MEGA_SFX_HIT = 3.64, DESIGN = 1.7;
+export const MEGA_CHARGE = MEGA_SFX_HIT, MEGA_END = MEGA_CHARGE + 0.95; // tools/sim-mega.mjs sets the sim to the same beats
 const RAINBOW: RGB[] = ['#ff4d6d', '#ffa53a', '#ffe45c', '#5cff8a', '#4dd2ff', '#a77bff'].map(rgb);
 const TAU = Math.PI * 2;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -26,6 +30,9 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const SN = 24; // points along a strand
 const CORE: RGB = [1.7, 1.7, 1.75];
 
+// the game's audio (public/ui/core.js); sound is local, so the cinematic plays it on both sides of an online match
+declare const AUDIO: { play(src: string, vol?: number, rate?: number, x?: number): void; cry(id: string, vol?: number, x?: number): void } | undefined;
+const sfx = (src: string, vol: number, rate = 1) => { try { if (typeof AUDIO !== 'undefined') AUDIO.play(src, vol, rate); } catch { /* no audio yet */ } };
 interface Shard { x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; c: RGB; life: number; age: number; seed: number }
 
 /** The Mega Evolution mark: the games' own symbol (public/assets/ui/mega-symbol.png, Bulbapedia's 56 x 74 copy), blown up
@@ -70,6 +77,7 @@ export class MegaCine {
   private cur: object | null = null;
   private broke = false;
   private glint = false;
+  private cue = 0;   // which sound cues have played this Mega
   private t = 0;
   private mon?: MonView;
   readonly camPos = new Vector3();
@@ -123,8 +131,12 @@ export class MegaCine {
     if (!g) { this.stop(); this.tickShards(dt, K); return; }
     const mon = mons.find((v) => v.side.idx === g.side.idx);
     if (!mon) return;
-    if (g !== this.cur) { this.cur = g; this.broke = false; this.glint = false; this.mon = mon; }
-    const t = (this.t = g.t), H = mon.height, F = mon.centre, yaw = mon.root.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw);
+    if (g !== this.cur) { this.cur = g; this.broke = false; this.glint = false; this.mon = mon; this.cue = 0; }
+    // sound: the start, the build before the break, the break (and the cry, on a guest: the host's sim plays its own)
+    if (this.cue === 0) { this.cue = 1; sfx(MEGA_SFX, 1); }   // its hit lands as the shell breaks
+    if (this.cue === 1 && (g.done || g.t >= MEGA_CHARGE)) { this.cue = 3; if ((b as { guest?: boolean }).guest) { const sp = (b.sides[g.side.idx] as unknown as { team: { sp: { baseSpecies?: string; id: string } }[]; cur: number }); const m0 = sp.team[sp.cur]?.sp; if (m0 && typeof AUDIO !== 'undefined') AUDIO.cry((m0.baseSpecies ?? m0.id).toLowerCase(), 0.9); } }
+    // T: time on the 1.7 s design the charge beats were laid out on (stretched to the sound), then real time after the break
+    const t = (this.t = g.t), T = t < MEGA_CHARGE ? t * (DESIGN / MEGA_CHARGE) : t - MEGA_CHARGE + DESIGN, H = mon.height, F = mon.centre, yaw = mon.root.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw);
     const R = Math.max(H * 0.62, mon.radius * 1.25, 0.55);
     // ---- camera + dim
     this.w = sstep(0, 0.3, t) * (1 - sstep(MEGA_END - 0.45, MEGA_END, t));
@@ -132,10 +144,10 @@ export class MegaCine {
     const az = yaw + 0.6 + t * 0.24, D = (H * 1.5 + 2.3) * (1.32 - 0.2 * sstep(0, MEGA_CHARGE, t)) * (1 + 0.28 * sstep(MEGA_CHARGE, MEGA_CHARGE + 0.25, t));
     this.camLook.set(F.x, F.y + H * 0.06, F.z);
     this.camPos.set(F.x + Math.sin(az) * D, F.y + H * 0.1 + 0.3 + D * 0.1, F.z + Math.cos(az) * D);
-    const shake = t > MEGA_CHARGE ? 0.14 * (1 - sstep(MEGA_CHARGE, MEGA_CHARGE + 0.55, t)) : t > 1.3 ? 0.02 * sstep(1.3, MEGA_CHARGE, t) : 0;
+    const shake = t > MEGA_CHARGE ? 0.14 * (1 - sstep(MEGA_CHARGE, MEGA_CHARGE + 0.55, t)) : T > 1.3 ? 0.02 * sstep(1.3, DESIGN, T) : 0;
     if (shake) this.camPos.add(this.tv.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(shake));
 
-    if (t < MEGA_CHARGE && !g.done) this.charge(t, dt, mon, F, H, R, fx, fz, P, K);
+    if (t < MEGA_CHARGE && !g.done) this.charge(T, dt, mon, F, H, R, fx, fz, P, K);
     else {
       this.cocoon.visible = false;
       for (const r of this.strands) r.mesh.visible = false;
@@ -157,7 +169,7 @@ export class MegaCine {
     P.bill(1, sx, sy, sz, 0.22 * tw, 0.22 * tw, t * 2, SH.flare, 0, 0, WHITE, 2.2, 1, RAINBOW[(t * 9 | 0) % 6], 2, 0.6 * (1 - sstep(1.0, 1.4, t)));
 
     // rainbow strands: six (three double helices) spiralling in from all round, then wrapping the shell; glowing tubes
-    const arrive = 0.95, N = SN - 1, fade = 1 - sstep(1.45, MEGA_CHARGE, t);
+    const arrive = 0.95, N = SN - 1, fade = 1 - sstep(1.45, DESIGN, t);
     for (let i = 0; i < 6; i++) {
       const rig = this.strands[i], c = RAINBOW[i], p0 = clamp((t - 0.14 - i * 0.035) / (arrive - 0.14), 0, 1);
       if (p0 <= 0 || fade <= 0) { rig.mesh.visible = false; continue; }
@@ -180,7 +192,7 @@ export class MegaCine {
       P.bill(1, X[0], Y[0], Z[0], 0.34, 0.34, 0, SH.glow, 0, 0, WHITE, 2.4, 1, c, 2, 0.9 * fade);
     }
     // the cocoon closes over it: prismatic shell, the body white-hot inside, pulsing faster as it cracks
-    const k = sstep(0.55, 1.15, t), crack = sstep(1.2, MEGA_CHARGE - 0.04, t);
+    const k = sstep(0.55, 1.15, t), crack = sstep(1.2, DESIGN - 0.04, t);
     this.u.k.value = k; this.u.crack.value = crack;
     const pulse = 1 + 0.05 * Math.sin(t * (10 + crack * 30)) * (0.3 + crack);
     this.cocoon.visible = k > 0.01;

@@ -1,4 +1,4 @@
-// PokeArena src/battle.js, copied by tools/import-sim.mjs with patches: mega models, 3D body radius, round traps, longer dodge, faster walk, laser speed, laser shoot, shorter hitstop, shorter impact freeze, stuck end, laser reach, laser 3D helpers, laser 3D flow, laser 3D aim, laser 3D hit, laser 3D end, laser 3D clash, terrain tune, terrain core, terrain ent, terrain spawn, terrain move, terrain ground, terrain fainted, terrain settle, terrain bodyV, terrain shot fire, terrain shot home, terrain shot move, terrain shot hit, terrain shot blast, terrain shot end blast, terrain blast, terrain beam fire, terrain beam hit, terrain laser flow, terrain laser reach, terrain laser end, terrain melee, terrain dash, terrain area, terrain gust, terrain trap, terrain hazard, terrain wave fire, terrain wave hit, terrain cpu route, terrain cpu steer, terrain cpu fire, terrain cpu chance, aim helpers, aim laser pitch, aim laser yaw, aim laser origin, aim laser lag, aim shot origin, aim shot height, mega timing, mega freeze, mega charge cues, mega end, mega flash cues. Edit the original or the patch list, not this file.
+// PokeArena src/battle.js, copied by tools/import-sim.mjs with patches: mega models, 3D body radius, round traps, longer dodge, faster walk, laser speed, laser shoot, shorter hitstop, shorter impact freeze, stuck end, laser reach, laser 3D helpers, laser 3D flow, laser 3D aim, laser 3D hit, laser 3D end, laser 3D clash, terrain tune, terrain core, terrain ent, terrain spawn, terrain move, terrain ground, terrain fainted, terrain settle, terrain bodyV, terrain shot fire, terrain shot home, terrain shot move, terrain shot hit, terrain shot blast, terrain shot end blast, terrain blast, terrain beam fire, terrain beam hit, terrain laser flow, terrain laser reach, terrain laser end, terrain melee, terrain dash, terrain area, terrain gust, terrain trap, terrain hazard, terrain wave fire, terrain wave hit, terrain cpu route, terrain cpu steer, terrain cpu fire, terrain cpu chance, aim helpers, aim laser pitch, aim laser yaw, aim laser origin, aim laser lag, aim shot origin, aim shot height, countdown hold, countdown go, mega timing, mega freeze, mega charge cues, mega end, mega flash cues, balance tune, balance damage, balance cooldown, balance shot speed, balance area radius, balance shot, balance wave, balance beam, balance dash, balance cast range, balance lob lead, balance strike, balance lob radius, balance lob time, balance sweep, balance area time, balance dig, balance melee hop, balance trap landing, balance cpu read, balance cpu windup read, balance cpu lob read, balance cpu shot read, balance cpu volley seen, balance cpu volley dodged, balance ko swap guard, balance cpu dash range, balance cpu strike range, balance cpu wave range, balance cpu lunge range, balance cpu melee range, balance cpu shot range, balance cpu value. Edit the original or the patch list, not this file.
 // Battle simulation: stats, damage, moves, status, field, abilities, items, CPU brain.
 'use strict';
 
@@ -50,6 +50,36 @@ const SS = TUNE.SPRITE_SCALE;
 // 0.5 m); CLIMB: the most one step may rise; FALL_G: gravity off a ledge (px/s^2); SLIDE: px/s off a cliff face; AREA_V:
 // an area reaches this fraction of its radius up or down; WAVE_UP: px a wave rolls uphill before a ledge stops it
 TUNE.TERRAIN = { CLIFF: 20, CLIMB: 24, FALL_G: 1500, SLIDE: 260, AREA_V: 0.6, WAVE_UP: 40 };
+// Move balance (tools/sim-balance.mjs). Lasers are the reference and are not touched here. DMG / CD multiply each
+// archetype's damage per hit and cooldown; the rest are its hitbox / reach levers. tools/balance-check.mjs measures them.
+TUNE.BAL = {
+  DMG: { projectile: 3.2, beam: 1.8, strike: 3.9, lob: 2.8, wave: 3.9, area: 2.4, sweep: 6.0, melee: 3.4, dash: 2.6, lunge: 1.9, leap: 3.0, trap: 2.6 },
+  CD: { projectile: 0.65, beam: 0.7, strike: 0.6, lob: 0.65, wave: 0.65, area: 0.65, sweep: 0.5, melee: 0.9, dash: 0.9, lunge: 0.8, leap: 0.7, trap: 0.7 },
+  RANGE: { projectile: 480, beam: 400, strike: 440, lob: 440 }, // px floor on how far each reaches (the PMD tile ranges gave Fire Blast 3 m)
+  SHOT_SPD: 1.5,     // projectile speed x
+  SHOT_R: 24,        // projectile hit radius px at 100% accuracy (was 14; drawn at the same size)
+  SHOT_HOME: 1.4,    // every shot curves toward the foe at least this much (rad/s): it follows a walker, a dodge roll still beats it
+  STRIKE_R: 1.3, STRIKE_T: 0.7, STRIKE_CHASE: 420, // strike reticle: radius x, delay / track time x, chase px/s (was 170: anyone outran it)
+  LOB_R: 1.7, LOB_T: 0.8, LOB_LEAD: 0.25,          // lob: splash radius x, fall time x, s of the foe's walk it leads by when aimed at them
+  WAVE_W: 1.5, WAVE_LEN: 1.4, WAVE_SPD: 1.3,       // wave: width, travel and speed x
+  AREA_R: 1.55, AREA_T: 0.6, // burst-around-the-user (and Dig's pop-up) radius x, and time x to reach it
+  SWEEP_THICK: 1,    // arena sweep front depth x
+  BEAM_W: 2,         // instant line width x
+  TRAP_R: 1.25,      // damaging / status patch radius x
+  TRAP_HIT: 1,       // a damaging patch also hits whoever it lands on, this x a hit (then ticks as before)
+  DASH_DIST: 1.3,    // dash / lunge distance x
+  MELEE_HOP: 300,    // px/s shove forward as a swing starts (was 90)
+  READ_MIN: 0.2,     // s: the quickest any CPU tier reads a wind-up / lob / shot (a champion's 0.13 s reaction read 0.1 s jabs)
+};
+Object.assign(TUNE.MELEE, {
+  REACH: 40,         // was 26
+  STEP: 560,         // was 230: a live swing pulls the user up to ~140 px onto a foe in front (the melee lunge)
+  SNAP_RANGE: 2.2,   // was 1.7
+  DASH_REACH: 30, LUNGE_REACH: 55, // were 18 / 40
+  HOME: 4.5,         // was 3.2
+});
+// a move's reach in px: its PMD range, or the archetype's floor if that is further
+function balRange(move, min) { return Math.max(rangePx(move, min), TUNE.BAL.RANGE[archetype(move)] || 0); }
 const toId = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const STAGE_MULT = s => s >= 0 ? (2 + s) / 2 : 2 / (2 - s);
 const STAT_NAMES = { atk: 'ATK', def: 'DEF', spa: 'SPA', spd: 'SPD', spe: 'SPE', accuracy: 'ACC', evasion: 'EVA' };
@@ -132,7 +162,7 @@ function levelEase(m) {
 }
 const moveSpeed = (m, side) => clamp((80 + speedStat(m, side) * levelEase(m) * 0.95) * 1.15 * 1.25, 130, 550);
 const speedFactor = (m, side) => clamp(0.75 + speedStat(m, side) / 400, 0.8, 1.45);
-const projSpeed = move => clamp((move.fx?.speed || 10) * 50, 400, 860);
+const projSpeed = move => clamp((move.fx?.speed || 10) * 50, 400, 860) * TUNE.BAL.SHOT_SPD;
 
 // ---------- cooldowns ----------
 function cooldownFor(move, m, foe) {
@@ -145,7 +175,7 @@ function cooldownFor(move, m, foe) {
   if (move.weather || move.terrain || move.sideCondition) cd = Math.max(cd, TUNE.FIELD_MOVE_MIN_CD);
   if (m.status === 'par') cd *= 1.25;
   if (foe && abil(foe, 'pressure')) cd *= 1.1;
-  return cd * TUNE.CD_MULT;
+  return cd * TUNE.CD_MULT * (move.category === 'Status' ? 1 : TUNE.BAL.CD[archetype(move)] || 1);
 }
 
 // ---------- the battle ----------
@@ -386,6 +416,7 @@ function calcDamage(att, def, move, opts = {}) {
   if (item(att, 'lifeorb')) d *= 1.3;
   if (item(att, 'expertbelt') && eff > 1) d *= 1.2;
   if (opts.parental) d *= 0.25;
+  d *= TUNE.BAL.DMG[archetype(move)] || 1;
   return { dmg: Math.max(1, Math.round(d * TUNE.HP_MULT * TUNE.FIGHT_SCALE)), eff, crit, type };
 }
 
@@ -557,7 +588,7 @@ function megaTarget0(m) {
 }
 // Mega Evolution is a short cinematic: time freezes, the arena darkens, rainbow motes pull into the mon under a
 // light pillar, then a white flash reveals the mega form with a starburst and shockwaves.
-const MEGA_CHARGE = 1.7, MEGA_REVEAL = 0.95, RAINBOW = ['#ff5a5a', '#ffb347', '#ffe36b', '#6bff8a', '#6bd8ff', '#b98bff', '#ff6bd6'];
+const MEGA_CHARGE = 3.64, MEGA_REVEAL = 0.95, RAINBOW = ['#ff5a5a', '#ffb347', '#ffe36b', '#6bff8a', '#6bd8ff', '#b98bff', '#ff6bd6'];
 function tryMega(side) {
   const m = activeMon(side), ms = megaTarget(m), e = side.ent;
   if (side.megaUsed || !ms || m.fainted || B.mega) return false;
@@ -613,6 +644,7 @@ function faint(side, m) {
 }
 function remaining(side) { return side.team.filter(m => !m.fainted).length; }
 function afterKO(side) {
+  if (!activeMon(side).fainted) return; // a swap already brought someone out
   if (!remaining(side)) { B.over = true; B.winner = 1 - side.idx; B.endT = 0; return; }
   if (side.cpu) sendOut(side, cpuPickSwap(side, true));
   else B.choose = { side: side.idx, sel: side.team.findIndex(m => !m.fainted), t: 8 };
@@ -681,7 +713,7 @@ function rangePx(move, min = 60) {
   const r = move.fx ? Math.max(move.fx.range || 0, 1) : 4;
   return Math.max(min, r * TUNE.TILE * TUNE.RANGE_MULT);
 }
-const areaRadius = move => behaviour(move).r || clamp(Math.max(move.fx?.explosionRange || 0, move.fx?.range || 1) * TUNE.TILE * 1.5, 40, 150);
+const areaRadius = move => (behaviour(move).r || clamp(Math.max(move.fx?.explosionRange || 0, move.fx?.range || 1) * TUNE.TILE * 1.5, 40, 150)) * TUNE.BAL.AREA_R;
 // Accuracy becomes hitbox size instead of a dice roll.
 function hitScale(move, m) {
   const acc = move.accuracy === true || !move.accuracy ? 100 : move.accuracy;
@@ -774,7 +806,7 @@ function fireMove(side) {
         const sp = n > 1 ? (Math.random() - 0.5) * 0.12 : 0, vol = { hit: false };
         for (let j = 0; j < fan; j++) {
           const at = aimAt(side), fo = fireOrigin(side), a2 = (at ? at.ang : ang) + sp + (j - (fan - 1) / 2) * (bh.spread || 0.2);
-          B.proj.push({ side: side.idx, move, x: fo.x + Math.cos(a2) * 4, y: fo.y - 10 * SS + Math.sin(a2) * 2, vx: Math.cos(a2) * spd, vy: Math.sin(a2) * spd, r: 14 * sc * (bh.r || 1) * (1 + TUNE.CHARGE_SIZE * pow), t: 0, life: rangePx(move, 120) / spd * (bh.spd || 1), ang: a2, parental: parental && i === 1, vol, home: bh.home || 0, pow, ...shotH(side, a2, spd) });
+          B.proj.push({ side: side.idx, move, x: fo.x + Math.cos(a2) * 4, y: fo.y - 10 * SS + Math.sin(a2) * 2, vx: Math.cos(a2) * spd, vy: Math.sin(a2) * spd, r: TUNE.BAL.SHOT_R * sc * (bh.r || 1) * (1 + TUNE.CHARGE_SIZE * pow), t: 0, life: balRange(move, 120) / spd * (bh.spd || 1), ang: a2, parental: parental && i === 1, vol, home: Math.max(bh.home || 0, TUNE.BAL.SHOT_HOME), pow, ...shotH(side, a2, spd) });
         }
       });
       break;
@@ -796,13 +828,13 @@ function fireMove(side) {
     case 'sweep': startSweep(side, move, ax, ay, sc); B.cam.punch = Math.max(B.cam.punch, 0.15); break;
     case 'wave': {
       // a wide front that rolls forward and hits once (Surf, Icy Wind, Whirlwind, sound waves)
-      B.waves.push({ side: side.idx, move, x: e.x, y: e.y, ang, w: (bh.w || 90) * Math.max(sc, 0.8), len: waveLen(e, ang, bh.len || 260), h: e.gz || 0, spd: bh.spd || 460, push: bh.push || 0, pushOnly: !!bh.pushOnly, t: 0, hit: false, fxT: 0, rocks: new Set() });
+      B.waves.push({ side: side.idx, move, x: e.x, y: e.y, ang, w: (bh.w || 90) * Math.max(sc, 0.8) * TUNE.BAL.WAVE_W, len: waveLen(e, ang, (bh.len || 260) * TUNE.BAL.WAVE_LEN), h: e.gz || 0, spd: (bh.spd || 460) * TUNE.BAL.WAVE_SPD, push: bh.push || 0, pushOnly: !!bh.pushOnly, t: 0, hit: false, fxT: 0, rocks: new Set() });
       if (bh.w >= 140) shake(3);
       break;
     }
     case 'beam': {
-      const len = rayLen(e.x, e.y - 8 * SS, ax, ay, rangePx(move, 160));
-      B.beams.push({ side: side.idx, move, x: e.x + ax * 10, y: e.y - 8 * SS + ay * 6, ang, len, w: (bh.w || 14) * sc * (move.basePower >= 120 ? 1.5 : 1), t: 0, dur: 0.35, hit: false });
+      const len = rayLen(e.x, e.y - 8 * SS, ax, ay, balRange(move, 160));
+      B.beams.push({ side: side.idx, move, x: e.x + ax * 10, y: e.y - 8 * SS + ay * 6, ang, len, w: (bh.w || 14) * sc * (move.basePower >= 120 ? 1.5 : 1) * TUNE.BAL.BEAM_W, t: 0, dur: 0.35, hit: false });
       beam3D(B.beams[B.beams.length - 1], side, foe);
       if (move.basePower >= 100) shake(3);
       break;
@@ -816,7 +848,7 @@ function fireMove(side) {
     }
     case 'area': {
       const r = areaRadius(move) * (move.category === 'Status' ? 1.2 : 1);
-      B.areas.push({ side: side.idx, move, x: e.x, y: e.y, r, t: 0, dur: bh.huge ? 0.55 : 0.4, hit: false, ground: moveType(move, m) === 'Ground', mul: bh.mul, big: bh.huge });
+      B.areas.push({ side: side.idx, move, x: e.x, y: e.y, r, t: 0, dur: (bh.huge ? 0.55 : 0.4) * TUNE.BAL.AREA_T, hit: false, ground: moveType(move, m) === 'Ground', mul: bh.mul, big: bh.huge });
       if (bh.huge) { shake(9); flash(0.2, TYPE_COLOR[move.type]); B.cam.punch = Math.max(B.cam.punch, 0.25); burst(e.x, e.y - 10 * SS, TYPE_COLOR[move.type], 46, r * 1.6, 0.7, 4); burst(e.x, e.y - 10 * SS, '#fff', 18, r, 0.4, 3); }
       if (moveType(move, m) === 'Ground') { decal('crack', e.x, e.y, r * 0.5); shake(5); }
       if (move.id === 'explosion' || move.id === 'selfdestruct' || move.id === 'mistyexplosion') { shake(10); B.cam.punch = 0.3; burst(e.x, e.y, '#ffb347', 40, 260, 0.7, 4); }
@@ -825,7 +857,7 @@ function fireMove(side) {
     case 'melee': {
       const reach = (22 + bodyRadius(spriteKey(m)) + (fx.range > 1 ? 18 : 0) + (bh.reach || 0) + TUNE.MELEE.REACH) * (isChargeMove(move) ? TUNE.MELEE.CHARGE_SIZE : 1);
       snapAim(side, reach * TUNE.MELEE.SNAP_RANGE + hurtRadius(foe));
-      e.kx += e.aimX * 90; e.ky += e.aimY * 90;
+      e.kx += e.aimX * TUNE.BAL.MELEE_HOP; e.ky += e.aimY * TUNE.BAL.MELEE_HOP;
       const n = parental ? 2 : hits;
       const cn = e.cancelN | 0;
       for (let i = 0; i < n; i++) after(i * 0.12, () => { if ((e.cancelN | 0) === cn) meleeHit(side, move, reach, i, parental && i === 1); });
@@ -839,35 +871,35 @@ function fireMove(side) {
       if (!side.cpu && !side.remote && INPUT.usingPad && !INPUT.aimActive && Math.hypot(INPUT.mx, INPUT.my) > 0.3) { const l = Math.hypot(INPUT.mx, INPUT.my); dx = INPUT.mx / l; dy = INPUT.my / l; e.aimX = dx; e.aimY = dy; e.face = dirFromVec(dx, dy); }
       const k = speedFactor(m, side), prio = move.priority > 0, lunge = arch === 'lunge';
       const roll = !!bh.roll;
-      e.dash = { move, dx, dy, spd: (prio || lunge ? 820 : 560) * k * (bh.spd || 1), left: (lunge ? 150 : prio ? 230 : 190) * k * (bh.dist || 1), hit: false, parental, roll, noHome: !!bh.noHome, wall: !!bh.wall, afterimage: !!bh.afterimage, t: roll ? 1.6 : 0, hitCd: 0, hits: 0, reach: (lunge ? 30 + TUNE.MELEE.LUNGE_REACH : 4 + TUNE.MELEE.DASH_REACH + (bh.reach || 0)) * (isChargeMove(move) ? TUNE.MELEE.CHARGE_SIZE : 1), lunge, mul: bh.mul, fast: !!bh.spd };
+      e.dash = { move, dx, dy, spd: (prio || lunge ? 820 : 560) * k * (bh.spd || 1), left: (lunge ? 150 : prio ? 230 : 190) * k * (bh.dist || 1) * TUNE.BAL.DASH_DIST, hit: false, parental, roll, noHome: !!bh.noHome, wall: !!bh.wall, afterimage: !!bh.afterimage, t: roll ? 1.6 : 0, hitCd: 0, hits: 0, reach: (lunge ? 30 + TUNE.MELEE.LUNGE_REACH : 4 + TUNE.MELEE.DASH_REACH + (bh.reach || 0)) * (isChargeMove(move) ? TUNE.MELEE.CHARGE_SIZE : 1), lunge, mul: bh.mul, fast: !!bh.spd };
       if (roll) { e.dash.left = 1e9; if (spriteOf(spriteKey(m))?.anims.Rotate) { e.anim = 'Rotate'; e.animT = 0; } }
       if (prio) e.iframes = Math.max(e.iframes, e.dash.left / e.dash.spd + 0.05);
       burst(e.x, e.y, '#ddd', 6, 80, 0.25, 1);
       break;
     }
     case 'lob': case 'strike': case 'hazard': case 'trap': {
-      const rng = arch === 'trap' ? (bh.range || 240) : rangePx(move, 120);
+      const rng = arch === 'trap' ? (bh.range || 240) : balRange(move, 120);
       const foeE = foe.ent;
       let tx = e.x + ax * rng, ty = e.y + ay * rng;
       // land where the stick points, but no further than range, and snap to the foe if the aim is close to them
       const fd = Math.hypot(foeE.x - e.x, foeE.y - e.y), fang = Math.atan2(foeE.y - e.y, foeE.x - e.x);
-      if (fd < rng && Math.abs(angDiff(fang, ang)) < 0.35) { tx = foeE.x; ty = foeE.y; }
+      if (fd < rng && Math.abs(angDiff(fang, ang)) < 0.35) { const ld = arch === 'lob' ? TUNE.BAL.LOB_LEAD : 0; tx = foeE.x + (foeE.vx || 0) * ld; ty = foeE.y + (foeE.vy || 0) * ld; }
       [tx, ty] = clampToArena(tx, ty, 6);
       if (arch === 'strike') {
         // tracking reticle: starts on the foe if in range, chases them, then locks briefly before it lands
         if (fd < rng * 1.15) { tx = foeE.x; ty = foeE.y; }
-        const r = (bh.r || clamp((fx.explosionRange || 1) * TUNE.TILE * 1.4, 38, 80)) * Math.max(sc, 0.85) * (1 + TUNE.CHARGE_SIZE * pow);
-        B.marks.push({ side: side.idx, move, kind: arch, sx: e.x, sy: e.y - 12 * SS, x: tx, y: ty, r, t: 0, delay: bh.delay || 0.95, track: bh.track || 0.65, chase: 170 * (1 + pow * 1.2) });
+        const r = (bh.r || clamp((fx.explosionRange || 1) * TUNE.TILE * 1.4, 38, 80)) * Math.max(sc, 0.85) * (1 + TUNE.CHARGE_SIZE * pow) * TUNE.BAL.STRIKE_R, Bt = TUNE.BAL.STRIKE_T;
+        B.marks.push({ side: side.idx, move, kind: arch, sx: e.x, sy: e.y - 12 * SS, x: tx, y: ty, r, t: 0, delay: (bh.delay || 0.95) * Bt, track: (bh.track || 0.65) * Bt, chase: TUNE.BAL.STRIKE_CHASE * (1 + pow * 1.2) });
         break;
       }
       // traps fly out like a lob, then stay on the field (placeTrap); generous radius so status moves are easy to land
-      const r = arch === 'hazard' ? 26 : arch === 'trap' ? (bh.r || 70) * Math.max(hitScale(move, m), 0.9) : (bh.r || clamp(((fx.explosionRange || 1) * TUNE.TILE) * sc, 30, 70));
+      const r = arch === 'hazard' ? 26 : arch === 'trap' ? (bh.r || 70) * Math.max(hitScale(move, m), 0.9) * TUNE.BAL.TRAP_R : (bh.r || clamp(((fx.explosionRange || 1) * TUNE.TILE) * sc, 30, 70)) * TUNE.BAL.LOB_R;
       // n scattered drops (Rock Slide, Draco Meteor): each lands on its own and deals a share of the damage
       const n = bh.n || 1;
       for (let i = 0; i < n; i++) {
         const a2 = i / n * Math.PI * 2 + Math.random(), d2 = n > 1 ? rand(r * 0.4, r * 1.3) : 0;
         const [mx, my] = clampToArena(tx + Math.cos(a2) * d2, ty + Math.sin(a2) * d2 * 0.7, 6);
-        B.marks.push({ side: side.idx, move, kind: arch, sx: e.x, sy: e.y - 12 * SS, x: mx, y: my, r, t: 0, delay: arch === 'trap' ? 0.4 : 0.55 + i * 0.12, mul: n > 1 ? 1.4 / n : 0, multi: i > 0 });
+        B.marks.push({ side: side.idx, move, kind: arch, sx: e.x, sy: e.y - 12 * SS, x: mx, y: my, r, t: 0, delay: arch === 'trap' ? 0.4 : (0.55 + i * 0.12) * TUNE.BAL.LOB_T, mul: n > 1 ? 1.4 / n : 0, multi: i > 0 });
       }
       break;
     }
@@ -886,7 +918,7 @@ function fireMove(side) {
       if (move.id === 'dig') decal('hole', e.x, e.y, 12);
       after(0.85, () => {
         if (activeMon(side) !== m || m.fainted) return;
-        B.areas.push({ side: side.idx, move, x: e.x, y: e.y, r: 62, t: 0, dur: 0.3, hit: false });
+        B.areas.push({ side: side.idx, move, x: e.x, y: e.y, r: 62 * TUNE.BAL.AREA_R, t: 0, dur: 0.3, hit: false });
         shake(4); burst(e.x, e.y, '#fff', 16, 160, 0.4, 3);
       });
       break;
@@ -1387,6 +1419,10 @@ function updateBattle(dt) {
   if (B.paused) return;
   if (B.over) { B.endT += dt; return; }
   if (B.choose) { B.choose.t -= dt; if (B.choose.t <= 0) confirmChoose(); return; }
+  if (B.countdown > 0) {   // 3, 2, 1: everyone holds still - but the send-outs play, so both sides are out by GO!
+    for (const s of B.sides) if (s.ent.enterT > 0) s.ent.enterT -= dt;
+    B.countdown -= dt; if (B.countdown <= 0) { B.countdown = 0; B.goT = 0.9; } return;
+  }
   if (B.hitstop > 0) { B.hitstop -= dt; return; }
   B.time += dt;
   const F = B.field;
@@ -1405,6 +1441,7 @@ function updateBattle(dt) {
 function updateFxOnly(dt) {
   for (const f of B.fx) { f.t += dt; if (f.spark) { f.x += f.vx * dt; f.y += f.vy * dt; if (!f.home) { f.vy += 300 * dt; f.vx *= 0.96; } } }
   if (B.flashT > 0) B.flashT -= dt;
+  if (B.goT > 0) B.goT -= dt;
   if (B.impact && (B.impact.t -= dt) <= 0) B.impact = null;
   if (B.mega && !B.paused && !B.guest) megaTick(dt);
   B.fx = B.fx.filter(f => f.p ? f.t < (f.p.frames * f.ft / 60) * f.loops : f.t < f.life);
@@ -1889,7 +1926,7 @@ function updateMarks(dt) {
     k.dead = true;
     const side = B.sides[k.side];
     if (k.kind === 'hazard') placeHazard(side, k.move, k.x, k.y);
-    else if (k.kind === 'trap') placeTrap(side, k.move, k.x, k.y, k.r);
+    else if (k.kind === 'trap') { placeTrap(side, k.move, k.x, k.y, k.r); if (k.move.category !== 'Status') explodeAt(side, k.move, k.x, k.y, k.r * 0.79, { mul: TUNE.BAL.TRAP_HIT }); }
     else { explodeAt(side, k.move, k.land ? side.ent.x : k.x, k.land ? side.ent.y : k.y, k.r, k.mul ? { mul: k.mul, multi: k.multi } : undefined); if (k.move.type === 'Electric') { shake(4); spawnFx('Discharge_Hit', k.x, k.y - 10 * SS); } }
     if (k.land && activeMon(side) === k.mon) {
       const e = side.ent; e.hidden = 0; e.flying = false; e.landT = B.time; shake(5); burst(k.x, k.y, '#fff', 16, 160, 0.4, 3);
@@ -2011,7 +2048,7 @@ function startSweep(side, move, ax, ay, sc) {
   for (let i = 0; i < n; i++) { const c = plo + (phi - plo) / n * (i + rand(0.25, 0.75)); gaps.push([c - gw / 2, c + gw / 2]); }
   const depth = bh.depth || 90;
   B.sweeps.push({ side: side.idx, move, kind: bh.kind || 'water', horiz, dir, u: dir > 0 ? lo - 24 : hi + 24, end: dir > 0 ? hi + depth + 24 : lo - depth - 24, entry: dir > 0 ? lo : hi,
-    gaps, spd: bh.spd || 300, thick: bh.thick || 30, depth, push: bh.push || 0, warn: bh.warn || 0.8, t: 0, hit: false, fxT: 0 });
+    gaps, spd: bh.spd || 300, thick: (bh.thick || 30) * TUNE.BAL.SWEEP_THICK, depth, push: bh.push || 0, warn: bh.warn || 0.8, t: 0, hit: false, fxT: 0 });
 }
 // Earthquake leaves fissures that stay behind the front and rocks that are thrown up and bounce; both are drawn analytically from their spawn time (see fieldfx.js)
 function quakeDebris(w) {
@@ -2087,7 +2124,7 @@ function moveValue(side, slot) {
   const trapOut = arch === 'trap' && B.traps.some(t => t.side === side.idx && t.move === mv && t.dur - t.t > 1);
   // damaging traps tick several times on a foe that stays in them
   const trapMul = arch === 'trap' ? (trapOut ? 0.2 : (bh.mul || 1) * Math.min(4, 1 + 1.6 / (bh.every || 2))) : 1;
-  if (mv.category !== 'Status') return expectedFrac(m, fm, mv) * (mv.multihit ? 2.5 : 1) / Math.max(1, cooldownFor(mv, m) / 4) * (arch === 'area' || arch === 'wave' ? 1.2 : arch === 'sweep' ? 2.2 : 1) * trapMul; // a sweep reaches anywhere, which pays for its long cooldown
+  if (mv.category !== 'Status') return expectedFrac(m, fm, mv) * (mv.multihit ? 2.5 : 1) / Math.max(1, cooldownFor(mv, m) / 4) * (arch === 'area' || arch === 'wave' ? 1.2 : arch === 'sweep' ? 2.2 : arch === 'laser' ? LASERS[mv.id].total * 0.6 : 1) * trapMul; // a sweep reaches anywhere, which pays for its long cooldown
   const hp = m.hp / m.maxHp;
   if (mv.heal || ['synthesis', 'morningsun', 'moonlight', 'rest'].includes(mv.id)) return hp < 0.5 ? 0.12 : 0;
   if (PROTECTS.has(mv.id)) return 0;
@@ -2108,15 +2145,15 @@ function moveValue(side, slot) {
 function effRange(move) {
   const a = archetype(move);
   if (a === 'laser') return LASERS[move.id].len * 0.85;
-  if (a === 'strike') return rangePx(move, 120) * 1.1;
+  if (a === 'strike') return balRange(move, 120) * 1.1;
   const bh = behaviour(move);
   if (bh.range) return bh.range;
   if (a === 'trap') return (bh.range || 240) * 0.85;
-  if (a === 'wave') return (bh.len || 260) * 0.8;
+  if (a === 'wave') return (bh.len || 260) * TUNE.BAL.WAVE_LEN * 0.8;
   if (a === 'sweep') return 9999;
-  if (a === 'lunge') return 150 * (bh.dist || 1) + 20;
-  if (a === 'melee') return 34 + TUNE.MELEE.REACH * 0.6 + (bh.reach || 0);
-  return a === 'area' ? areaRadius(move) * 0.8 : a === 'dash' ? rangePx(move, 90) * 0.9 : a === 'self' ? 9999 : rangePx(move, 120) * 0.85;
+  if (a === 'lunge') return 150 * (bh.dist || 1) * TUNE.BAL.DASH_DIST + 20;
+  if (a === 'melee') return 34 + TUNE.MELEE.REACH * 0.6 + (bh.reach || 0) + 60; // the hop and the swing's step close the rest
+  return a === 'area' ? areaRadius(move) * 0.8 : a === 'dash' ? Math.max(rangePx(move, 90) * 0.9, 190 * (bh.dist || 1) * TUNE.BAL.DASH_DIST * 0.75) : a === 'self' ? 9999 : balRange(move, 120) * 0.85;
 }
 function cpuPickSwap(side, forced) {
   const foe = foeOf(side), fm = activeMon(foe);
@@ -2132,6 +2169,7 @@ function cpuPickSwap(side, forced) {
   });
   return best;
 }
+const cpuRead = T => Math.max(T.react, TUNE.BAL.READ_MIN);
 function cpuThink(side, dt) {
   const T = AI_TIERS[side.tier] || AI_TIERS.normal, ai = side.ai, e = side.ent, m = activeMon(side), I = side.intent;
   const foe = foeOf(side), fe = foe.ent, fm = activeMon(foe);
@@ -2144,10 +2182,10 @@ function cpuThink(side, dt) {
   if (ca?.canCharge) { if (ca.cpuHold === undefined) ca.cpuHold = d > 260 && Math.random() < 0.3 + T.iq * 0.5 ? rand(0.3, TUNE.CHARGE_MAX) : 0; if (ca.t - ca.wind < ca.cpuHold) I.hold = ca.slot; }
   // threats: dodge on reaction
   for (const p of B.proj) {
-    if (p.side === side.idx || ai.dodged.has(p)) continue;
+    if (p.side === side.idx || ai.dodged.has(p.vol || p)) continue;
     const rx = e.x - p.x, ry = e.y - p.y, closing = rx * p.vx + ry * p.vy > 0, tti = Math.hypot(rx, ry) / Math.hypot(p.vx, p.vy);
-    if (closing && tti < 0.35 + T.react * 0.3 && segDist(e.x, e.y, p.x, p.y, Math.atan2(p.vy, p.vx), 200) < 26) {
-      ai.dodged.add(p);
+    if (closing && p.t >= cpuRead(T) * 0.5 && tti < 0.35 + T.react * 0.3 && segDist(e.x, e.y, p.x, p.y, Math.atan2(p.vy, p.vx), 200) < 26) {
+      ai.dodged.add(p.vol || p);
       if (Math.random() < T.dodge) { I.dodge = true; I.mx = -p.vy; I.my = p.vx; const l = Math.hypot(I.mx, I.my) || 1; I.mx /= l; I.my /= l; return; }
     }
   }
@@ -2155,7 +2193,8 @@ function cpuThink(side, dt) {
     if (k.side === side.idx || ai.dodged.has(k) || Math.hypot(k.x - e.x, k.y - e.y) > k.r + 14) continue;
     // tracking reticles: run while it chases, roll out right after it locks
     if (k.track) { if (k.t < k.track) { ai.flee = { x: e.x - k.x || 1, y: e.y - k.y, t: 0.15 }; continue; } ai.dodged.add(k); if (Math.random() < T.dodge && k.delay - k.t > 0.08) { I.dodge = true; I.mx = e.x - k.x || 1; I.my = e.y - k.y; return; } continue; }
-    ai.dodged.add(k); if (Math.random() < T.dodge + 0.2) ai.flee = { x: e.x - k.x, y: e.y - k.y, t: 0.5 };
+    if (k.t < cpuRead(T)) continue;
+    ai.dodged.add(k); if (Math.random() < T.dodge) ai.flee = { x: e.x - k.x, y: e.y - k.y, t: 0.5 };
   }
   // step out of an enemy laser's line
   for (const b of B.beams) {
@@ -2183,7 +2222,7 @@ function cpuThink(side, dt) {
     if (g !== undefined && Math.abs(g - pos) / moveSpeed(m, side) < tta - 0.1) { const sg = Math.sign(g - pos); ai.flee = { x: w.horiz ? 0 : sg, y: w.horiz ? sg : 0, t: 0.1 }; continue; }
     if (dist > 0 && tta < 0.14 && !ai.dodged.has(w)) { ai.dodged.add(w); if (side.dodgeCd <= 0) { I.dodge = true; I.mx = w.horiz ? -w.dir : 0; I.my = w.horiz ? 0 : -w.dir; return; } }
   }
-  if (fe.act && !fe.act.fired && !ai.dodged.has(fe.act) && d < effRange(fe.act.move) + 20) { ai.dodged.add(fe.act); if (Math.random() < T.dodge * 0.8 && fe.act.wind - fe.act.t < 0.25) { I.dodge = true; I.mx = -dy / d; I.my = dx / d; } }
+  if (fe.act && !fe.act.fired && !ai.dodged.has(fe.act) && d < effRange(fe.act.move) + 20) { ai.dodged.add(fe.act); if (Math.random() < T.dodge * 0.8 && fe.act.wind - fe.act.t < 0.25 && fe.act.wind >= cpuRead(T)) { I.dodge = true; I.mx = -dy / d; I.my = dx / d; } }
   if (ai.dodged.size > 60) ai.dodged.clear();
 
   ai.thinkT -= dt;

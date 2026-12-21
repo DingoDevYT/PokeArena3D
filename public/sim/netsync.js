@@ -1,4 +1,4 @@
-// PokeArena src/netsync.js, copied by tools/import-sim.mjs with patches: terrain guest walk, terrain guest shots.
+// PokeArena src/netsync.js, copied by tools/import-sim.mjs with patches: terrain guest walk, terrain guest shots, countdown send, countdown recv.
 // Online sync, host-authoritative: the host runs the real sim and streams snapshots; the guest renders them and sends its input.
 // Pure data (no DOM, no network) so tools/net-check.mjs can run it headless. Transport lives in online.js.
 // Traffic is split by urgency: snapshots + analog input ride an unordered channel (newest wins, stale ones are dropped by seq);
@@ -153,7 +153,7 @@ const NETSYNC = (() => {
     });
     const st = P({
       paused: B.paused, pausedBy: B.pausedBy, hitstop: B.hitstop, over: B.over, winner: B.winner, endT: B.endT, field: B.field,
-      choose: B.choose, mega: B.mega && { side: B.mega.side.idx, t: B.mega.t, done: B.mega.done },
+      choose: B.choose, mega: B.mega && { side: B.mega.side.idx, t: B.mega.t, done: B.mega.done }, cd: B.countdown || 0, go: B.goT || 0,
       flashT: B.flashT, flashCol: B.flashCol, impact: B.impact, shake: B.cam.shake, punch: B.cam.punch, sides,
       proj: B.proj, areas: B.areas, marks: B.marks, hazards: B.hazards, traps: B.traps, waves: B.waves, sweeps: B.sweeps, rocks: B.rocks,
       // beam trails are sent as [age in 1/100 s, angle] about every 40 ms, the guest turns them back into points
@@ -208,7 +208,7 @@ const NETSYNC = (() => {
     const R = revive(S);
     for (const k of ['time', 'paused', 'pausedBy', 'hitstop', 'over', 'winner', 'endT', 'field']) B[k] = R[k];
     B.choose = R.choose && { ...R.choose, sel: B.choose && B.choose.side === R.choose.side ? B.choose.sel : R.choose.sel }; // the guest's own pick stays local
-    B.mega = R.mega && { side: B.sides[R.mega.side], t: R.mega.t, done: R.mega.done };
+    B.mega = R.mega && { side: B.sides[R.mega.side], t: R.mega.t, done: R.mega.done }; B.countdown = R.cd || 0; B.goT = R.go || 0;
     if (R.flashT > (B.flashT || 0)) { B.flashT = R.flashT; B.flashCol = R.flashCol; }
     if (R.impact && !B.impact) B.impact = R.impact;
     B.cam.shake = Math.max(B.cam.shake, R.shake || 0); B.cam.punch = Math.max(B.cam.punch, R.punch || 0);

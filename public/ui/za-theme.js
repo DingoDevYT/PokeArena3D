@@ -1472,3 +1472,31 @@ onlineOverlay = function () {
   zaBar(cx - 160, 200, 320, 14, Math.max(0.03, NET.peerLoad), ['#8ff8ff', '#1fb8d8'], 0); text(Math.round(NET.peerLoad * 100) + '%', cx, 232, 13, '#fff', 'center', null);
   backButton(() => netLeave(''), { top: true });
 };
+
+// ================================================================ 3, 2, 1, GO! ================================================================
+// B.countdown (seconds left, the sim holds still) then B.goT (GO! while the fight is already on): tools/sim-countdown.mjs.
+// Each number pops in big and settles, with a blip; GO! is gold with a rising chime.
+let _zaCdLast = -1;
+function zaCountdown() {
+  if (!B || B.demo) return;
+  const cd = B.countdown || 0, go = B.goT || 0;
+  if (cd <= 0 && go <= 0) { _zaCdLast = -1; return; }
+  const s = zaHudS(), n = cd > 0 ? Math.ceil(cd) : 0, age = cd > 0 ? 1 - (cd - (n - 1)) : 1 - go / 0.9;   // 0 -> 1 through this number
+  if (n !== _zaCdLast) { _zaCdLast = n; uiBlip(n ? 700 : 880, n ? 0.04 : 0.3); }
+  const label = n ? String(n) : 'GO!', pop = age < 0.14 ? 1.45 - (age / 0.14) * 0.45 : 1;
+  const alpha = n ? (age > 0.82 ? 1 - (age - 0.82) / 0.18 : 1) : Math.min(1, (1 - age) * 3);
+  const size = (n ? 210 : 240) * s * pop * (n ? 1 : 1 + age * 0.15), x = VW / 2, y = VH * 0.42;
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.55;   // a soft dark disc behind, so it reads over any arena
+  const g = ctx.createRadialGradient(x, y, 0, x, y, size * 1.1); g.addColorStop(0, 'rgba(2,14,40,0.8)'); g.addColorStop(1, 'rgba(2,14,40,0)');
+  ctx.fillStyle = g; ctx.fillRect(x - size * 1.2, y - size * 1.2, size * 2.4, size * 2.4);
+  ctx.globalAlpha = alpha;
+  ctx.font = `${size}px Bungee, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px';
+  ctx.lineJoin = 'round'; ctx.lineWidth = size * 0.1; ctx.strokeStyle = '#06224a'; ctx.strokeText(label, x, y);
+  ctx.shadowColor = n ? ZA.cyan : '#ffb000'; ctx.shadowBlur = 34 * s;
+  const fg = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2);
+  if (n) { fg.addColorStop(0, '#ffffff'); fg.addColorStop(1, '#a8fbff'); } else { fg.addColorStop(0, '#fff6b0'); fg.addColorStop(1, '#ffb000'); }
+  ctx.fillStyle = fg; ctx.fillText(label, x, y);
+  ctx.restore();
+}
+{ const hud0 = drawHUD; drawHUD = function () { hud0.apply(this, arguments); zaCountdown(); }; }

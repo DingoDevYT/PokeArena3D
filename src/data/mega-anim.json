@@ -1,0 +1,3 @@
+{
+  "_doc": "Per-Mega fixes for the clips each Mega borrows from its base form (src/engine/anim/borrow.ts, models.ts megaClips). skip: base clips not to borrow. replace: clips the Mega has itself but should take from the base instead. drop: Mega bones left out of borrowed clips (they keep the Mega's own pose). map: { megaBone: baseBone } forced pairs. rot: { megaBone: [x, y, z] } extra local rotation (radians) on a bone in borrowed clips."
+}

@@ -356,7 +356,7 @@ const SetupScene = {
 };
 
 // startBattle plus the trainer avatars, which the sim itself does not know about (the HUD reads side.avatar)
-function startBattleA(cfg) { startBattle(cfg); B.sides[0].avatar = cfg.player.avatar; B.sides[1].avatar = cfg.cpu.avatar; if (window.R3D) R3D.attach(); }
+function startBattleA(cfg) { startBattle(cfg); B.sides[0].avatar = cfg.player.avatar; B.sides[1].avatar = cfg.cpu.avatar; if (window.R3D) R3D.attach(); if (NET.role !== 'guest') B.countdown = 3; }   // every fight (restarts and rematches too) opens on 3, 2, 1, GO!
 // CPU trainers with a close Showdown match (same id, or the LGPE variant)
 const cpuAvatar = id => cleanAvatar(id) || cleanAvatar(id + '-lgpe') || undefined;
 
@@ -381,7 +381,10 @@ function LoadingScene(cfg) {
     update(dt) {
       this.t += dt;
       if (NET.role && backHit()) return netLeave('');
-      if (done && this.t > 0.3) { try { startBattleA(cfg); } catch (e) { if (NET.role) return netLeave('Could not start the match: ' + e.message); throw e; } setScene(BattleScene(cfg)); }
+      // 3D: the fighters are built behind this screen (and online, the other side finishes loading) before the fight shows;
+      // it then opens on 3, 2, 1, GO! (B.countdown: the sim holds still for it, za-theme.js draws it)
+      if (done && this.t > 0.3 && !this.started) { try { startBattleA(cfg); } catch (e) { if (NET.role) return netLeave('Could not start the match: ' + e.message); throw e; } this.started = true; this.t0 = this.t; }
+      if (this.started && (!window.R3D || R3D.ready || this.t - this.t0 > 12) && (!NET.role || (NET.peerLoad ?? 1) >= 1 || this.t - this.t0 > 12)) { if (B && !B.demo && NET.role !== 'guest') B.countdown = 3; setScene(BattleScene(cfg)); }
     },
     draw() {
       bgFill('#000', '#111'); const s = S(), f = (got / total + r3) / 2;

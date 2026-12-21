@@ -12,6 +12,7 @@ import { EyeController } from './anim/EyeController';
 import { materials, toonifyCharacter, type ToonFx } from './toon';
 import roster from '../data/roster.json';
 import megas from '../data/megas.json';
+import megaAnim from '../data/mega-anim.json';
 
 /* Species manifest for the 12-mon roster. Models are the official HOME rigs (below) except Pikachu, which is Ultimate
    Pokemon's. Clips: `_gf.json` = HOME Idle/Roar/Attack_Physical/Attack_Special, `_custom` = Walk_Loop/Run_Loop (+ Sleep
@@ -211,10 +212,16 @@ export function loadSpecies(id: string): Promise<SpeciesAsset> {
         const part = (n: string) => n.replace(/^(CusAnimVis_)?pm\d+_\d+_\d+_/, '').replace(/Skin(_\d+)?$/, '').toLowerCase();
         const parts = new Set<string>(); gltf.scene.traverse((o) => { if ((o as Mesh).isMesh) parts.add(part(o.name)); });
         gltf.scene.traverse((o) => {
-          if (!(o as Mesh).isMesh || !/^CusAnimVis_/.test(o.name)) return;
+          if (!(o as Mesh).isMesh) return;
           const p = part(o.name);
-          if (/offset|aura|^faceb$/.test(p)) o.visible = false;
+          // attack props the clips switch on mid-move (Mega Diancie's six AttackStones) stay hidden whatever their name
+          if (/attackstone/.test(p)) { o.visible = false; return; }
+          if (!/^CusAnimVis_/.test(o.name)) return;
+          // effect meshes (Mega Gallade's slash arc: EffSkin) only show during an attack
+          if (/offset|aura|^faceb$|^eff/.test(p)) o.visible = false;
           else if (/close/.test(p) && [p.replace(/closed?/, 'open'), p.replace(/closed?/, ''), p.replace(/closed?/, 'normal')].some((t) => t !== p && parts.has(t))) o.visible = false;
+          // numbered alternates: the 2nd, 3rd... of a part hide when its 1st exists (Mega Gallade's RArm2 / RMantle2)
+          else { const mm = /^(.*?)([2-9])$/.exec(p); if (mm && parts.has(mm[1] + '1')) o.visible = false; }
         });
       }
       else if (sp.textures) await applyHomeMaps(gltf.scene, sp.textures, false);
@@ -262,23 +269,31 @@ function canHover(sp: Species) {
   return sp.arch === 'floater' || sp.arch === 'buzz' || sp.arch === 'flyer';
 }
 
-/* A Mega's HOME rip has Idle, Roar and the two attacks only: it borrows the rest (walk, run, hurt, faint, sleep...) from
-   its base form's model, retargeted onto its own skeleton (anim/borrow.ts). Once per Mega, shared by every copy. */
-const BORROW = /^(Walk_Loop|Run_Loop|Hurt|Faint|Down_Loop|Sleep|Stun|Special_Start|Special_Loop|Special_End|Happy|Wait)$/;
+/* A Mega's HOME rip has Idle and the two attacks only: it borrows every other clip its base form's model has (roar, walk,
+   run, hurt, faint, sleep, specials...), retargeted onto its own skeleton (anim/borrow.ts), with per-Mega fixes from
+   src/data/mega-anim.json. Once per Mega, shared by every copy. */
+type MegaFix = { skip?: string[]; replace?: string[]; drop?: string[]; map?: Record<string, string>; rot?: Record<string, [number, number, number]> };
+// src/data/mega-anim.json plus any src/data/mega-anim/*.json (one per checking pass: no two writers share a file)
+const fixFiles = import.meta.glob('../data/mega-anim/*.json', { eager: true, import: 'default' }) as Record<string, Record<string, MegaFix>>;
+export const MEGA_FIX: Record<string, MegaFix> = Object.assign({}, megaAnim as unknown as Record<string, MegaFix>, ...Object.values(fixFiles));
 const borrowed = new Map<string, Promise<AnimationClip[]>>();
+const clipName = (c: AnimationClip) => c.name.split('|').pop()!;
 function megaClips(id: string, own: AnimationClip[]): Promise<AnimationClip[]> {
-  const base = MEGA_BASE[id], name = (c: AnimationClip) => c.name.split('|').pop()!;
-  const have = new Set(own.map(name));
-  if (!base || (have.has('Walk_Loop') && have.has('Run_Loop'))) return Promise.resolve([]);
+  const base = MEGA_BASE[id], name = clipName, fix = MEGA_FIX[id] ?? {};
+  const have = new Set(own.map(name).filter((n) => !(fix.replace ?? []).includes(n)));
+  if (!base) return Promise.resolve([]);
   let p = borrowed.get(id);
   if (!p) {
     p = Promise.all([loadSpecies(id), loadSpecies(base)])
-      .then(([m, b]) => borrowClips(b.gltf.scene, b.clips.filter((c) => BORROW.test(name(c)) && !have.has(name(c))), m.gltf.scene))
+      .then(([m, b]) => borrowClips(b.gltf.scene, b.clips.filter((c) => { const n = name(c); return !have.has(n) && n !== 'Blink' && (/[?&]noskip/.test(location.search) || !(fix.skip ?? []).includes(n)); })   /* ?noskip (dev): borrow skipped clips anyway, to re-check them */, m.gltf.scene, fix, { base: b.clips.find((c) => name(c) === 'Idle'), mega: m.clips.find((c) => name(c) === 'Idle') }))
       .catch((e) => { console.warn('mega clips', id, e); return [] as AnimationClip[]; });
     borrowed.set(id, p);
   }
   return p;
 }
+
+/** for the lab's Mega check (lab.html?megas): a Mega's base form id */
+export const megaBaseOf = (id: string) => MEGA_BASE[id];
 
 export async function spawnModel(id: string, height?: number): Promise<Model> {
   if (!speciesById(id)) return dollModel(id, height ?? 1.1);
@@ -289,8 +304,8 @@ export async function spawnModel(id: string, height?: number): Promise<Model> {
   const own = (m: Material) => copies.get(m) ?? copies.set(m, cloneMat(m)).get(m)!;
   model.traverse((o) => { const mesh = o as Mesh; if (mesh.isMesh) mesh.material = Array.isArray(mesh.material) ? mesh.material.map(own) : own(mesh.material); });
   const fx = toonifyCharacter(model);
-  const extra = await megaClips(id, clips);
-  const anim = new AnimationController(model, extra.length ? [...clips, ...extra] : clips);
+  const extra = await megaClips(id, clips), lent = new Set(extra.map(clipName));
+  const anim = new AnimationController(model, extra.length ? [...clips.filter((c) => !lent.has(clipName(c))), ...extra] : clips);
   if (anim.idleName) { anim.play(anim.idleName); anim.mixer.update(0); }
   model.updateMatrixWorld(true);
   const H = height ?? sp.height;

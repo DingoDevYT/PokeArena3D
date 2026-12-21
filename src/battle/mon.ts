@@ -3,6 +3,7 @@ import { spawnModel, type Model } from '../engine/models';
 import { setFade } from '../engine/toon';
 import { PX, hex, sx as simX, sy as simY, wx, wz } from '../game/coords';
 import { findBack, findHead, findMouth, type Anchor } from './anchor';
+import { MEGA_CHARGE } from './fx/mega';
 import { resolveOrigin, resolveOrigins, type OriginMove } from './origins';
 import type { Expression, Mouth } from '../engine/anim/EyeController';
 
@@ -15,6 +16,8 @@ const ease = { out: (k: number) => 1 - (1 - k) ** 3, in: (k: number) => k * k, i
 /** Per-species measurements, taken once on a live copy: when each attack clip's blow lands, and the run speed it suits. */
 interface Measure { impact: Record<string, number>; dur: Record<string, number> }
 const measures = new Map<string, Measure>();
+/** when a special-attack clip fires: measured, else a little before its middle */
+const fireAt = (id: string, clip: string, dur: number) => measures.get(id)?.impact[clip] ?? dur * 0.45;
 
 /* One side's Pokemon on the field. Reads the sim's entity every frame and turns it into a pose: the HOME clip that
    fits (idle / walk / run / physical / special / roar), retimed so the clip's blow lands exactly when the sim fires the
@@ -44,7 +47,8 @@ export class MonView {
   private ghost?: { m: Model; t: number };
   private megas = new Map<number, Promise<Model | null>>(); // Mega models, spawned hidden at load (prepMega); megaDone: resolved ones
   private megaDone = new Map<number, Model | null>();
-  private megaT = 0;       // seconds left of the evolution beat (white-hot flash, pop, roar) after the model swap
+  private megaT = 0;       // seconds left of the evolution beat (white-hot flash, pop) after the model swap
+  private megaSpecT = 0;   // the Mega form's special-attack flourish still to play after the swap
   private chest = new Vector3();
   /** world point of the mouth / back, from the model's skeleton (see anchor.ts); mouthKind is '' when only a guess is left */
   readonly mouthW = new Vector3();
@@ -155,8 +159,15 @@ export class MonView {
     // ---- choose a clip
     const A = mod.anim, has = (n: string) => A.actions.has(n);
     let clip = has(CLIP.idle) ? CLIP.idle : A.idleName ?? '';
-    // the Mega form roars as it appears (HOME Megas have no Roar clip: their special-attack flourish, or the borrowed cheer)
-    if (this.megaT > 0.2 && !m.fainted) { const r = [CLIP.roar, CLIP.spec, 'Happy'].find(has); if (r) clip = r; }
+    // Mega Evolution: through the charge the base form winds up its special attack, its fire moment landing exactly as the
+    // shell breaks (B.mega.t = MEGA_CHARGE, fx/mega.ts); the Mega form then carries the same clip on from its own fire
+    // moment to the end (megaSwap)
+    const mg = b.mega as { side: unknown; t: number; done?: boolean } | null, megaSpec = has(CLIP.spec) ? CLIP.spec : '';
+    let megaHold = -1;
+    if (mg && mg.side === s && !mg.done && megaSpec && !m.fainted) {
+      clip = megaSpec;
+      megaHold = fireAt(mod.sp.id, megaSpec, A.actions.get(megaSpec)!.getClip().duration) * Math.pow(clamp(mg.t / MEGA_CHARGE, 0, 1), 0.85);
+    } else if (this.megaSpecT > 0 && megaSpec && !m.fainted) { clip = megaSpec; this.megaSpecT -= dt; }
     let speed = 1;
     let hold = -1; // >= 0: pin the attack clip at this time instead of playing it (charge hold, channelled laser)
     const act = e.act;
@@ -212,6 +223,7 @@ export class MonView {
       const stop = frozen;
       if (attacking && hold >= 0 && !stop) { cur.time += (Math.min(hold, cur.getClip().duration) - cur.time) * (1 - Math.exp(-dt * 30)); cur.timeScale = 0; }
       else cur.timeScale = act && !attacking ? (m.status === 'frz' ? 0 : stop ? 0.05 : 1) : speed;
+      if (megaHold >= 0 && cur === A.actions.get(megaSpec)) { cur.time = megaHold; cur.timeScale = 0; } // the wind-up, pinned to the Mega charge
     }
     A.update(dt);
 
@@ -373,7 +385,9 @@ export class MonView {
     let p = this.megas.get(i);
     if (!p) {
       p = spawnModel(id).then((mm) => {
-        mm.root.visible = false; this.root.add(mm.root); measureSpecies(mm);
+        // measured and face-rigged now, at load: faceSetup poses the body back to idle, which on the swap frame would cut off
+        // the special-attack flourish the Mega picks up from its base form
+        mm.root.visible = false; this.root.add(mm.root); measureSpecies(mm); faceSetup(mm);
         try { mm.root.userData.mouth = findMouth(mm.root); mm.root.userData.back = findBack(mm.root); } catch { /* guess */ }
         this.megaDone.set(i, mm); return mm;
       }, () => { this.megaDone.set(i, null); return null; });
@@ -390,8 +404,11 @@ export class MonView {
     const was = old.anim.current ? this.clipName(old.anim.current) : CLIP.idle, t = old.anim.current?.time ?? 0;
     nm.root.visible = old.root.visible; nm.root.userData.fainted = false; setFade(nm.fx, 1);
     nm.body.position.copy(old.body.position); nm.body.rotation.copy(old.body.rotation); nm.body.scale.copy(old.body.scale);
-    nm.anim.play(nm.anim.actions.has(was) ? was : CLIP.idle);
+    nm.anim.play(nm.anim.actions.has(was) ? was : CLIP.idle, 0);
     if (nm.anim.current) nm.anim.current.time = t;
+    // mid special-attack (the Mega charge): the Mega's own clip picks up at its fire moment and plays out
+    const sa = was === CLIP.spec ? nm.anim.actions.get(CLIP.spec) : undefined;
+    if (sa && nm.anim.current === sa) { const d = sa.getClip().duration, f = fireAt(m.sp.id, CLIP.spec, d); sa.time = f; this.megaSpecT = Math.max(0, d - f - 0.05); }
     old.root.visible = false; old.anim.dispose(); old.root.removeFromParent();
     this.models.set(i, nm); this.model = nm; this.speciesId = m.sp.id; this.megaT = 1;
   }

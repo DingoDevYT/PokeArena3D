@@ -285,7 +285,7 @@ if (q.get('glb')) {
     if (e < total && !q.get('once')) location.href = `?strip=0&auto=${e}&end=${e + (e - a)}`;
     else (window as unknown as { stripAllDone: boolean }).stripAllDone = true;
   }
-} else {
+} else if (q.get('megas') === null) {
   scene.add(new GridHelper(10, 20, 0x667788, 0x3a4250));
   const spDiv = document.getElementById('sp')!, clipDiv = document.getElementById('clips')!;
   const show = async (id: string) => {
@@ -319,9 +319,67 @@ if (q.get('glb')) {
   if (!q.get('all')) await show(q.get('sp') || 'charizard');
 }
 
+// ---- Mega animation check: ?megas=charizardmegax,mewtwomegax&clip=Walk_Loop&t=0.4
+// Each Mega beside its base form (base left, Mega right), both playing the same clip at the same moment: a Mega's borrowed
+// clips are its base's, retargeted (engine/anim/borrow.ts), so the two should move alike. window.qa:
+//   qa.set(clip, t?)  play `clip` on every model (t: freeze there, seconds; omitted: animate)
+//   qa.view('front' | 'side' | 'back' | 'three' | 'top', pair?)  frame every pair, or one
+//   qa.clips()        per pair: base clips, Mega clips, which of the Mega's are borrowed
+const megaRows: { id: string; base: Model; mega: Model }[] = [];
+let megaFrozen = false;
+if (q.get('megas') !== null) {
+  scene.background = new Color(0xc9d3dc);
+  scene.add(new GridHelper(80, 80, 0x8899aa, 0xaab4c0));
+  const { megaBaseOf, loadSvIndex } = await import('./engine/models');
+  await loadSvIndex(); // which file each species loads (SV / HOME / Pokemon-3D-api), as the game decides at boot
+  let x = 0;
+  for (const id of (q.get('megas') || '').split(',').filter(Boolean)) {
+    const b = megaBaseOf(id);
+    if (!b) { console.warn('not a Mega', id); continue; }
+    const [base, mega] = await Promise.all([spawnModel(b), spawnModel(id)]);
+    base.root.position.set(x + base.radius, 0, 0);
+    mega.root.position.set(x + base.radius * 2 + 0.6 + mega.radius, 0, 0);
+    x += base.radius * 2 + mega.radius * 2 + 2.2;
+    scene.add(base.root, mega.root);
+    megaRows.push({ id, base, mega });
+  }
+  const all = () => megaRows.flatMap((r) => [r.base, r.mega]);
+  const qa = {
+    rows: megaRows,
+    set(clip: string, t?: number) {
+      const miss: string[] = [];
+      for (const m of all()) {
+        const a = m.anim.actions.get(clip);
+        if (!a) { miss.push(m.sp.id); continue; }
+        m.anim.mixer.stopAllAction(); a.reset().play(); a.setEffectiveWeight(1); a.time = t ?? 0; m.anim.mixer.update(0);
+      }
+      megaFrozen = t !== undefined;
+      return miss.length ? `no ${clip}: ${miss.join(', ')}` : 'ok';
+    },
+    view(kind = 'three', pair?: number) {
+      const list = pair === undefined ? all() : [megaRows[pair].base, megaRows[pair].mega];
+      // visible meshes only, skinned bounds (hidden alternates and effect meshes sit far off)
+      const box = new Box3(), mb = new Box3();
+      for (const m of list) m.root.traverse((o) => { if ((o as { isMesh?: boolean }).isMesh && o.visible) { let v = true; for (let p = o.parent; p; p = p.parent) v &&= p.visible; if (v) box.union(mb.setFromObject(o, true)); } });
+      const c = box.getCenter(new Vector3()), s = box.getSize(new Vector3()), d = Math.max(s.x * 0.95, s.y * 1.6) / (2 * Math.tan((camera.fov * Math.PI) / 360)) + s.z;
+      const dir = { front: [0, 0.15, 1], back: [0, 0.15, -1], side: [1, 0.1, 0], three: [0.55, 0.25, 0.8], top: [0, 1, 0.25] }[kind] ?? [0, 0.15, 1];
+      controls.target.copy(c);
+      camera.position.copy(c).add(new Vector3(dir[0], dir[1], dir[2]).normalize().multiplyScalar(d));
+      camera.updateProjectionMatrix();
+      return 'ok';
+    },
+    clips: () => megaRows.map((r) => ({ id: r.id, base: r.base.anim.names, mega: r.mega.anim.names, borrowed: r.mega.anim.names.filter((n) => r.mega.anim.actions.get(n)?.getClip().userData.borrowed) })),
+  };
+  (window as unknown as { qa: typeof qa }).qa = qa;
+  qa.set(q.get('clip') || 'Idle', q.get('t') !== null ? +q.get('t')! : undefined);
+  qa.view(q.get('view') || 'front');
+  info.textContent = megaRows.map((r) => `${r.base.sp.id} | ${r.id}`).join('   ');
+}
+
 frame.renderer.setAnimationLoop(() => {
   const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   if (model) { model.anim.update(dt); model.eyes.update(dt); }
+  if (!megaFrozen) for (const r of megaRows) for (const m of [r.base, r.mega]) { m.anim.mixer.update(dt); m.eyes.update(dt); }
   controls.update();
   frame.pipeline.render();
 });

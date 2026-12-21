@@ -155,7 +155,8 @@ export class MonView {
     // ---- choose a clip
     const A = mod.anim, has = (n: string) => A.actions.has(n);
     let clip = has(CLIP.idle) ? CLIP.idle : A.idleName ?? '';
-    if (this.megaT > 0.45 && has(CLIP.roar) && !m.fainted) clip = CLIP.roar; // the Mega form roars as it appears
+    // the Mega form roars as it appears (HOME Megas have no Roar clip: their special-attack flourish, or the borrowed cheer)
+    if (this.megaT > 0.2 && !m.fainted) { const r = [CLIP.roar, CLIP.spec, 'Happy'].find(has); if (r) clip = r; }
     let speed = 1;
     let hold = -1; // >= 0: pin the attack clip at this time instead of playing it (charge hold, channelled laser)
     const act = e.act;
@@ -201,13 +202,14 @@ export class MonView {
         : clamp(spd / ((clip === CLIP.run ? 4.6 : 2.4) * scaleH), 0.6, 1.9);
     }
     if (m.status === 'frz') speed = 0;
-    if (b.hitstop > 0 && !b.over) speed *= 0.05; // hit-stop freezes the clips too
+    const frozen = b.hitstop > 0 && !b.over && !(b.mega && (b.mega as { side: unknown }).side === s); // a Mega Evolving body keeps moving
+    if (frozen) speed *= 0.05; // hit-stop freezes the clips too
     if (clip && A.current?.getClip().name.split('|').pop() !== clip && !(act && this.actClip === clip)) A.play(clip);
     const cur = A.current;
     if (cur) {
       // the attack's retiming only applies while the attack is what's playing (it hands back to idle when it ends)
       const attacking = !!act && !!this.actClip && cur === A.actions.get(this.actClip);
-      const stop = b.hitstop > 0 && !b.over;
+      const stop = frozen;
       if (attacking && hold >= 0 && !stop) { cur.time += (Math.min(hold, cur.getClip().duration) - cur.time) * (1 - Math.exp(-dt * 30)); cur.timeScale = 0; }
       else cur.timeScale = act && !attacking ? (m.status === 'frz' ? 0 : stop ? 0.05 : 1) : speed;
     }

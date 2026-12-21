@@ -9,6 +9,7 @@ import { DUST, DUST_DARK, GREY, Kit, ROCK, SMOKE_DARK, axesAcross } from './fx/k
 import { OV } from './fx/orbs';
 import { LS, LaserRig, SweepRig, WM, WN, WS, WaveRig } from './fx/beams';
 import { WeatherField } from './fx/weather';
+import { MegaCine } from './fx/mega';
 import { BLACK, PAL, WHITE, cssRGB, cueType, nearestType, palOf, rgb, type Pal, type RGB } from './fx/style';
 
 /* Every effect the sim spawns, in 3D. The sim keeps its effects as plain data on B (projectiles, beams and lasers,
@@ -112,6 +113,8 @@ export class Vfx {
   private tv = new Vector3();
   private fX = new Float32Array(FEED); private fY = new Float32Array(FEED); private fZ = new Float32Array(FEED); private fR = new Float32Array(FEED);
   private tq = new Quaternion();
+  /** the Mega Evolution cinematic (fx/mega.ts): battle3d reads its camera shot and arena dim */
+  readonly mega: MegaCine;
 
   constructor(private scene: Scene, private mons: MonView[], private view: View) {
     this.root.name = 'vfx';
@@ -122,6 +125,7 @@ export class Vfx {
     for (let i = 0; i < 3; i++) this.waves.push(new WaveRig(this.root));
     for (let i = 0; i < 2; i++) this.sweepRigs.push(new SweepRig(this.root));
     this.weatherField = new WeatherField(this.root);
+    this.mega = new MegaCine(this.root);
     this.terrain = this.buildTerrain();
   }
 
@@ -129,7 +133,8 @@ export class Vfx {
   update(dt: number, b: Battle, cam: Camera) {
     const f = ++this.frame, P = this.P;
     // hit-stop: the world freezes, effects go to slow motion with it
-    const fdt = b.hitstop > 0 ? dt * 0.25 : dt;
+    // ...except a Mega Evolution, which freezes the fight to play its own show in real time
+    const fdt = b.mega ? dt : b.hitstop > 0 ? dt * 0.25 : dt;
     P.begin(cam);
     b.sides.forEach((s, i) => { const e = s.ent, mv = e.act?.move ?? e.dash?.move ?? e.laser?.move; if (mv) this.lastType[i] = mv.type; });
     for (const o of b.proj) this.projectile(this.st(o, f), o, fdt);
@@ -143,6 +148,7 @@ export class Vfx {
     for (const o of b.decals) this.decal(this.st(o, f), o);
     for (const o of b.gusts ?? []) this.gust(this.st(o, f), o, fdt, b);
     this.status(fdt, b);
+    this.mega.update(dt, b, this.mons, P, this.K, cam);
     for (const [k, v] of this.views) if (v.f !== f) { this.ended(k, v, b); this.views.delete(k); }
     const mute = this.mute; mute.clear();
     for (const w of b.waves) { const a = w.move.fx?.anims?.[0]; if (a) mute.add(a); mute.add('Puff_' + simFxColor(w.move.type)); }
@@ -176,6 +182,7 @@ export class Vfx {
     K.rocks.push(0, -50, 0, 0.001, 1, this.tq.identity(), WHITE);
     const show = this.warm > 0;
     for (const r of this.lasers) if (!r.busy) r.mesh.visible = show;
+    if (!this.mega.active) this.mega.warm(show);
     for (const r of this.waves) if (!r.busy) r.mesh.visible = show;
     for (const r of this.sweepRigs) if (!r.busy) { r.band.visible = show; r.fronts[0].visible = show; if (show) r.fronts[0].position.y = -50; }
     this.weatherField.mesh.visible = show || this.weatherField.mesh.visible;

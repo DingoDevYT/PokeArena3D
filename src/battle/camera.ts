@@ -95,6 +95,14 @@ export class TPSCamera {
     void half;
   }
 
+  /** A cinematic shot blended over the gameplay camera (Mega Evolution, fx/mega.ts): w 0 = gameplay, 1 = the shot. */
+  cine(w: number, pos: Vector3, look: Vector3) {
+    if (w <= 0.001) return;
+    this.cam.position.lerp(pos, w);
+    this.cam.lookAt(this.tmp.copy(this.look).lerp(look, w));
+    this.cam.updateMatrixWorld();
+  }
+
   /** World point under the crosshair while aiming freely (valid when hasAimPoint). */
   readonly aimPoint = new Vector3();
   hasAimPoint = false;

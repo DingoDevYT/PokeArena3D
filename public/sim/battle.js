@@ -1,4 +1,4 @@
-// PokeArena src/battle.js, copied by tools/import-sim.mjs with patches: mega models, 3D body radius, round traps, longer dodge, faster walk, laser speed, laser shoot, shorter hitstop, shorter impact freeze, stuck end, laser reach, laser 3D helpers, laser 3D flow, laser 3D aim, laser 3D hit, laser 3D end, laser 3D clash, terrain tune, terrain core, terrain ent, terrain spawn, terrain move, terrain ground, terrain fainted, terrain settle, terrain bodyV, terrain shot fire, terrain shot home, terrain shot move, terrain shot hit, terrain shot blast, terrain shot end blast, terrain blast, terrain beam fire, terrain beam hit, terrain laser flow, terrain laser reach, terrain laser end, terrain melee, terrain dash, terrain area, terrain gust, terrain trap, terrain hazard, terrain wave fire, terrain wave hit, terrain cpu route, terrain cpu steer, terrain cpu fire, terrain cpu chance, aim helpers, aim laser pitch, aim laser yaw, aim laser origin, aim laser lag, aim shot origin, aim shot height. Edit the original or the patch list, not this file.
+// PokeArena src/battle.js, copied by tools/import-sim.mjs with patches: mega models, 3D body radius, round traps, longer dodge, faster walk, laser speed, laser shoot, shorter hitstop, shorter impact freeze, stuck end, laser reach, laser 3D helpers, laser 3D flow, laser 3D aim, laser 3D hit, laser 3D end, laser 3D clash, terrain tune, terrain core, terrain ent, terrain spawn, terrain move, terrain ground, terrain fainted, terrain settle, terrain bodyV, terrain shot fire, terrain shot home, terrain shot move, terrain shot hit, terrain shot blast, terrain shot end blast, terrain blast, terrain beam fire, terrain beam hit, terrain laser flow, terrain laser reach, terrain laser end, terrain melee, terrain dash, terrain area, terrain gust, terrain trap, terrain hazard, terrain wave fire, terrain wave hit, terrain cpu route, terrain cpu steer, terrain cpu fire, terrain cpu chance, aim helpers, aim laser pitch, aim laser yaw, aim laser origin, aim laser lag, aim shot origin, aim shot height, mega timing, mega freeze, mega charge cues, mega end, mega flash cues. Edit the original or the patch list, not this file.
 // Battle simulation: stats, damage, moves, status, field, abilities, items, CPU brain.
 'use strict';
 
@@ -557,15 +557,14 @@ function megaTarget0(m) {
 }
 // Mega Evolution is a short cinematic: time freezes, the arena darkens, rainbow motes pull into the mon under a
 // light pillar, then a white flash reveals the mega form with a starburst and shockwaves.
-const MEGA_CHARGE = 1.1, RAINBOW = ['#ff5a5a', '#ffb347', '#ffe36b', '#6bff8a', '#6bd8ff', '#b98bff', '#ff6bd6'];
+const MEGA_CHARGE = 1.7, MEGA_REVEAL = 0.95, RAINBOW = ['#ff5a5a', '#ffb347', '#ffe36b', '#6bff8a', '#6bd8ff', '#b98bff', '#ff6bd6'];
 function tryMega(side) {
   const m = activeMon(side), ms = megaTarget(m), e = side.ent;
   if (side.megaUsed || !ms || m.fainted || B.mega) return false;
   side.megaUsed = true;
-  e.act = null; e.dash = null; e.iframes = Math.max(e.iframes, MEGA_CHARGE + 0.6);
+  e.act = null; e.dash = null; e.laser = null; e.iframes = Math.max(e.iframes, MEGA_CHARGE + MEGA_REVEAL + 0.6);
   B.mega = { side, m, ms, t: 0 };
-  B.hitstop = Math.max(B.hitstop, MEGA_CHARGE);
-  spawnFx('Charge_Up', e.x, e.y - 12 * SS, { scale: SS, loops: 2 });
+  B.hitstop = Math.max(B.hitstop, MEGA_CHARGE + MEGA_REVEAL);   // both fighters hold still through the whole cinematic
   uiBlip(330, 0.35);
   return true;
 }
@@ -573,14 +572,10 @@ function megaTick(dt) {
   const g = B.mega, e = g.side.ent, cy = e.y - 14 * SS - e.z;
   g.t += dt;
   if (!g.done) {
-    for (let i = 0; i < 3; i++) {
-      const a = Math.random() * Math.PI * 2, R = rand(60, 110), L = 0.3;
-      B.fx.push({ spark: true, home: true, x: e.x + Math.cos(a) * R, y: cy + Math.sin(a) * R * 0.7, vx: -Math.cos(a) * R / L, vy: -Math.sin(a) * R * 0.7 / L, t: 0, life: L, col: RAINBOW[Math.random() * 7 | 0] });
-    }
-    if (g.t >= 0.4 && !g.col) { g.col = true; B.fx.push({ column: 'Column_Pink', x: e.x, y: e.y, t: 0, life: MEGA_CHARGE - 0.3 }); }
+    void cy; void e;   // the charge is all 3D (fx/mega.ts)
     if (g.t >= MEGA_CHARGE) megaFlash(g);
   }
-  if (g.t > MEGA_CHARGE + 1.2) B.mega = null;
+  if (g.t > MEGA_CHARGE + MEGA_REVEAL) B.mega = null;
 }
 function megaFlash(g) {
   g.done = true;
@@ -590,11 +585,7 @@ function megaFlash(g) {
   const hp = m.maxHp; m.stats = calcStats(ms, m.level, m.nature); m.maxHp = hp;
   m.ability = toId(ms.abilities[0]);
   e.lock = 0.6; e.anim = 'Pose'; e.animT = 0; e.animOnce = true;
-  impact(e.x, cy, 0.16); flash(0.15);
-  spawnFx('Mega_Background_Yellow', e.x, cy, { ft: 3, scale: SS * 0.75 });
-  spawnFx('Mega_Background_Red', e.x, cy, { ft: 4, scale: SS * 1.25 });
-  for (let i = 0; i < 4; i++) after(i * 0.08, () => ring(e.x, e.y - 12 * SS, 24 + i * 18, ['#ff6bd6', '#6bd8ff', '#ffe36b', '#fff'][i]));
-  for (const c of RAINBOW) sparks(e.x, cy, 0, Math.PI, 5, c, 340, 0.6);
+  flash(0.18); shake(10);   // the shell breaking: rings, shards and the Mega mark are 3D (fx/mega.ts)
   AUDIO.cry(m.sp.baseSpecies, 0.9, e.x); uiBlip(880, 0.25);
   callout(side, `${m.sp.name.replace('-Mega', ' Mega')} Evolved!`);
   entryAbility(side, m);

@@ -1,0 +1,255 @@
+import { CanvasTexture, CustomBlending, DoubleSide, IcosahedronGeometry, Mesh, MeshBasicNodeMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, SRGBColorSpace, Vector3, type Camera, type Object3D } from 'three/webgpu';
+import { Fn, abs, atan, cameraPosition, cos, dot, float, mix, mx_noise_float, normalWorld, normalize, positionLocal, positionWorld, pow, sin, smoothstep, texture, time, uniform, uv, vec3, vec4 } from 'three/tsl';
+import { MODE, SH, type Particles } from '../particles';
+import type { Kit } from './kit';
+import { OV } from './orbs';
+import { LS, LaserRig } from './beams';
+import { WHITE, rgb, type RGB } from './style';
+import type { MonView } from '../mon';
+
+/* Mega Evolution, staged like the games (X / Y, Omega Ruby / Alpha Sapphire): the fight freezes and the arena sinks to a
+   dark violet; the camera cuts to a slow orbit on the Pokemon; its Mega Stone glints; rainbow strands spiral in from
+   all round in double helices and wrap the body; a prismatic cocoon of light closes over it, the body white-hot inside;
+   the shell pulses and cracks... and shatters into rainbow crystal, the Mega form standing in the flash with the Mega
+   mark flaring behind it, roaring, the ground ringing out in shockwaves; then the camera eases back to the fight.
+
+   Timing is the sim's (B.mega.t, synced to guests): the shell breaks exactly when battle.js megaFlash swaps the species,
+   which is the frame MonView swaps in the Mega model. Everything else here is looks only. */
+
+export const MEGA_CHARGE = 1.7, MEGA_END = MEGA_CHARGE + 0.95; // tools/sim-mega.mjs sets the sim to the same beats
+const RAINBOW: RGB[] = ['#ff4d6d', '#ffa53a', '#ffe45c', '#5cff8a', '#4dd2ff', '#a77bff'].map(rgb);
+const TAU = Math.PI * 2;
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+const sstep = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const backOut = (x: number) => { const c = 1.9; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+const SN = 24; // points along a strand
+const CORE: RGB = [1.7, 1.7, 1.75];
+
+interface Shard { x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; c: RGB; life: number; age: number; seed: number }
+
+/** the Mega mark: a rainbow ring round a double helix wrapped about a stone, on a soft glow (drawn once) */
+function emblemTexture() {
+  const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const g = cv.getContext('2d')!;
+  g.translate(S / 2, S / 2);
+  const glow = g.createRadialGradient(0, 0, 0, 0, 0, S / 2);
+  glow.addColorStop(0, 'rgba(255,255,255,0.6)'); glow.addColorStop(0.35, 'rgba(210,190,255,0.25)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = glow; g.fillRect(-S / 2, -S / 2, S, S);
+  const cg = g.createConicGradient(-Math.PI / 2, 0, 0);
+  ['#ff4d6d', '#ffa53a', '#ffe45c', '#5cff8a', '#4dd2ff', '#a77bff', '#ff4d6d'].forEach((c, i) => cg.addColorStop(i / 6, c));
+  g.shadowColor = '#ffffff'; g.shadowBlur = 24;
+  g.lineWidth = 20; g.strokeStyle = cg; g.beginPath(); g.arc(0, 0, S * 0.38, 0, TAU); g.stroke();
+  g.lineWidth = 6; g.strokeStyle = 'rgba(255,255,255,0.9)'; g.beginPath(); g.arc(0, 0, S * 0.32, 0, TAU); g.stroke();
+  // the double helix: two strands crossing up the middle, rungs between them
+  const hy = S * 0.27, amp = S * 0.11;
+  for (const ph of [0, Math.PI]) {
+    g.beginPath();
+    for (let i = 0; i <= 60; i++) { const y = -hy + (2 * hy * i) / 60, x = Math.sin((i / 60) * TAU * 1.25 + ph) * amp; if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+    g.lineWidth = 14; g.strokeStyle = cg; g.stroke(); g.lineWidth = 5; g.strokeStyle = '#ffffff'; g.stroke();
+  }
+  g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.85)';
+  for (let i = 1; i < 10; i++) { const y = -hy + (2 * hy * i) / 10, x = Math.sin((i / 10) * TAU * 1.25) * amp; g.beginPath(); g.moveTo(x, y); g.lineTo(-x, y); g.stroke(); }
+  // the stone at its heart
+  g.shadowBlur = 30; g.fillStyle = cg; g.beginPath(); g.moveTo(0, -S * 0.07); g.lineTo(S * 0.05, 0); g.lineTo(0, S * 0.07); g.lineTo(-S * 0.05, 0); g.closePath(); g.fill();
+  g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(0, -S * 0.035); g.lineTo(S * 0.022, 0); g.lineTo(0, S * 0.035); g.lineTo(-S * 0.022, 0); g.closePath(); g.fill();
+  const t = new CanvasTexture(cv); t.colorSpace = SRGBColorSpace;
+  return t;
+}
+
+const premul = (m: MeshBasicNodeMaterial) => { m.blending = CustomBlending; m.blendSrc = OneFactor; m.blendDst = OneMinusSrcAlphaFactor; m.blendSrcAlpha = OneFactor; m.blendDstAlpha = OneMinusSrcAlphaFactor; return m; };
+
+export class MegaCine {
+  private cocoon: Mesh;
+  private emblem: Mesh;
+  private u = { k: uniform(0), crack: uniform(0) };
+  private eu = { k: uniform(0) };
+  private shards: Shard[] = [];
+  private cur: object | null = null;
+  private broke = false;
+  private glint = false;
+  private t = 0;
+  private mon?: MonView;
+  readonly camPos = new Vector3();
+  readonly camLook = new Vector3();
+  get active() { return this.cur !== null; }
+  /** camera blend (0 = gameplay camera) and the arena dim, for battle3d this frame */
+  w = 0;
+  dim = 0;
+  private tv = new Vector3();
+  private strands: LaserRig[] = [];
+  private sX = new Float32Array(SN); private sY = new Float32Array(SN); private sZ = new Float32Array(SN); private sR = new Float32Array(SN);
+  private mainK: RGB[] = RAINBOW.map(() => [0, 0, 0] as RGB);
+
+  constructor(root: Object3D) {
+    const u = this.u;
+    for (let i = 0; i < 6; i++) { const r = new LaserRig(root); r.mesh.visible = false; this.strands.push(r); }
+    const m = premul(new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide, fog: false }));
+    m.colorNode = Fn(() => {
+      const p = positionLocal;
+      const V = normalize(cameraPosition.sub(positionWorld)), N = normalize(normalWorld);
+      const fres = float(1).sub(abs(dot(N, V)));
+      const flow = mx_noise_float(p.mul(2.2).add(vec3(0, time.mul(-1.6), time.mul(0.4))));
+      // prismatic: the hue runs round the rim and up the shell, drifting
+      const h = fres.mul(1.3).add(p.y.mul(0.55)).add(flow.mul(0.35)).add(time.mul(0.45));
+      const prism = vec3(0.5, 0.5, 0.5).add(cos(h.mul(6.2832).add(vec3(0, 2.094, 4.189))).mul(0.5));
+      // bright bands of light spiralling round it
+      const band = pow(abs(sin(atan(p.z, p.x).mul(3).add(p.y.mul(5)).sub(time.mul(6)))), 16);
+      // cracks: thin bright lines along the noise's zero crossings, spreading as it is about to break
+      const cn = mx_noise_float(p.mul(3.4).add(vec3(7.3, 1.1, 4.2)));
+      const crack = smoothstep(u.crack.mul(0.07), float(0), abs(cn)).mul(u.crack);
+      const rim = pow(fres, 2.2);
+      const body = float(0.14).add(rim.mul(0.95)).add(band.mul(0.55)).add(flow.mul(0.06));
+      const col = mix(prism.mul(1.5), vec3(1.7, 1.7, 1.8), rim.mul(0.35)).mul(body).add(vec3(2.6, 2.5, 2.8).mul(crack));
+      const a = body.mul(0.8).add(crack).clamp(0, 1).mul(u.k);
+      return vec4(col.mul(u.k), a);
+    })();
+    this.cocoon = new Mesh(new IcosahedronGeometry(1, 5), m);
+    this.cocoon.renderOrder = 23; this.cocoon.visible = false; this.cocoon.frustumCulled = false;
+    root.add(this.cocoon);
+    const tex = emblemTexture(), eu = this.eu;
+    const em = premul(new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })); // depth-tested: the mark stands behind the body
+    em.colorNode = Fn(() => { const c = texture(tex, uv()); return vec4(c.rgb.mul(c.a).mul(eu.k), c.a.mul(eu.k).mul(0.85)); })();
+    this.emblem = new Mesh(new PlaneGeometry(1, 1), em);
+    this.emblem.renderOrder = 24; this.emblem.visible = false; this.emblem.frustumCulled = false;
+    root.add(this.emblem);
+  }
+
+  /** each frame: dt real seconds (the fight is frozen meanwhile) */
+  update(dt: number, b: Battle, mons: MonView[], P: Particles, K: Kit, cam: Camera) {
+    const g = b.mega as { side: { idx: number }; t: number; done?: boolean } | null;
+    if (!g) { this.stop(); this.tickShards(dt, K); return; }
+    const mon = mons.find((v) => v.side.idx === g.side.idx);
+    if (!mon) return;
+    if (g !== this.cur) { this.cur = g; this.broke = false; this.glint = false; this.mon = mon; }
+    const t = (this.t = g.t), H = mon.height, F = mon.centre, yaw = mon.root.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const R = Math.max(H * 0.62, mon.radius * 1.25, 0.55);
+    // ---- camera + dim
+    this.w = sstep(0, 0.3, t) * (1 - sstep(MEGA_END - 0.45, MEGA_END, t));
+    this.dim = sstep(0.04, 0.45, t) * (t < MEGA_CHARGE ? 0.85 : 0.85 * (1 - sstep(MEGA_CHARGE, MEGA_CHARGE + 0.4, t)));
+    const az = yaw + 0.6 + t * 0.24, D = (H * 1.5 + 2.3) * (1.32 - 0.2 * sstep(0, MEGA_CHARGE, t)) * (1 + 0.28 * sstep(MEGA_CHARGE, MEGA_CHARGE + 0.25, t));
+    this.camLook.set(F.x, F.y + H * 0.06, F.z);
+    this.camPos.set(F.x + Math.sin(az) * D, F.y + H * 0.1 + 0.3 + D * 0.1, F.z + Math.cos(az) * D);
+    const shake = t > MEGA_CHARGE ? 0.14 * (1 - sstep(MEGA_CHARGE, MEGA_CHARGE + 0.55, t)) : t > 1.3 ? 0.02 * sstep(1.3, MEGA_CHARGE, t) : 0;
+    if (shake) this.camPos.add(this.tv.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(shake));
+
+    if (t < MEGA_CHARGE && !g.done) this.charge(t, dt, mon, F, H, R, fx, fz, P, K);
+    else {
+      this.cocoon.visible = false;
+      for (const r of this.strands) r.mesh.visible = false;
+      if (!this.broke) { this.broke = true; this.shatter(F, H, R, mon, K); }
+      this.reveal(t - MEGA_CHARGE, F, H, R, cam, P, K);
+    }
+    this.tickShards(dt, K);
+  }
+
+  private charge(t: number, dt: number, mon: MonView, F: Vector3, H: number, R: number, fx: number, fz: number, P: Particles, K: Kit) {
+    // the Mega Stone glints on its chest
+    const sx = F.x + fx * R * 0.55, sy = F.y + H * 0.08, sz = F.z + fz * R * 0.55;
+    if (!this.glint && t > 0.05) {
+      this.glint = true;
+      K.flash(sx, sy, sz, 0.55, RAINBOW[4], 0.3, 3);
+      const p = K.pt(SH.flare, sx, sy, sz, 0.5, 0.9, 1.6, WHITE, RAINBOW[5], 2.6); if (p) { p.fadePow = 1.2; p.rot = 0.4; }
+    }
+    const tw = 0.6 + 0.4 * Math.sin(t * 30);
+    P.bill(1, sx, sy, sz, 0.22 * tw, 0.22 * tw, t * 2, SH.flare, 0, 0, WHITE, 2.2, 1, RAINBOW[(t * 9 | 0) % 6], 2, 0.6 * (1 - sstep(1.0, 1.4, t)));
+
+    // rainbow strands: six (three double helices) spiralling in from all round, then wrapping the shell; glowing tubes
+    const arrive = 0.95, N = SN - 1, fade = 1 - sstep(1.45, MEGA_CHARGE, t);
+    for (let i = 0; i < 6; i++) {
+      const rig = this.strands[i], c = RAINBOW[i], p0 = clamp((t - 0.14 - i * 0.035) / (arrive - 0.14), 0, 1);
+      if (p0 <= 0 || fade <= 0) { rig.mesh.visible = false; continue; }
+      const head = 1 - Math.pow(1 - p0, 2.2), a0 = (i / 6) * TAU + (i % 2 ? Math.PI * 0.5 : 0), y0 = ((i % 3) - 1) * H * 0.9 + H * 0.3;
+      const far = H * 2.4 + 2.6, spin = t > arrive ? (t - arrive) * 7 : 0, X = this.sX, Y = this.sY, Z = this.sZ, Rr = this.sR;
+      let L = 0;
+      for (let k = 0; k <= N; k++) {
+        const s = Math.max(0, head - (k / N) * 0.42);
+        // after arriving, the strand keeps spinning round the shell as a helix
+        const r = far + (R * 1.06 - far) * s, ang = a0 + s * 5.2 + spin + (k / N) * (t > arrive ? 2.2 : 0);
+        X[k] = F.x + Math.cos(ang) * r; Z[k] = F.z + Math.sin(ang) * r;
+        Y[k] = F.y + y0 * (1 - s) + Math.sin(ang * 2 + i) * R * 0.45 * s; // from high / level / low, weaving up and down the shell
+        if (k) L += Math.hypot(X[k] - X[k - 1], Y[k] - Y[k - 1], Z[k] - Z[k - 1]);
+        Rr[k] = (0.025 + 0.05 * (1 - k / N)) * Math.max(0.7, H * 0.45);
+      }
+      rig.build(X, Y, Z, Rr, SN);
+      const m = this.mainK[i]; m[0] = c[0] * 2.2; m[1] = c[1] * 2.2; m[2] = c[2] * 2.2;
+      rig.set(m, c, CORE, RAINBOW[(i + 1) % 6], LS.aurora, fade);
+      rig.u.len.value = L; rig.mesh.visible = true;
+      P.bill(1, X[0], Y[0], Z[0], 0.34, 0.34, 0, SH.glow, 0, 0, WHITE, 2.4, 1, c, 2, 0.9 * fade);
+    }
+    // the cocoon closes over it: prismatic shell, the body white-hot inside, pulsing faster as it cracks
+    const k = sstep(0.55, 1.15, t), crack = sstep(1.2, MEGA_CHARGE - 0.04, t);
+    this.u.k.value = k; this.u.crack.value = crack;
+    const pulse = 1 + 0.05 * Math.sin(t * (10 + crack * 30)) * (0.3 + crack);
+    this.cocoon.visible = k > 0.01;
+    this.cocoon.position.set(F.x + (crack ? rnd(-1, 1) * 0.02 * crack : 0), F.y, F.z);
+    this.cocoon.scale.set(R * pulse, R * pulse * 1.08, R * pulse);
+    if (mon.model) mon.model.fx.flash.value = Math.max(mon.model.fx.flash.value, sstep(0.5, 1.2, t) * 0.92);
+    if (k > 0.2) P.bill(1, F.x, F.y, F.z, R * 2.6, R * 2.6, 0, SH.glow, 0, 0, WHITE, 1.4, 1, RAINBOW[(t * 4 | 0) % 6], 1.2, 0.3 * k);
+    // rainbow motes drawn into it
+    if (t > 0.3 && Math.random() < dt * 40) {
+      const a = Math.random() * TAU, e = rnd(-0.8, 1), r = R * rnd(2.2, 3.2), L = 0.45, c = RAINBOW[Math.random() * 6 | 0];
+      const p = K.pt(SH.spark, F.x + Math.cos(a) * r, F.y + e * R, F.z + Math.sin(a) * r, L, 0.12, 0.03, WHITE, c, 2.6);
+      if (p) { p.vx = -Math.cos(a) * r / L; p.vy = -e * R / L; p.vz = -Math.sin(a) * r / L; }
+    }
+  }
+
+  private shatter(F: Vector3, H: number, R: number, mon: MonView, K: Kit) {
+    for (let i = 0; i < 46; i++) {
+      const a = Math.random() * TAU, e = rnd(-0.6, 1), sp = rnd(5, 11) * Math.max(0.8, H * 0.45);
+      const nx = Math.cos(a) * Math.cos(e), ny = Math.sin(e), nz = Math.sin(a) * Math.cos(e);
+      this.shards.push({ x: F.x + nx * R, y: F.y + ny * R, z: F.z + nz * R, vx: nx * sp, vy: ny * sp + 2, vz: nz * sp, s: rnd(0.06, 0.16) * Math.max(0.8, H * 0.5), c: RAINBOW[i % 6], life: rnd(0.7, 1.2), age: 0, seed: Math.random() });
+    }
+    K.flash(F.x, F.y, F.z, R * 1.5, RAINBOW[4], 0.24, 2.6);
+    for (let i = 0; i < 4; i++) K.ringB(F.x, F.y, F.z, R * 0.6, R * (3.2 + i * 1.3), 0.5 + i * 0.08, RAINBOW[(i * 2) % 6], 1.8, i * 0.06);
+    const g0 = mon.root.position.y + 0.06;
+    for (let i = 0; i < 3; i++) K.shock(F.x, F.z, R * 0.5, R * (3.5 + i * 2.2), 0.6 + i * 0.1, i ? RAINBOW[(i * 3) % 6] : WHITE, 2.4, i * 0.09, g0);
+    const sp = K.pt(SH.speed, F.x, F.y, F.z, 0.3, R * 2, R * 4.2, WHITE, RAINBOW[5], 1.4); if (sp) { sp.rot = Math.random() * 6; sp.fadePow = 1; sp.a = 0.6; }
+    const pl = K.pt(SH.pillar, F.x, g0, F.z, 0.55, R * 1.4, R * 0.6, WHITE, RAINBOW[5], 2.4); if (pl) { pl.mode = MODE.pillar; pl.asp = 6; pl.fadePow = 1.2; }
+    K.sparks(F.x, F.y, F.z, 30, 0, 0, 0, 1, 9, RAINBOW[2], 0.6, 0.09, 3);
+  }
+
+  private reveal(tf: number, F: Vector3, H: number, R: number, cam: Camera, P: Particles, K: Kit) {
+    // the Mega mark flares up behind it, overshoots, holds, fades
+    const k = 0.8 * sstep(0.04, 0.16, tf) * (1 - sstep(0.6, 0.92, tf));
+    this.eu.k.value = k; this.emblem.visible = k > 0.01;
+    if (this.emblem.visible) {
+      const back = this.tv.copy(F).sub(cam.position).setY(0).normalize();
+      const s = (R * 1.7 + 0.9) * (0.25 + 0.75 * backOut(clamp(tf / 0.32, 0, 1)));
+      this.emblem.position.set(F.x + back.x * R * 1.8, F.y + H * 0.3, F.z + back.z * R * 1.8);
+      this.emblem.quaternion.copy(cam.quaternion);
+      this.emblem.rotateZ(tf * 0.5);
+      this.emblem.scale.set(s, s, 1);
+    }
+    // a lingering prismatic glow and a few rising sparkles
+    if (tf < 0.5) P.bill(1, F.x, F.y, F.z, R * 2.2, R * 2.2, 0, SH.glow, 0, 0, WHITE, 1, 1, RAINBOW[(tf * 10 | 0) % 6], 1, 0.2 * (1 - tf / 0.5));
+    if (tf < 0.8 && Math.random() < 0.5) { const a = Math.random() * TAU, r = R * rnd(0.6, 1.4); const p = K.pt(SH.spark, F.x + Math.cos(a) * r, F.y + rnd(-0.5, 0.5) * H, F.z + Math.sin(a) * r, 0.6, 0.1, 0.02, WHITE, RAINBOW[Math.random() * 6 | 0], 2.4); if (p) p.vy = 1.4; }
+  }
+
+  private tickShards(dt: number, K: Kit) {
+    const S = this.shards;
+    for (let i = S.length - 1; i >= 0; i--) {
+      const s = S[i];
+      s.age += dt;
+      if (s.age >= s.life) { S.splice(i, 1); continue; }
+      const drag = Math.exp(-dt * 2.2);
+      s.vx *= drag; s.vz *= drag; s.vy = s.vy * drag - 7 * dt;
+      s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+      const a = 1 - sstep(s.life * 0.55, s.life, s.age);
+      K.crystals.push(s.x, s.y, s.z, s.s, 2.2, s.vx, s.vy, s.vz, OV.crystal, 0, s.seed, 0, s.c, 1.6, 0.5, WHITE, 1.2, a, 0.75);
+    }
+  }
+
+  /** the battle's first frames (vfx warmUp): everything shown once, out of sight, so its shaders compile before any Mega */
+  warm(show: boolean) {
+    for (const r of this.strands) r.mesh.visible = show;
+    this.cocoon.visible = show; this.emblem.visible = show;
+    if (show) { this.cocoon.position.set(0, -50, 0); this.emblem.position.set(0, -50, 0); this.u.k.value = 0.001; this.eu.k.value = 0.001; }
+  }
+
+  private stop() {
+    this.cur = null; this.w = 0; this.dim = 0;
+    for (const r of this.strands) r.mesh.visible = false;
+    this.cocoon.visible = false; this.emblem.visible = false; this.u.k.value = 0; this.eu.k.value = 0;
+  }
+}

@@ -183,9 +183,15 @@ export class Battle3D {
     if (!b || !this.ready || !this.arena) { (window as { ZA_PORTRAIT_LIVE?: boolean }).ZA_PORTRAIT_LIVE = false; return; } // still compiling / spawning: keep the last frame rather than stall on a half-built scene
     // hitstop freezes the fighters and effects with the sim (a held impact, not a hiccup); the camera keeps its shake
     const dt = dtIn > 0 && !(b.hitstop > 0) ? dtS : 0, me = this.mons[this.me];
-    for (const m of this.mons) m.update(dt, b);
+    // a Mega Evolution freezes the fight too, but its Pokemon and the show (fx/mega.ts) run in real time
+    const mg = b.mega as { side: { idx: number } } | null, real = dtIn > 0 ? dtS : 0;
+    for (const m of this.mons) m.update(mg && m.side.idx === mg.side.idx ? real : dt, b);
     this.arena.update(dt, b, this.camera.cam.position, me.root.position);
-    this.vfx!.update(dt, b, this.camera.cam);
+    // its camera shot (last frame's: the effects below face the camera they are drawn for) and the arena dim
+    const mc = this.vfx!.mega;
+    this.camera.cine(mc.w, mc.camPos, mc.camLook);
+    this.view.dim.value = mc.dim;
+    this.vfx!.update(mg ? real : dt, b, this.camera.cam);
     // screen flash + impact frames (battle.js flash() / impact())
     const f = this.view.flash;
     f.amount.value = Math.max(0, Math.min(1, (b.flashT ?? 0) / 0.12));

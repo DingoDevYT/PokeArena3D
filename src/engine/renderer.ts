@@ -1,5 +1,5 @@
 import { NeutralToneMapping, Color, PCFShadowMap, RenderPipeline, WebGPURenderer, type Camera, type Scene } from 'three/webgpu';
-import { float, mix, renderOutput, saturation, uniform, vec3, vec4, toonOutlinePass } from 'three/tsl';
+import { dot, float, length, mix, renderOutput, saturation, screenSize, screenUV, smoothstep, uniform, vec2, vec3, vec4, toonOutlinePass } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 
@@ -7,6 +7,8 @@ export interface View {
   pipeline: RenderPipeline;
   /** Battle-driven screen effects: a type-colour flash and the impact-frame strobe (0 off, 1 on, -1 inverted). */
   flash: { color: { value: Color }; amount: { value: number }; impact: { value: number } };
+  /** cinematic dim (Mega Evolution): 0 off .. 1 the arena sinks to a dark violet round a lit centre */
+  dim: { value: number };
   render(): void;
 }
 
@@ -59,6 +61,13 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
       const flashColor = uniform(new Color(1, 1, 1)), flashAmt = uniform(0), impact = uniform(0);
       // saturation, not vibrance: vibrance pushes every channel away from the max, which crushes the green of a saturated orange (Charmander / Charizard came out red)
       let out = saturation(color.add(glow), 1.1);
+      // cinematic dim: everything but a soft disc round the screen's middle (where the shot frames its subject) drops to a
+      // desaturated deep violet, so the light show reads; the bloom of the effects themselves stays bright
+      const dimAmt = uniform(0);
+      const dd = length(screenUV.sub(0.5).mul(vec2(screenSize.x.div(screenSize.y), 1)));
+      const lumC = dot(out, vec3(0.299, 0.587, 0.114));
+      const darkBg = mix(vec3(lumC, lumC, lumC), out, 0.35).mul(0.3).add(vec3(0.035, 0.015, 0.07));
+      out = mix(out, darkBg, dimAmt.mul(float(1).sub(smoothstep(0.62, 0.1, dd).mul(0.7))));
       out = mix(out, vec3(flashColor), flashAmt.mul(0.55));
       // impact frame: hard black / white, strobing to its negative
       const lum = out.dot(vec3(0.299, 0.587, 0.114));
@@ -69,7 +78,7 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
       const pipeline = new RenderPipeline(renderer);
       pipeline.outputColorTransform = false;
       pipeline.outputNode = fxaa(renderOutput(vec4(out, 1)));
-      return { pipeline, flash: { color: flashColor, amount: flashAmt, impact }, render: () => pipeline.render() };
+      return { pipeline, flash: { color: flashColor, amount: flashAmt, impact }, dim: dimAmt, render: () => pipeline.render() };
     },
     resize,
   };

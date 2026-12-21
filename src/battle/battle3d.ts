@@ -9,6 +9,7 @@ import { Portrait } from './portrait';
 import { Vfx } from './vfx';
 import { loadSpecies, spawnModel } from '../engine/models';
 import roster from '../data/roster.json';
+import hurt from '../data/hurt.json';
 
 const touchOn = () => !!(window as unknown as { TOUCH?: { on: boolean } }).TOUCH?.on;
 
@@ -54,6 +55,7 @@ export class Battle3D {
   static bodies() {
     const out: Record<string, number> = {};
     for (const r of roster as { id: string; radius?: number }[]) { const sp = DEX.species[r.id]; if (sp && r.radius) out[sp.sprite] = r.radius; }
+    for (const [id, r] of Object.entries(hurt as Record<string, number>)) { const sp = DEX.species[id]; if (sp) out[sp.sprite] = r; }
     // a Mega has no sprite sheet of its own in the table: it keeps its base form's trunk
     for (const [id, sp] of Object.entries(DEX.species) as [string, { sprite: string; baseSpecies?: string }][]) { const b = /mega|primal/.test(id) && sp.baseSpecies && DEX.species[toId(sp.baseSpecies)]; if (b && !out[sp.sprite] && out[b.sprite]) out[sp.sprite] = out[b.sprite]; }
     window.BODY3D = out;

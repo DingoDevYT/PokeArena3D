@@ -55,7 +55,7 @@ const ZI = (() => {
   return { load, draw, preload: names => names.forEach(load) };
 })();
 window.ZA_ICONS = ZI;   // ZA_ICONS.draw(ctx, 'ph-eye', x, y, size, '#fff', alpha) for any other canvas code (e.g. the 3D overlay)
-ZI.preload(['house', 'clock', 'user', 'users-three', 'gear', 'gift', 'medal', 'globe', 'game-controller', 'mouse-simple', 'mouse-left-click', 'mouse-right-click', 'mouse-scroll', 'list', 'caret-left', 'caret-right', 'arrow-fat-up', 'arrow-fat-down', 'sword', 'horse', 'chat-circle-dots', 'arrow-elbow-down-left', 'arrow-fat-line-up', 'arrow-line-right', 'backspace', 'arrows-out-cardinal', 'squares-four', 'trophy', 'list-bullets', 'eye', 'crosshair'].map(n => 'ph-' + n)
+ZI.preload(['house', 'clock', 'user', 'users-three', 'gear', 'gift', 'medal', 'globe', 'game-controller', 'mouse-simple', 'mouse-left-click', 'mouse-right-click', 'mouse-scroll', 'list', 'caret-left', 'caret-right', 'arrow-fat-up', 'arrow-fat-down', 'sword', 'horse', 'chat-circle-dots', 'arrow-elbow-down-left', 'arrow-fat-line-up', 'arrow-line-right', 'backspace', 'arrows-out-cardinal', 'squares-four', 'trophy', 'list-bullets', 'eye', 'crosshair', 'pencil-simple', 'trash', 'x', 'caret-up', 'caret-down', 'plus', 'check', 'star', 'copy', 'clipboard-text', 'arrow-left', 'link', 'crown-simple', 'magnifying-glass', 'funnel', 'sort-ascending', 'sort-descending'].map(n => 'ph-' + n)
   .concat(['dodging', 'cycle', 'dna1', 'flame', 'snowflake-1', 'lightning-frequency', 'poison-bottle', 'poison-cloud', 'night-sleep', 'spiral-bloom', 'eye-target'].map(n => 'gi-' + n))
   .concat(['bug', 'dark', 'dragon', 'electric', 'fairy', 'fighting', 'fire', 'flying', 'ghost', 'grass', 'ground', 'ice', 'normal', 'poison', 'psychic', 'rock', 'steel', 'water'].map(n => 'type-' + n)));
 const ZA_STATUS_ICON = { BRN: 'gi-flame', PAR: 'gi-lightning-frequency', PSN: 'gi-poison-bottle', TOX: 'gi-poison-cloud', SLP: 'gi-night-sleep', FRZ: 'gi-snowflake-1', CNF: 'gi-spiral-bloom' };
@@ -160,10 +160,10 @@ function zaSplash(s, x, y, size, o = {}) {   // bold condensed italic caps with 
 }
 const ZA_HEAD = [[/setting/i, 'gear'], [/setup|battle|fight/i, 'sword'], [/profile|trainer|name/i, 'user'], [/team|party|box/i, 'users-three'], [/online|lobby|host|join|room/i, 'globe'], [/control/i, 'game-controller'], [/result|rank|win/i, 'trophy'], [/menu/i, 'house']];
 function zaHeader(title) {
-  const s = S(), x = Math.max(26, VW * 0.04), y = Math.max(34, 50 * s), fs = Math.max(20, 28 * s), d = 36 * s + 6, ic = (ZA_HEAD.find(([re]) => re.test(title)) || [0, 'list-bullets'])[1];
+  const C = zaC(), s = S(), x = C ? 14 : Math.max(26, VW * 0.04), y = C ? 26 : Math.max(34, 50 * s), fs = C ? 20 : Math.max(20, 28 * s), d = C ? 32 : 36 * s + 6, ic = (ZA_HEAD.find(([re]) => re.test(title)) || [0, 'list-bullets'])[1];
   zaRing(x + d / 2, y, d / 2); ctx.fillStyle = 'rgba(4,28,72,0.55)'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke();
   ZI.draw(ctx, 'ph-' + ic, x + d / 2, y, d * 0.58);
-  ZA.track = 3; text(title.toUpperCase(), x + d + 14 * s, y + 1, fs, '#fff', 'left', '#000'); ZA.track = 0;
+  ZA.track = C ? 2 : 3; text(title.toUpperCase(), x + d + (C ? 10 : 14 * s), y + 1, fs, '#fff', 'left', '#000'); ZA.track = 0;
 }
 function zaRing(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); }
 
@@ -198,13 +198,20 @@ const ZA_DESC = {
 };
 hint = function (s, y) {
   const sc = S(), fs = Math.max(12, 17 * sc), yy = y ?? VH - Math.max(26, 34 * sc);
+  if (zaC()) { ZA.descNow = ''; return; }   // phones: no key hints, no descriptions (they only ever collided with the controls)
   if (ZA.descNow) { text(ZA.descNow, VW / 2, yy, fs, '#fff', 'center', '#000'); ZA.descNow = ''; return; }
   const parts = s.split(/(\bleft\/right\b|\b(?:A|B|X|Y|LB|RB|Delete|F2|Enter|Esc)\b)/).filter(Boolean).map(p => HINT_ICONS[p] || p);
   const w = iconRow(parts, 0, -999, Math.max(24, 28 * sc), Math.max(11, 14 * sc), '#fff', 'left', true);
   zaRR(VW / 2 - w / 2 - 18, yy - 17, w + 36, 34, 17); ctx.fillStyle = 'rgba(4,28,72,0.6)'; ctx.fill();
   iconRow(parts, VW / 2, yy, Math.max(24, 28 * sc), Math.max(11, 14 * sc), '#fff', 'center');
 };
-backButton = function (fn) {
+backButton = function (fn, opt) {
+  if (zaC()) {   // a finger-sized "< Back" pill, bottom right (opt.top: top right, for dense screens)
+    const bw = 92, bh = 40, x = VW - bw - 10, y = opt && opt.top ? 6 : VH - bh - 6, hov = overRect(x, y, bw, bh);
+    zaGlass(x, y, bw, bh, { r: bh / 2, fill: hov ? 'rgba(30,110,190,0.9)' : 'rgba(4,28,72,0.78)', line: 'rgba(255,255,255,0.55)' });
+    ZI.draw(ctx, 'ph-caret-left', x + 22, y + bh / 2, 16, '#fff'); text('Back', x + 38, y + bh / 2 + 1, 15, '#fff', 'left', null);
+    hot(x, y, bw, bh, { click: fn }); return;
+  }
   const sc = S(), bw = 120 * sc + 20, bh = Math.max(34, 40 * sc), x = VW - bw - Math.max(16, 26 * sc), y = VH - bh - Math.max(10, 18 * sc), hov = overRect(x, y, bw, bh);
   if (hov) { zaRR(x, y, bw, bh, bh / 2); ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fill(); }
   icon(INPUT.usingPad ? 'xbox_b' : 'key_esc', x + 24 * sc + 4, y + bh / 2, Math.max(24, 28 * sc), 'center');
@@ -250,23 +257,46 @@ portraitTile = function (id, x, y, sz, ring) {
 };
 
 // ---------- generic vertical menu: dark rounded buttons; the selected one scales up and glows ----------
+// compact = a phone held sideways (or any small window): real-pixel layouts, 12px+ text, 40px+ tap targets, no key hints
+const zaC = () => VH < 500 || VW < 720;
+const zaTouch = () => !!(window.TOUCH && TOUCH.on);
 drawMenu = function (items, state, x, y, w, rowH = 54) {
-  const s = S(), sel = state.sel, now = performance.now(), rh = (rowH - 8) * s, x0 = x - w / 2;
+  const C = zaC(), s = S(), sel = state.sel, now = performance.now(), x0 = x - w / 2;
+  let rh = (rowH - 8) * s, pitch = rowH * s, vis = items.length, off = 0;
+  if (C) {   // fixed finger-sized rows; scroll when they don't fit
+    const room = VH - y - (state.bottom ?? 54); pitch = Math.max(38, Math.min(46, room / items.length)); rh = pitch - 4;
+    vis = Math.max(1, Math.min(items.length, Math.floor(room / pitch + 0.15)));
+    state.off = clamp(state.off | 0, 0, items.length - vis);
+    if (sel < state.off) state.off = sel; if (sel >= state.off + vis) state.off = sel - vis + 1; off = state.off;
+  }
   if (!state._seen || now - state._seen > 400) state._born = now;
   state._seen = now; state._sc = state._sc || {};
+  state.geo = { x0, w, y0: y, pitch, rh, off, vis };
+  const wheelAll = d => { if (C && items.length > vis) state.off = clamp((state.off | 0) + d, 0, items.length - vis); };
   items.forEach((it, i) => {
-    const yy = y + i * rowH * s, on = i === sel, a = ZA.ease((now - state._born - i * 45) / 240), dx = (1 - a) * -46 * s;
-    hot(x0, yy, w, rh, { hover: () => state.sel = i, click: fx => { state.sel = i; uiBlip(880, 0.05); if (it.act) it.act(); else if (it.cycle) it.cycle(fx < 0.75 ? -1 : 1); }, wheel: d => it.cycle && it.cycle(d) });
+    if (i < off || i >= off + vis) return;
+    const yy = y + (i - off) * pitch, on = i === sel, a = ZA.ease((now - state._born - (i - off) * 45) / 240), dx = (1 - a) * -46 * s;
+    hot(x0, yy, w, rh, { hover: () => state.sel = i, click: fx => { state.sel = i; uiBlip(880, 0.05); if (it.act) it.act(); else if (it.cycle) it.cycle(fx < 0.75 ? -1 : 1); }, wheel: d => it.cycle && !C ? it.cycle(d) : wheelAll(d) });
     const sc = state._sc[i] = lerp(state._sc[i] ?? 1, on ? 1.035 : 1, 0.3);
     ctx.save(); ctx.globalAlpha = a; ctx.translate(x0 + w / 2 + dx, yy + rh / 2); ctx.scale(sc, sc); ctx.translate(-w / 2, -rh / 2);
     zaGlass(0, 0, w, rh, { r: rh * 0.3, fill: on ? 'rgba(30,110,190,0.85)' : 'rgba(5,30,80,0.5)', glow: on ? ZA.cyan : null, line: 'rgba(255,255,255,0.24)' });
-    const fs = Math.max(12, 19 * s), cy = rh / 2 + 1, lx = 24 * s, rx = w - 24 * s;
+    const fs = C ? 14 : Math.max(12, 19 * s), cy = rh / 2 + 1, lx = (C ? 14 : 24 * s), rx = w - lx;
     text(it.label, lx, cy, it.value === undefined ? fs * 1.08 : fs, '#fff', 'left', null);
-    if (it.value !== undefined) text(`${it.cycle ? '\u2039 ' : ''}${it.value}${it.cycle ? ' \u203A' : ''}`, rx, cy, fs, on ? '#fff' : '#a8fbff', 'right', null);
+    if (it.value !== undefined) {
+      const val = String(it.value);
+      if (C && it.cycle) { ZI.draw(ctx, 'ph-caret-left', rx - ctxW(val, fs) - 16, cy, 14, on ? '#fff' : ZA.cyan); ZI.draw(ctx, 'ph-caret-right', rx - 2, cy, 14, on ? '#fff' : ZA.cyan); text(val, rx - 12, cy, fs, on ? '#fff' : '#a8fbff', 'right', null); }
+      else text(`${it.cycle ? '\u2039 ' : ''}${val}${it.cycle ? ' \u203A' : ''}`, rx, cy, fs, on ? '#fff' : '#a8fbff', 'right', null);
+    }
     ctx.restore();
     if (on) ZA.descNow = it.desc || ZA_DESC[it.label] || '';
   });
+  if (C && items.length > vis) {   // slim scroll rail
+    const th = vis * pitch - 4, kh = Math.max(16, th * vis / items.length);
+    zaRR(x0 + w + 4, y, 3, th, 1.5); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill();
+    zaRR(x0 + w + 4, y + (th - kh) * off / (items.length - vis), 3, kh, 1.5); ctx.fillStyle = ZA.cyan; ctx.fill();
+  }
 };
+function ctxW(s, fs) { ctx.font = `${fs}px Bungee, sans-serif`; ctx.letterSpacing = '0px'; return ctx.measureText(s).width; }
 
 // ---------- VS cards / gauges ----------
 vsCards = function (cx, cy, size, a, b) {
@@ -367,20 +397,41 @@ MenuScene.draw = function () {
   ZA.descNow = ZA_DESC[items[st.sel].label] || '';
   hint(''); backButton(() => setScene(TitleScene));
 };
-SettingsScene.draw = function () {
-  bgFill(); const s = S(); zaHeader('SETTINGS');
-  const w = Math.min(680 * s + 80, VW * 0.8);
-  drawMenu(this.items(), this.st, VW / 2, Math.max(110, 130 * s), w, 64);
-  zaCredits(); hint(''); backButton(() => setScene(this.back || MenuScene));
+// Settings: the four option rows plus a Credits row that opens the attribution page (the credits used to be printed over the bottom controls)
+SettingsScene.items = function () {
+  return [{ label: 'Controls', act: () => { ControlsScene.back = SettingsScene; setScene(ControlsScene); } }, ...settingsItems(),
+    { label: 'Credits', act: () => { CreditsScene.back = this; setScene(CreditsScene); } }];
 };
-
-function zaCredits() {
-  const s = S(), x = Math.max(26, VW * 0.04), sz = Math.max(10, 12 * s), y = VH - Math.max(26, 34 * s);
-  text('Icons: game-icons.net (CC BY 3.0), Phosphor Icons (MIT), type icons by duiker101', x, y, sz, ZA.mute, 'left', null, 'Silkscreen');
-  // CC-BY arena models (full list with links in CREDITS.txt)
-  text('Models: "Fountain" by Poly by Google, "Parasol" by Zsky, "Red/White Beach Umbrella" and "Orange Chaise Lounge Chair" by S. Paul Michael (CC BY); CC0 assets by Quaternius, Kay Lousberg, iPoly3D, Voxel_dev', x, y - sz * 1.5, sz, ZA.mute, 'left', null, 'Silkscreen');
-}
-const _ControlsDraw = ControlsScene.draw; ControlsScene.draw = function () { _ControlsDraw.call(this); zaCredits(); };
+SettingsScene.draw = function () {
+  bgFill(); const C = zaC(), s = S(); zaHeader('SETTINGS');
+  const w = C ? Math.min(460, VW - 40) : Math.min(680 * s + 80, VW * 0.8), y0 = C ? 56 : Math.max(110, 130 * s);
+  this.st.bottom = C ? 10 : 54;
+  drawMenu(this.items(), this.st, VW / 2, y0, w, 64);
+  hint(''); backButton(() => setScene(this.back || MenuScene), { top: C });
+};
+ZA_DESC.Credits = 'Who made the icons and models.'; ZA_DESC['Controls'] = 'See every button and key.';
+const ZA_CREDITS = [
+  ['ICONS', 'game-icons.net (CC BY 3.0) \u00B7 Phosphor Icons (MIT) \u00B7 Pok\u00E9mon type icons by duiker101'],
+  ['MODELS (CC BY)', '"Fountain" by Poly by Google \u00B7 "Parasol" by Zsky \u00B7 "Red/White Beach Umbrella" and "Orange Chaise Lounge Chair" by S. Paul Michael'],
+  ['MODELS (CC0)', 'Quaternius \u00B7 Kay Lousberg (KayKit) \u00B7 iPoly3D \u00B7 Voxel_dev'],
+  ['MORE', 'Full list with links: assets/ui/icons/CREDITS.txt and the CREDITS files beside the models.'],
+];
+const CreditsScene = {
+  back: null, st: { off: 0 },
+  update() { if (backHit() || okHit()) setScene(this.back || SettingsScene); },
+  draw() {
+    bgFill(); const C = zaC(), s = S(); zaHeader('CREDITS');
+    const x = C ? 20 : Math.max(26, VW * 0.04), w = VW - x * 2 - (C ? 0 : 20), fs = C ? 12 : Math.max(13, 16 * s), top = C ? 62 : Math.max(110, 120 * s);
+    let y = top;
+    for (const [h, body] of ZA_CREDITS) {
+      ZA.track = 2; text(h, x, y, fs, ZA.cyan, 'left', null); ZA.track = 0; y += fs * 1.5;
+      ctx.font = `${fs}px Bungee, sans-serif`; let line = '';
+      for (const word of body.split(' ')) { const t = line ? line + ' ' + word : word; if (ctx.measureText(t).width > w && line) { text(line, x, y, fs, '#fff', 'left', null); line = word; y += fs * 1.4; ctx.font = `${fs}px Bungee, sans-serif`; } else line = t; }
+      text(line, x, y, fs, '#fff', 'left', null); y += fs * 2.1;
+    }
+    hint(''); backButton(() => setScene(this.back || SettingsScene), { top: C });
+  },
+};
 
 const _LoadingScene = LoadingScene;
 LoadingScene = function (cfg) {
@@ -487,7 +538,9 @@ drawHUD = function () {
   B.callouts.filter(c => c.side === -1).forEach((c, i) => { ctx.globalAlpha = clamp((1.6 - c.t) * 3, 0, 1); text(c.s, VW / 2, mg + 20 * S + i * 24 * S, Math.max(13, 18 * S), '#fff', 'center'); ctx.globalAlpha = 1; });
 
   // ---- bottom left: portrait, tags, name, HP, party row ----
-  const P = Math.max(66, 92 * S), q = Math.round(30 * S), step = Math.round(36 * S), rowY = VH - mg - q, px = mg + (touch ? 150 : 0), py = rowY - 14 * S - P;
+  const kT = clamp(VH / 360, 1, 1.5);   // phone (touch) HUD: pixel sizes tuned for 360px tall landscape, grows on tablets
+  const P = touch ? Math.round(62 * kT) : Math.max(66, 92 * S), q = touch ? Math.round(30 * kT) : Math.round(30 * S), step = touch ? q + 5 : Math.round(36 * S);
+  const py = touch ? VH - mg - P : VH - mg - q - 14 * S - P, rowY = touch ? py - 6 - q : VH - mg - q, px = mg;
   const tc = TYPE_COLOR[typesOf(m)[0]] || '#778';
   window.ZA_PORTRAIT_RECT = { x: px, y: py, w: P, h: P };   // CSS px; the live 3D head-cam renders under this tile when ZA_PORTRAIT_LIVE
   const live = !!window.ZA_PORTRAIT_LIVE;
@@ -495,27 +548,34 @@ drawHUD = function () {
   const pe = portraitEmotion(me, m), pkey = spriteKey(m), pim = img(window.PORTRAITS?.[pkey]?.[pe.emo]) || img(spriteOf(pkey)?.portrait);
   if (pim && !live) { ctx.save(); zaRR(px, py, P, P, 18 * S); ctx.clip(); ctx.drawImage(pim, Math.round(px + 3 + pe.bump * (P - 6) / pim.naturalWidth), py + 3, P - 6, P - 6); ctx.restore(); }
   zaRR(px, py, P, P, 18 * S); ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
-  const ix = px + P + 12 * S, th = Math.max(16, 21 * S);
-  let tx = ix; tx += hudChip(tx, py + 2 * S, `Lv.${m.level}`, 'rgba(4,28,72,0.85)', th);
-  for (const ty of typesOf(m)) tx += hudChip(tx, py + 2 * S, ty.toUpperCase(), TYPE_COLOR[ty], th);
+  const ix = px + P + (touch ? 8 : 12 * S), th = touch ? Math.round(18 * kT) : Math.max(16, 21 * S);
+  let tx = ix; tx += hudChip(tx, py + (touch ? 0 : 2 * S), `Lv.${m.level}`, 'rgba(4,28,72,0.85)', th);
+  for (const ty of typesOf(m)) { if (touch) { zaTypeBadge(ty, tx + th / 2, py + th / 2, th); tx += th + 4; } else tx += hudChip(tx, py + 2 * S, ty.toUpperCase(), TYPE_COLOR[ty], th); }
   const name = (m.sp.name + (m.vol.as ? ` (${m.vol.as})` : '')).toUpperCase();
-  text(name, ix, py + 2 * S + th + 14 * S, Math.max(15, 27 * S), '#fff', 'left', '#000');
   const fr = clamp(m.hp / m.maxHp, 0, 1); me.hpShow = me.hpShow === undefined ? fr : lerp(me.hpShow, fr, 0.08);
-  const bw = Math.max(120, 230 * S), bh = Math.max(10, 15 * S), by = py + P - bh - 19 * S;
-  zaBar(ix, by, bw, bh, fr, zaHp(fr), me.hpShow);
-  text(`${Math.ceil(m.hp)}/${Math.ceil(m.maxHp)}`, ix + 4 * S, by + bh + 12 * S, Math.max(11, 16 * S), '#fff', 'left', '#000');
+  if (touch) {
+    text(name, ix, py + th + Math.round(11 * kT), Math.round(15 * kT), '#fff', 'left', '#000');
+    const bw = Math.round(128 * kT), bh = Math.round(10 * kT), by = py + P - bh - Math.round(15 * kT);
+    zaBar(ix, by, bw, bh, fr, zaHp(fr), me.hpShow);
+    text(`${Math.ceil(m.hp)}/${Math.ceil(m.maxHp)}`, ix + 2, by + bh + Math.round(8 * kT), Math.round(11 * kT), '#fff', 'left', '#000');
+  } else {
+    text(name, ix, py + 2 * S + th + 14 * S, Math.max(15, 27 * S), '#fff', 'left', '#000');
+    const bw = Math.max(120, 230 * S), bh = Math.max(10, 15 * S), by = py + P - bh - 19 * S;
+    zaBar(ix, by, bw, bh, fr, zaHp(fr), me.hpShow);
+    text(`${Math.ceil(m.hp)}/${Math.ceil(m.maxHp)}`, ix + 4 * S, by + bh + 12 * S, Math.max(11, 16 * S), '#fff', 'left', '#000');
+  }
   // statuses and stat stages above the portrait
   const chips = [];
   for (const k of ['atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion']) if (m.stages[k]) chips.push([`${STAT_NAMES[k]}${m.stages[k] > 0 ? '+' : ''}${m.stages[k]}`, m.stages[k] > 0 ? '#2f78f0' : '#d03a55']);
   if (m.status) chips.push([STATUS_LABEL[m.status], ZA_STATUS[m.status]]);
   if (m.vol.confused > 0) chips.push(['CNF', '#b08a2a']);
-  let cx0 = px; const cyy = py - th - 6 * S; for (const [l, c] of chips) cx0 += hudChip(cx0, cyy, l, c, th);
+  let cx0 = px; const cyy = touch ? rowY - th - 4 : py - th - 6 * S; for (const [l, c] of chips) cx0 += hudChip(cx0, cyy, l, c, th);
   Object.entries(me.screens).filter(([, v]) => v > 0).forEach(([k, v], i) => text(`${DEX.moves[k]?.name || k} ${Math.ceil(v)}`, px, cyy - (chips.length ? th : 0) - 8 * S - i * 15 * S, Math.max(9, 12 * S), '#c8f4ff', 'left'));
   // party row with cyan arrows
-  const ax = (right) => right ? px + 16 * S + me.team.length * step : px + 6 * S;
-  for (const r of [0, 1]) ZI.draw(ctx, r ? 'ph-caret-right' : 'ph-caret-left', ax(r), rowY + q / 2, 16 * S + 4, ZA.cyan);
+  const ax = (right) => right ? px + 16 * S + me.team.length * step : px + 6 * S, p0 = touch ? px : px + 16 * S;
+  if (!touch) for (const r of [0, 1]) ZI.draw(ctx, r ? 'ph-caret-right' : 'ph-caret-left', ax(r), rowY + q / 2, 16 * S + 4, ZA.cyan);
   me.team.forEach((tm, i) => {
-    const x = Math.round(px + 16 * S + i * step), cur = i === me.cur && !tm.fainted, qy = rowY - (cur ? 5 * S : 0);
+    const x = Math.round(p0 + i * step), cur = i === me.cur && !tm.fainted, qy = rowY - (cur ? (touch ? 3 : 5 * S) : 0);
     zaRR(x, qy, q, q, 8 * S); ctx.fillStyle = cur ? 'rgba(255,255,255,0.28)' : 'rgba(4,28,72,0.72)'; ctx.fill();
     const tim = img(spriteOf(tm.sp?.sprite)?.portrait);
     if (tim) { ctx.save(); zaRR(x, qy, q, q, 8 * S); ctx.clip(); if (tm.fainted) { ctx.globalAlpha = 0.5; ctx.filter = 'grayscale(1)'; } ctx.drawImage(tim, x + 1, qy + 1, q - 2, q - 2); ctx.restore(); }
@@ -529,8 +589,10 @@ drawHUD = function () {
   });
 
   // ---- bottom right: the move diamond ----
-  const hd = Math.max(22, 36 * S), R = hd * 1.78, dcx = touch ? VW - Math.max(330, 380 * S) : VW - Math.max(190, 270 * S), dcy = VH - R - hd - Math.max(40, 52 * S);
-  m.moves.forEach((mv, i) => {
+  const hd = Math.max(22, 36 * S), R = hd * 1.78, dcx = VW - Math.max(190, 270 * S), dcy = VH - R - hd - Math.max(40, 52 * S);
+  // touch: the move buttons are DOM (touch.js: the A/B/X/Y pills, so a finger can hold them); the HUD only tells them what each slot holds
+  window.ZA_MOVES = touch ? { t: performance.now(), me: mi0, list: m.moves.map((mv, i) => ({ name: mv.name, type: zaTypeKey(mv.type) || 'normal', col: TYPE_COLOR[mv.type] || '#888', cd: m.cds[i], max: cooldownFor(mv, m), ready: canUse(me, i), locked: me.choice >= 0 && me.choice !== i })) } : null;
+  if (!touch) m.moves.forEach((mv, i) => {
     const [ox, oy] = _zaPos[i] || [0, 0], x = dcx + ox * R, y = dcy + oy * R, ready = canUse(me, i), cd = m.cds[i], tcol = TYPE_COLOR[mv.type] || '#888', held = INPUT.held(_zaHeld[i]);
     const rdy = me.hudRdy || (me.hudRdy = []); if (cd > 0) rdy[i] = 0; else if (rdy[i] === 0) rdy[i] = B.time;
     ctx.save(); if (ready) { ctx.shadowColor = tcol; ctx.shadowBlur = 14 * S; }
@@ -551,19 +613,19 @@ drawHUD = function () {
     ctx.globalAlpha = 1;
     if (me.choice >= 0 && me.choice !== i) text('LOCKED', x, y + hd + 12 * S, Math.max(8, 10 * S), '#ff9db4', 'center');
   });
-  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(dcx, dcy, 3.5 * S, 0, 6.283); ctx.fill();
+  if (!touch) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(dcx, dcy, 3.5 * S, 0, 6.283); ctx.fill(); }
   // ---- ring gauges: dodge, swap, mega ----
   const rr = Math.max(18, 26 * S), rx = VW - mg - rr - 4, ry = VH - mg - rr - 18 * S, mx = (me._zaMax ||= { dodge: 1.5, swap: 3 });
   mx.dodge = Math.max(mx.dodge, me.dodgeCd); mx.swap = Math.max(mx.swap, me.swapCd);
   if (!touch) zaRing2(rx, ry, rr, 1 - clamp(me.dodgeCd / mx.dodge, 0, 1), ZA.cyan, 'DODGE', pad ? 'xbox_lb' : 'key_space', me.dodgeCd <= 0, 'gi-dodging');
   const swOk = me.swapCd <= 0 || me.freeSwap > 0;
   if (!touch) zaRing2(rx - rr * 2.6, ry, rr * 0.85, me.freeSwap > 0 ? 1 : 1 - clamp(me.swapCd / mx.swap, 0, 1), ZA.cyan, 'SWAP', pad ? 'xbox_rb' : null, swOk, 'gi-cycle', '1-6');
-  if (megaTarget(m) && !me.megaUsed) zaRing2(rx, ry - rr * 2.8, rr * 0.9, 1, `hsl(${B.time * 120 % 360},90%,60%)`, 'MEGA', pad ? 'xbox_lt' : 'key_f', true, 'gi-dna1');
+  if (!touch && megaTarget(m) && !me.megaUsed) zaRing2(rx, ry - rr * 2.8, rr * 0.9, 1, `hsl(${B.time * 120 % 360},90%,60%)`, 'MEGA', pad ? 'xbox_lt' : 'key_f', true, 'gi-dna1');
   if (me.freeSwap > 0) text(pad ? 'Hold RB to switch out!' : touch ? 'Tap your party to switch out!' : 'Press 1-6 to switch out!', VW / 2, VH - Math.max(60, 80 * S), Math.max(12, 16 * S), '#a8fbff', 'center');
   if (m.vol.recharge > 0) text('Recharging...', VW / 2, VH - Math.max(60, 80 * S), Math.max(12, 16 * S), '#ff9db4', 'center');
 
   // ---- over the fighters: foe info, move callouts ----
-  const fe = foe.ent, fm = activeMon(foe), fp = fe ? worldToScreen(fe.x, fe.y) : { x: -999, y: -999, k: 1 }, cl = zaClampScreen(fp, 70 * S, 60 * S);
+  const fe = foe.ent, fm = activeMon(foe), fp = fe ? worldToScreen(fe.x, fe.y) : { x: -999, y: -999, k: 1 }, cl = zaClampScreen(fp, Math.max(70 * S, 62 * clamp(fp.k || 1, 0.8, 1.5) * S * 1.3 + 8), 60 * S);
   if (fm && fm.sp && fe && fp.x > -900) {
     const k = clamp(fp.k || 1, 0.8, 1.5) * S * 1.3, w = Math.max(110, 120 * k), x = cl.x, y = cl.y - 26 * k - (cl.out ? 0 : 0);
     ctx.save(); ctx.globalAlpha = fe.hidden ? 0.4 : 1;
@@ -602,6 +664,7 @@ const _BattleScene = BattleScene;
 BattleScene = function (cfg) {
   const sc = _BattleScene(cfg);
   sc.draw = function () {
+    window.ZA_MOVES = null;
     drawBattle(B.paused ? 0 : 1 / 60);
     if (NET.role === 'host' && !NET.guestReady) { onlineOverlay(); return; }
     const s = S();
@@ -611,18 +674,18 @@ BattleScene = function (cfg) {
       ctx.fillStyle = 'rgba(2,20,56,0.72)'; ctx.fillRect(0, 0, VW, VH);
       if (!c._t0) c._t0 = performance.now();
       zaBanner(c._t0, 'CHOOSE YOUR NEXT POK\u00C9MON', ZA.cyan, VH * 0.22, Math.max(54, 90 * s));
-      const n = side.team.length, cw = Math.min(124 * s, (VW - 40) / n - 8), chh = cw * 1.22, gap = 10 * s, tot = n * cw + (n - 1) * gap;
+      const C = zaC(), n = side.team.length, cw = C ? Math.min(112, (VW - 30) / n - 8) : Math.min(124 * s, (VW - 40) / n - 8), chh = cw * (C ? 1.1 : 1.22), gap = C ? 8 : 10 * s, tot = n * cw + (n - 1) * gap, cy0 = C ? VH * 0.36 : VH * 0.4;
       side.team.forEach((m, i) => {
-        const x = VW / 2 - tot / 2 + i * (cw + gap), on = i === c.sel, y = VH * 0.4 - (on ? 14 * s : 0), a = ZA.ease((performance.now() - c._t0 - i * 50 - 150) / 260);
+        const x = VW / 2 - tot / 2 + i * (cw + gap), on = i === c.sel, y = cy0 - (on ? 10 : 0), a = ZA.ease((performance.now() - c._t0 - i * 50 - 150) / 260);
         if (!m.fainted) hot(x, y, cw, chh, { hover: () => c.sel = i, click: () => { c.sel = i; confirmChoose(); } });
         ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - a) * 30);
         zaGlass(x, y, cw, chh, { r: 16 * s, fill: on ? 'rgba(255,255,255,0.95)' : 'rgba(5,30,80,0.65)', glow: on ? ZA.cyan : null });
         const im = img(spriteOf(m.sp?.sprite)?.portrait); if (im) { ctx.globalAlpha = a * (m.fainted ? 0.25 : 1); ctx.drawImage(im, x + cw * 0.1, y + 8 * s, cw * 0.8, cw * 0.8); ctx.globalAlpha = a; }
-        text(String(m.sp?.name || '').toUpperCase(), x + cw / 2, y + cw * 0.9 + 8 * s, Math.max(9, 12 * s) * Math.min(1, cw / 110), on ? '#06204a' : '#fff', 'center', null);
+        text(String(m.sp?.name || '').toUpperCase(), x + cw / 2, y + cw * 0.9 + (C ? 6 : 8 * s), (C ? 11 : Math.max(9, 12 * s)) * Math.min(1, cw / 100), on ? '#06204a' : '#fff', 'center', null);
         zaBar(x + cw * 0.1, y + chh - 16 * s, cw * 0.8, Math.max(6, 8 * s), clamp(m.hp / m.maxHp, 0, 1), m.fainted ? ['#556', '#445'] : zaHp(m.hp / m.maxHp), 0);
         ctx.restore();
       });
-      text(`AUTO-PICK IN ${Math.ceil(c.t)}`, VW / 2, VH * 0.4 + cw * 1.22 + 36 * s, Math.max(11, 16 * s), '#c8f4ff', 'center');
+      text(`AUTO-PICK IN ${Math.ceil(c.t)}`, VW / 2, cy0 + chh + (C ? 22 : 36 * s), Math.max(11, 16 * s), '#c8f4ff', 'center');
     }
     if (B.paused) {
       ctx.fillStyle = 'rgba(2,20,56,0.78)'; ctx.fillRect(0, 0, VW, VH);
@@ -637,19 +700,19 @@ BattleScene = function (cfg) {
       ctx.fillStyle = `rgba(2,20,56,${clamp((B.endT - 0.8) * 1.5, 0, 0.74)})`; ctx.fillRect(0, 0, VW, VH);
       if (!this._rt) this._rt = performance.now();
       zaBanner(this._rt, win ? 'VICTORY' : 'DEFEAT', win ? ZA.cyan : ZA.pink, VH * 0.26, Math.max(70, 130 * s), win ? `${foe.name} was defeated!` : `${foe.name} wins.`);
-      const t = Math.floor(B.time), cw = Math.min(160 * s, VW / 4 - 14), ch = Math.max(46, 66 * s), cg = 10 * s, cx0 = VW / 2 - (cw * 4 + cg * 3) / 2, cy = VH * 0.42;
+      const C = zaC(), t = Math.floor(B.time), cw = Math.min(160 * s + (C ? 20 : 0), VW / 4 - 14), ch = Math.max(C ? 54 : 46, 66 * s), cg = 10 * s, cx0 = VW / 2 - (cw * 4 + cg * 3) / 2, cy = VH * 0.42;
       [['TIME', `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`], ['HITS', me.hits], ['DAMAGE', me.dealt], ['MONS LEFT', `${remaining(me)} / ${me.team.length}`]].forEach(([l, v], i) => {
         const bx = cx0 + i * (cw + cg), a = ZA.ease((performance.now() - this._rt - 300 - i * 70) / 260), yy = cy + (1 - a) * 20;
         ctx.globalAlpha = a; zaGlass(bx, yy, cw, ch, { r: 14 * s });
-        text(String(v), bx + cw / 2, yy + ch * 0.4, Math.max(14, 25 * s), '#fff', 'center', null);
-        text(l, bx + cw / 2, yy + ch * 0.78, Math.max(9, 12 * s), '#a8fbff', 'center', null); ctx.globalAlpha = 1;
+        text(String(v), bx + cw / 2, yy + ch * 0.4, Math.max(C ? 19 : 14, 25 * s), '#fff', 'center', null);
+        text(l, bx + cw / 2, yy + ch * 0.78, Math.max(C ? 11 : 9, 12 * s), '#a8fbff', 'center', null); ctx.globalAlpha = 1;
       });
       if (B.endT > 1.5) {
-        const bw = Math.min(Math.max(150, 236 * s), VW / 2 - 24), bh = Math.max(38, 52 * s), by = VH * 0.63;
+        const bw = Math.min(Math.max(150, 236 * s), VW / 2 - 24), bh = Math.max(C ? 46 : 38, 52 * s), by = VH * (C ? 0.62 : 0.63);
         (NET.role ? [NET.role === 'host' ? ['REMATCH', onlineRematch] : ['WAITING FOR HOST', () => {}], ['LEAVE', () => netLeave('')]] : [['REMATCH', () => { startBattleA(cfg); AUDIO.playMusic(cfg.music); }], ['BACK TO SETUP', () => setScene(SetupScene)]]).forEach(([l, fn], i) => {
           const bx = VW / 2 + (i ? 14 * s : -bw - 14 * s), hov = overRect(bx, by, bw, bh), prim = !i;
           zaGlass(bx, by, bw, bh, { r: bh * 0.3, fill: prim ? 'rgba(30,130,210,0.9)' : 'rgba(5,30,80,0.6)', glow: prim || hov ? ZA.cyan : null });
-          text(l, bx + bw / 2, by + bh / 2 + 1, Math.max(12, 18 * s) * Math.min(1, bw / 215), '#fff', 'center', null);
+          text(l, bx + bw / 2, by + bh / 2 + 1, C ? 14 : Math.max(12, 18 * s) * Math.min(1, bw / 215), '#fff', 'center', null);
           hot(bx, by, bw, bh, { click: fn });
         });
         hint(INPUT.usingPad ? 'A rematch    B back to setup' : 'Enter rematch    Esc back to setup', VH * 0.63 + bh + Math.max(30, 36 * s));
@@ -657,4 +720,712 @@ BattleScene = function (cfg) {
     } else this._rt = 0;
   };
   return sc;
+};
+
+// ================================================================ controls ================================================================
+ControlsScene.draw = function () {
+  bgFill(); const C = zaC(), s = S(); zaHeader('CONTROLS');
+  const touch = zaTouch(), RH = C ? 25 : Math.max(34, 46 * s), ih = C ? 20 : Math.max(26, 32 * s), fs = C ? 12 : Math.max(13, 17 * s), x0 = C ? 16 : Math.max(26, VW * 0.06);
+  const top = C ? 68 : Math.max(110, 130 * s), tw = VW - x0 * 2, cA = x0, cP = x0 + tw * (C ? 0.19 : 0.2), cK = x0 + tw * (C ? 0.47 : 0.45);
+  let rows;
+  if (touch) rows = [['Move', ['Left thumb stick'], null], ['Moves 1-4', ['A, B, X, Y buttons, bottom right'], null], ['Dodge jump', ['DODGE button'], null], ['Mega Evolve', ['MEGA button, when it appears'], null], ['Swap', ['Tap a party icon, bottom left'], null], ['Pause', ['MENU button, top right'], null]];
+  else rows = [
+    ['Move', ['xbox_ls'], ['key_w', 'key_a', 'key_s', 'key_d']], ['Camera + aim', ['xbox_rs'], ['mouse', ' click to capture']], ['Lock-on', ['xbox_rs', ' click'], ['key_tab', ' or middle mouse']],
+    ['Move 1', ['xbox_a'], ['mouse_left']], ['Move 2', ['xbox_b'], ['mouse_right']], ['Move 3', ['xbox_x'], ['key_q']], ['Move 4', ['xbox_y'], ['key_e']],
+    ['Dodge jump', ['xbox_lb'], ['key_space', ' or ', 'key_shift']], ['Swap', ['xbox_rb', ' hold + stick'], ['key_1', 'key_2', 'key_3', 'key_4', 'key_5', 'key_6']],
+    ['Mega Evolve', ['xbox_lt', ' + ', 'xbox_rt'], ['key_f']], ['Pause', ['xbox_start'], ['key_esc', ' or P']]];
+  ZA.track = 2;
+  text('ACTION', cA, top - (C ? 12 : RH * 0.7), fs * 0.9, ZA.mute, 'left', null); if (!touch) { text('CONTROLLER', cP, top - (C ? 12 : RH * 0.7), fs * 0.9, ZA.cyan, 'left', null); text('KEYBOARD + MOUSE', cK, top - (C ? 12 : RH * 0.7), fs * 0.9, '#7cf0a4', 'left', null); } else text('TOUCH', cP, top - (C ? 12 : RH * 0.7), fs * 0.9, ZA.cyan, 'left', null);
+  ZA.track = 0;
+  rows.forEach(([a, p, k], i) => {
+    const y = top + i * RH + RH / 2;
+    if (i % 2 === 0) { zaRR(x0 - 8, y - RH / 2 + 1, tw + 16, RH - 2, 8); ctx.fillStyle = 'rgba(4,28,72,0.35)'; ctx.fill(); }
+    text(a, cA, y, fs, '#fff', 'left', null);
+    if (touch) text(p[0], cP, y, fs, '#a8fbff', 'left', null);
+    else { iconRow(p, cP, y, ih, fs * 0.9, '#d8f4ff'); if (k) iconRow(k, cK, y, ih, fs * 0.9, '#d8f4ff'); }
+  });
+  let y = top + rows.length * RH + (C ? 12 : 18 * s);
+  if (!C) {
+    text('Hold a move button to fire it the moment its cooldown ends. Pressing a little early is buffered.', VW / 2, y, fs, '#ffe36b', 'center', null); y += 36 * s;
+    const pads = INPUT.pads || [];
+    if (!pads.length && !touch) text('No controller detected. Press any button on it while this window is focused.', VW / 2, y, fs, '#ff9db4', 'center', null);
+    pads.forEach((p, i) => { text(`Pad ${i + 1}: ${p.id.slice(0, 50)} [${p.mapping || 'non-standard'}]`, VW / 2, y + i * 28 * s, fs, p.mapping === 'standard' ? '#7cf0a4' : ZA.gold, 'center', null); });
+  }
+  hint(''); backButton(() => setScene(this.back || MenuScene), { top: C });
+};
+
+// ================================================================ battle setup, phone layout ================================================================
+const _SetupDraw = SetupScene.draw;
+SetupScene.draw = function () {
+  if (!zaC()) return _SetupDraw.call(this);
+  bgFill(); zaHeader('BATTLE SETUP');
+  const chipW = 132; profileChip(VW - chipW - 10, 5, chipW, 40, SetupScene);
+  const mx = 10, lw = Math.min(330, VW * 0.46), top = 52;
+  this.st.bottom = 6;
+  drawMenu(this.items(), this.st, mx + lw / 2, top, lw, 56);
+  const x0 = mx + lw + 14, pw = VW - x0 - 10, tr = TRAINERS[this.st.opp], mine = savedTeams()[this.st.team], lead = clamp(this.st.lead | 0, 0, mine.mons.length - 1);
+  const ar = this.st.arena < 0 ? null : ARENAS[this.st.arena], ah = 80;
+  zaArenaPreview(ar, x0, top, pw, ah);
+  text((ar ? ar.name : 'RANDOM ARENA').toUpperCase(), x0 + 10, top + ah - 14, 14, '#fff', 'left', '#000');
+  ZA.track = 2; text('ARENA', x0 + 10, top + 12, 11, '#a8fbff', 'left', '#000'); ZA.track = 0;
+  const rowH = 86, step = Math.min(pw / 6, 60), ps = Math.min(step - 6, 46);
+  const row = (label, name, col, mons, y, leadI) => {
+    ctx.fillStyle = col; zaRR(x0, y + 2, 5, 14, 2.5); ctx.fill();
+    text(label, x0 + 12, y + 9, 13, '#fff', 'left', '#000'); text(name, x0 + pw, y + 9, 10, ZA.mute, 'right', null, 'Silkscreen');
+    mons.forEach((m, i) => {
+      const x = x0 + i * step, yy = y + 20, on = i === leadI;
+      portraitTile(toId(m.species), x, yy, ps, on ? ZA.cyan : 'rgba(255,255,255,0.3)');
+      if (on) { zaRR(x + 2, yy + ps - 12, 30, 11, 5.5); ctx.fillStyle = ZA.cyan; ctx.fill(); text('LEAD', x + 17, yy + ps - 6, 8, '#04304a', 'center', null, 'Silkscreen'); }
+      const nm = DEX.species[toId(m.species)]?.name || m.species; text(nm.length > 8 ? nm.slice(0, 7) + '.' : nm, x + ps / 2, yy + ps + 9, 10, on ? '#a8fbff' : '#e8f4ff', 'center', null, 'Silkscreen');
+    });
+  };
+  row('YOU', profileName().toUpperCase(), '#7cf0a4', mine.mons, top + ah + 8, lead);
+  row(tr.name.toUpperCase(), tr.title.toUpperCase(), ZA.pink, tr.team, top + ah + 8 + rowH, -1);
+  backButton(() => setScene(MenuScene));
+};
+
+// ================================================================ shared small widgets ================================================================
+// glass button with an optional Phosphor glyph: o.icon, o.on (selected), o.danger, o.dis, o.size (font), o.iconOnly
+function zaBtn(x, y, w, h, label, fn, o = {}) {
+  const hov = !o.dis && overRect(x, y, w, h), r = o.r ?? Math.min(14, h * 0.32);
+  const fill = o.dis ? 'rgba(4,28,72,0.35)' : o.on ? 'rgba(30,130,210,0.92)' : o.danger ? (o.armed ? '#ff4f78' : hov ? '#d63a58' : 'rgba(170,30,64,0.85)') : hov ? 'rgba(40,120,200,0.85)' : 'rgba(4,28,72,0.72)';
+  zaGlass(x, y, w, h, { r, fill, glow: o.on ? ZA.cyan : null, line: o.dis ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.5)' });
+  const col = o.dis ? 'rgba(255,255,255,0.35)' : '#fff', fs = o.size || Math.max(11, Math.min(16, h * 0.38)), isz = o.isize || Math.min(h * 0.55, 24);
+  if (o.icon && (o.iconOnly || !label)) ZI.draw(ctx, o.icon, x + w / 2, y + h / 2, isz, col);
+  else if (o.icon) { const tw = ctxW(label, fs), gap = 6, tot = isz + gap + tw, sx = x + w / 2 - tot / 2; ZI.draw(ctx, o.icon, sx + isz / 2, y + h / 2, isz, col); text(label, sx + isz + gap, y + h / 2 + 1, fs, col, 'left', null); }
+  else if (label) text(label, x + w / 2, y + h / 2 + 1, fs, col, 'center', null);
+  if (!o.dis || o.hotDis) hot(x, y, w, h, { click: fn, wheel: o.wheel, hover: o.hover });
+}
+// small floating message (a rejected action)
+const ZT = { s: '', t: 0 };
+function zaToast(s) { ZT.s = s; ZT.t = performance.now(); }
+function zaToastDraw() {
+  const a = 1 - (performance.now() - ZT.t) / 2200; if (a <= 0 || !ZT.s) return;
+  ctx.font = '14px Bungee, sans-serif'; const w = ctx.measureText(ZT.s).width + 36, h = 32, x = VW / 2 - w / 2, y = VH - (zaC() ? 52 : 90);
+  ctx.save(); ctx.globalAlpha = Math.min(1, a * 3); zaGlass(x, y, w, h, { r: 16, fill: 'rgba(170,30,64,0.92)', line: 'rgba(255,255,255,0.6)' }); text(ZT.s, VW / 2, y + h / 2 + 1, 14, '#fff', 'center', null); ctx.restore();
+}
+
+// ================================================================ teams list (a delete button on every row) ================================================================
+TeamsScene.items = function () {
+  const teams = savedTeams();
+  return [
+    ...teams.map((t, i) => ({ label: t.name.length > 17 ? t.name.slice(0, 16) + '.' : t.name, value: '', act: () => setScene(EditScene(i)) })),
+    { label: '+ New team', act: () => { const t = savedTeams(); t.push({ name: `Team ${t.length + 1}`, mons: [blankSet()] }); saveTeams(t); setScene(EditScene(t.length - 1)); } },
+    { label: '+ Copy a trainer team', act: () => setScene(CopyScene) },
+  ];
+};
+TeamsScene.update = function (dt) {
+  const items = this.items(); if (this.st.del !== this.st.sel) this.st.del = -1; runMenu(this.st, items, dt);
+  const teams = savedTeams();
+  if ((INPUT.hit('X') || INPUT.hit('DEL')) && this.st.sel < teams.length) this.del(this.st.sel);
+  if (backHit()) setScene(MenuScene);
+};
+TeamsScene.del = function (i) {
+  const teams = savedTeams();
+  if (teams.length < 2) { zaToast('You need at least one team'); this.st.del = -1; return; }
+  if (this.st.del !== i) { this.st.del = i; return; }
+  teams.splice(i, 1); saveTeams(teams); this.st.del = -1; this.st.sel = Math.max(0, i - 1); uiBlip(200, 0.1);
+};
+TeamsScene.draw = function () {
+  bgFill(); const C = zaC(), s = S(); zaHeader('TEAMS');
+  const items = this.items(), teams = savedTeams(), w = C ? Math.min(VW - 40, 620) : Math.min(640 * s + 140, VW * 0.8), y0 = C ? 56 : Math.max(110, 130 * s);
+  this.st.bottom = C ? 8 : 70;
+  drawMenu(items, this.st, VW / 2, y0, w, 62);
+  const g = this.st.geo, armed = i => this.st.del === i;
+  teams.forEach((t, i) => {
+    if (i < g.off || i >= g.off + g.vis) return;
+    const yy = g.y0 + (i - g.off) * g.pitch, bh = Math.min(g.rh - 8, C ? 34 : 38 * Math.max(0.8, s)), bw = C ? (armed(i) ? 78 : 44) : armed(i) ? 110 : 100, by = yy + (g.rh - bh) / 2;
+    let rx = g.x0 + g.w - 10;
+    zaBtn(rx - bw, by, bw, bh, armed(i) ? 'SURE?' : C ? '' : 'DELETE', () => { this.st.sel = i; this.del(i); }, { icon: 'ph-trash', danger: true, armed: armed(i), dis: teams.length < 2, hotDis: true, size: C ? 12 : 13, hover: () => this.st.sel = i, iconOnly: C && !armed(i) });
+    rx -= bw + 10;
+    const ps = Math.min(g.rh - 8, C ? 28 : 40 * Math.max(0.8, s));
+    t.mons.forEach((m, k) => { const im = portrait(toId(m.species)); if (im) ctx.drawImage(im, rx - (t.mons.length - k) * (ps + 2), yy + (g.rh - ps) / 2, ps, ps); });
+  });
+  zaToastDraw();
+  hint(INPUT.usingPad ? 'A edit   X delete team (press twice)   B back' : 'Click a team to edit it   trash button or Delete key removes it (press twice)'); backButton(() => setScene(MenuScene), { top: C });
+};
+const _CopyUpd = CopyScene.update;
+CopyScene.draw = function () {
+  bgFill(); const C = zaC(), s = S(); zaHeader('COPY A TRAINER TEAM');
+  const rh = C ? 44 : Math.max(46, 58 * s), top = C ? 56 : Math.max(110, 120 * s), per = Math.max(1, Math.floor((VH - top - (C ? 8 : 70)) / rh)), off = clamp(this.st.sel - Math.floor(per / 2), 0, Math.max(0, TRAINERS.length - per));
+  const w = C ? Math.min(VW - 40, 640) : Math.min(800 * s + 100, VW * 0.8), x = VW / 2 - w / 2;
+  const wheelAll = d => this.st.sel = clamp(this.st.sel + d, 0, TRAINERS.length - 1);
+  TRAINERS.slice(off, off + per).forEach((tr, j) => {
+    const i = j + off, y = top + j * rh, on = i === this.st.sel;
+    hot(x, y, w, rh - 4, { hover: () => this.st.sel = i, click: () => { const t = savedTeams(); t.push({ name: tr.name + ' (copy)', mons: JSON.parse(JSON.stringify(tr.team)) }); saveTeams(t); setScene(TeamsScene); }, wheel: wheelAll });
+    zaGlass(x, y, w, rh - 4, { r: 12, fill: on ? 'rgba(30,110,190,0.85)' : 'rgba(5,30,80,0.5)', glow: on ? ZA.cyan : null });
+    text(`${tr.title} ${tr.name}`, x + 14, y + (rh - 4) / 2 + 1, C ? 14 : Math.max(14, 18 * s), '#fff', 'left', null);
+    const ps = rh - 12; tr.team.forEach((m, k) => { const im = portrait(toId(m.species)); if (im) ctx.drawImage(im, x + w - 10 - (tr.team.length - k) * (ps + 2), y + 4, ps, ps); });
+  });
+  hint('A / click copy   B / right-click back'); backButton(() => setScene(TeamsScene), { top: C });
+};
+
+// ================================================================ team editor ================================================================
+// One layout for every window size: party | preview + stats | fields. Phone sizes use real pixels (40px rows, 12px+ text) and scroll the
+// field list; big windows scale up. Replaces teambuilder.js's EditScene (that file is regenerated; this one is not).
+const ZA_FIELDS = ['species', 'level', 'ability', 'item', 'nature', 'move0', 'move1', 'move2', 'move3'];
+EditScene = function (ti) {
+  const teams = savedTeams(), team = teams[ti];
+  const save = () => { teams[ti] = team; saveTeams(teams); };
+  const st = { slot: 0, f: 0, col: 0, off: 0, follow: false };
+  const scene = {
+    setSpecies(slot, id) { const old = team.mons[slot]; team.mons[slot] = { ...blankSet(id), level: old?.level || 50, nature: old?.nature || 'Hardy', item: old?.item || '' }; save(); },
+    save,
+    set() { return team.mons[st.slot]; },
+    rename() { const name = window.prompt('Team name', team.name); if (name) { team.name = name.slice(0, 24); save(); } },
+    addMon() { team.mons.push(blankSet()); save(); st.slot = team.mons.length - 1; setScene(SpeciesPicker(scene, st.slot)); },
+    partySwap(i, d) { const j = i + d, mv = team.mons; if (j < 0 || j >= mv.length || !mv[i]) return; [mv[i], mv[j]] = [mv[j], mv[i]]; st.slot = j; save(); },
+    removeMon(i) { if (team.mons.length > 1) { team.mons.splice(i, 1); st.slot = Math.min(st.slot, team.mons.length - 1); save(); } else zaToast('A team needs at least one Pokemon'); },
+    level(d) { const set = scene.set(); set.level = clamp((set.level || 50) + d, 1, 100); save(); },
+    cycleAbility(d) { const set = scene.set(), ab = Object.values(DEX.species[toId(set.species)].abilities), i = ab.indexOf(set.ability); set.ability = ab[(i + d + ab.length) % ab.length]; save(); },
+    cycleNature(d) { const set = scene.set(), ns = Object.values(DEX.natures).map(n => n.name), i = ns.indexOf(set.nature); set.nature = ns[(i + d + ns.length) % ns.length]; save(); },
+    moveSwap(k, d) { const mv = scene.set().moves, j = k + d; if (j < 0 || j >= mv.length || !mv[k]) return; [mv[k], mv[j]] = [mv[j], mv[k]]; st.f = ZA_FIELDS.indexOf('move' + j); save(); },
+    open(f) {
+      const set = scene.set();
+      if (f === 'species') setScene(SpeciesPicker(scene, st.slot));
+      if (f === 'item') setScene(ItemPicker(set, v => { set.item = v; save(); }, scene));
+      if (f.startsWith('move')) setScene(MovePicker(set, Math.min(+f[4], set.moves.length), v => {
+        const k = Math.min(+f[4], set.moves.length);
+        set.moves[k] = v; set.moves = set.moves.filter(Boolean); save();
+      }, scene));
+    },
+    update() {
+      const set = scene.set();
+      if (st.col === 0) {
+        const n = team.mons.length + (team.mons.length < 6 ? 1 : 0);
+        if (INPUT.menu === 'up') st.slot = (st.slot - 1 + n) % n;
+        if (INPUT.menu === 'down') st.slot = (st.slot + 1) % n;
+        if (INPUT.menu === 'right' && set) { st.col = 1; st.follow = true; }
+        if (okHit()) { if (!set) scene.addMon(); else { st.col = 1; st.follow = true; } }
+        if (INPUT.hit('TABL') && set) scene.partySwap(st.slot, -1);
+        if (INPUT.hit('TABR') && set) scene.partySwap(st.slot, 1);
+        if ((INPUT.hit('X') || INPUT.hit('DEL')) && set) scene.removeMon(st.slot);
+        if (INPUT.hit('Y') || INPUT.hit('REN')) scene.rename();
+        if (backHit()) { save(); setScene(TeamsScene); }
+        return;
+      }
+      if (!set) { st.col = 0; return; }
+      if (INPUT.menu === 'up') { st.f = (st.f + ZA_FIELDS.length - 1) % ZA_FIELDS.length; st.follow = true; }
+      if (INPUT.menu === 'down') { st.f = (st.f + 1) % ZA_FIELDS.length; st.follow = true; }
+      const f = ZA_FIELDS[st.f], lr = INPUT.menu === 'left' ? -1 : INPUT.menu === 'right' ? 1 : 0;
+      if (f === 'level' && lr) scene.level(lr);
+      if (f === 'level' && (INPUT.hit('TABL') || INPUT.hit('TABR'))) scene.level(INPUT.hit('TABL') ? -10 : 10);
+      if (f === 'ability' && lr) scene.cycleAbility(lr);
+      if (f === 'nature' && lr) scene.cycleNature(lr);
+      if (f.startsWith('move') && INPUT.hit('TABL')) scene.moveSwap(+f[4], -1);
+      if (f.startsWith('move') && INPUT.hit('TABR')) scene.moveSwap(+f[4], 1);
+      if (okHit()) scene.open(f);
+      if (backHit() || (lr < 0 && !['level', 'ability', 'nature'].includes(f))) st.col = 0;
+    },
+    draw() { zaEditDraw(scene, st, team); },
+  };
+  return scene;
+};
+function zaEditDraw(scene, st, team) {
+  bgFill(); const C = zaC(), pad = INPUT.usingPad, touch = zaTouch(), u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25);
+  const m = C ? 8 : Math.round(24 * u), hh = C ? 44 : Math.round(66 * u), bodyY = hh + (C ? 2 : 6), bodyB = C ? VH - 6 : VH - Math.max(62, 74 * u), bodyH = bodyB - bodyY;
+  const gap = C ? 8 : Math.round(16 * u), pw = C ? 150 : Math.round(290 * u), mw = C ? 176 : Math.round(330 * u), fx = m + pw + gap + mw + gap, fw = Math.min(VW - fx - m, C ? 9999 : 820 * u);
+  const set = scene.set(), sp = set && DEX.species[toId(set.species)], f = ZA_FIELDS[st.f];
+  // ---- header: team name + rename ----
+  const nfs = C ? 17 : Math.round(28 * u), name = team.name.toUpperCase();
+  ZA.track = 2; ctx.font = `${nfs}px Bungee, sans-serif`; ctx.letterSpacing = '2px'; const nw = Math.min(ctx.measureText(name).width, C ? 200 : 600); ctx.letterSpacing = '0px';
+  const nx = m + 4, hy = hh / 2;
+  zaRR(nx - 4, hy - nfs, 4, nfs * 2, 2); ctx.fillStyle = ZA.cyan; ctx.fill();
+  text(name, nx + 8, hy + 1, nfs, '#fff', 'left', '#000'); ZA.track = 0;
+  const rbh = C ? 36 : Math.round(40 * u), rbw = C ? 100 : Math.round(130 * u);
+  zaBtn(nx + 8 + nw + 14, hy - rbh / 2, rbw, rbh, 'RENAME', scene.rename, { icon: 'ph-pencil-simple', size: C ? 12 : 14 });
+  // ---- party column ----
+  const nSlots = team.mons.length + (team.mons.length < 6 ? 1 : 0), sh = C ? 40 : Math.min(Math.round(76 * u), (bodyH - 6 * 8) / nSlots), sp2 = sh + (C ? 3 : 8);
+  for (let i = 0; i < nSlots; i++) {
+    const mn = team.mons[i], y = bodyY + i * sp2, on = i === st.slot, hov = overRect(m, y, pw, sh);
+    hot(m, y, pw, sh, { click: () => { st.slot = i; st.col = 0; if (!mn) scene.addMon(); } });
+    zaGlass(m, y, pw, sh, { r: C ? 10 : 14, fill: on ? (st.col === 0 ? 'rgba(30,130,210,0.92)' : 'rgba(30,110,190,0.7)') : hov ? 'rgba(40,100,180,0.6)' : 'rgba(5,30,80,0.55)', glow: on && st.col === 0 ? ZA.cyan : null });
+    if (!mn) { ZI.draw(ctx, 'ph-plus', m + pw / 2 - (C ? 34 : 56), y + sh / 2, C ? 14 : 20, '#a8fbff'); text('ADD POKEMON', m + pw / 2 + (C ? 8 : 12), y + sh / 2 + 1, C ? 12 : Math.round(16 * u), '#fff', 'center', null); continue; }
+    const s2 = DEX.species[toId(mn.species)], im = portrait(s2.id), ps = sh - (C ? 4 : 14);
+    if (im) ctx.drawImage(im, m + (C ? 3 : 8), y + (sh - ps) / 2, ps, ps);
+    const tx = m + ps + (C ? 8 : 18);
+    text(s2.name, tx, y + sh * (C ? 0.34 : 0.3), C ? 12 : Math.round(17 * u), '#fff', 'left', null);
+    text('Lv ' + mn.level, tx, y + sh * (C ? 0.72 : 0.56), C ? 10 : Math.round(13 * u), '#a8fbff', 'left', null);
+    if (!C) {
+      (mn.moves || []).forEach((id, k) => { const mv = DEX.moves[id]; if (mv) { ctx.fillStyle = TYPE_COLOR[mv.type]; zaRR(tx + k * 34 * u, y + sh * 0.76, 30 * u, 6 * u, 3); ctx.fill(); } });
+      if (mn.item) itemIcon(mn.item, m + pw - 34 * u - (on || hov ? 40 : 0), y + sh * 0.4, 24 * u);
+    }
+    if (i === 0 && team.mons.length > 1) { const lx = tx + (C ? 46 : 62 * u), lw = C ? 30 : 46 * u, lh = C ? 12 : 16 * u, ly = y + sh * (C ? 0.72 : 0.56) - lh / 2; zaRR(lx, ly, lw, lh, 6); ctx.fillStyle = ZA.gold; ctx.fill(); text('LEAD', lx + lw / 2, ly + lh / 2 + 0.5, C ? 8 : 10 * u, '#04304a', 'center', null, 'Silkscreen'); }
+    if (!C && (on || hov)) {   // remove / move up / move down, real icons
+      const bs = Math.round(28 * u), bx = m + pw - bs - 8, by0 = y + 8 * u;
+      zaBtn(bx, by0, bs, bs, '', () => scene.removeMon(i), { icon: 'ph-trash', danger: true, iconOnly: true, r: 8, isize: bs * 0.55 });
+      if (i > 0) zaBtn(bx - bs - 4, by0, bs, bs, '', () => scene.partySwap(i, -1), { icon: 'ph-caret-up', iconOnly: true, r: 8, isize: bs * 0.55 });
+      if (i < team.mons.length - 1) zaBtn(bx - bs - 4, by0 + bs + 4, bs, bs, '', () => scene.partySwap(i, 1), { icon: 'ph-caret-down', iconOnly: true, r: 8, isize: bs * 0.55 });
+    }
+  }
+  if (!set) { zaToastDraw(); backButton(() => { scene.save(); setScene(TeamsScene); }, { top: C }); return; }
+  // ---- middle: preview + types + stats ----
+  const mx = m + pw + gap, pvh = C ? 118 : Math.round(mw * 0.58), focusMove = st.col === 1 && f.startsWith('move') && set.moves[+f[4]];
+  if (focusMove) drawMovePreview(set, focusMove, mx + 2, bodyY + 2, mw - 4, pvh - 4);
+  else if (window.R3D) {
+    ctx.clearRect(mx + 2, bodyY + 2, mw - 4, pvh - 4);
+    if (R3D.showcase(sp.id, mx + 2, bodyY + 2, mw - 4, pvh - 4) === false) {   // the 3D model is still streaming in: show the portrait over a sky tile instead of an empty box
+      ctx.save(); zaRR(mx + 2, bodyY + 2, mw - 4, pvh - 4, 12); ctx.clip();
+      const g = ctx.createLinearGradient(0, bodyY, 0, bodyY + pvh); g.addColorStop(0, '#5fb8f0'); g.addColorStop(1, '#2a74c0'); ctx.fillStyle = g; ctx.fillRect(mx, bodyY, mw, pvh);
+      const im = portrait(sp.id), sz = Math.min(mw, pvh) * 0.8; if (im) ctx.drawImage(im, mx + (mw - sz) / 2, bodyY + (pvh - sz) / 2, sz, sz);
+      ctx.restore();
+    }
+  }
+  zaRR(mx, bodyY, mw, pvh, 14); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.stroke();
+  let cx = mx, ty = bodyY + pvh + (C ? 6 : 10 * u); const th = C ? 22 : Math.round(26 * u);
+  for (const t of sp.types) cx += hudChip(cx, ty, t.toUpperCase(), TYPE_COLOR[t], th);
+  const stats = calcStats(sp, set.level || 50, toId(set.nature)), nm = DEX.natures[toId(set.nature)];
+  let desc = '';
+  if (f === 'ability') desc = (DEX.abilities[toId(set.ability)]?.shortDesc || '') + (ABILITY_WORKS(toId(set.ability)) ? '' : '  (does nothing in PokeArena yet)');
+  if (f === 'item' && set.item) desc = (DEX.items[toId(set.item)]?.shortDesc || '') + (ITEM_WORKS(toId(set.item)) ? '' : '  (does nothing in PokeArena yet)');
+  if (f === 'nature') desc = nm && nm.plus && nm.plus !== nm.minus ? `Raises ${nm.plus.toUpperCase()}, lowers ${nm.minus.toUpperCase()}` : 'Neutral nature';
+  if (focusMove) { const mv = DEX.moves[focusMove]; desc = `${archWord(mv)}: ${ARCH_INFO[archetype(mv)]?.[1] || ''} ${mv.shortDesc || ''}`; }
+  const sy0 = ty + th + (C ? 8 : 14 * u), srow = C ? 15 : Math.round(26 * u), sfs = C ? 11 : Math.round(14 * u);
+  if (C && desc && st.col === 1) zaWrap(desc, mx + 2, sy0 + 6, mw - 4, 11, '#e0f2ff', 6);
+  else if (!C && desc && st.col === 1) zaWrap(desc, mx, sy0 + srow * 6 + 8 * u, mw, Math.round(13 * u), '#e0f2ff', 5);
+  if (!(C && desc && st.col === 1)) ['hp', 'atk', 'def', 'spa', 'spd', 'spe'].forEach((k, i) => {
+    const y = sy0 + i * srow + srow / 2, c = nm && nm.plus === k && nm.minus !== k ? '#ff9db4' : nm && nm.minus === k && nm.plus !== k ? '#86d4ff' : '#fff';
+    text(k.toUpperCase(), mx + 2, y, sfs, c, 'left', null); text(String(k === 'hp' ? Math.round(stats.hp * hpScale(set.level || 50)) : stats[k]), mx + (C ? 38 : 58 * u), y, sfs, c, 'left', null);
+    const bx = mx + (C ? 72 : 116 * u), bw = Math.min(sp.baseStats[k] / 200, 1) * (mw - (bx - mx) - 4); zaRR(bx, y - (C ? 3 : 4 * u), mw - (bx - mx) - 4, C ? 6 : 8 * u, 4); ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fill(); zaRR(bx, y - (C ? 3 : 4 * u), Math.max(4, bw), C ? 6 : 8 * u, 4); ctx.fillStyle = c; ctx.fill();
+  });
+  if (C) {   // phone: party actions for the selected Pokemon under the stats
+    const ay = bodyB - 38, bw = (mw - 8) / 3, i = st.slot;
+    zaBtn(mx, ay, bw, 38, '', () => scene.partySwap(i, -1), { icon: 'ph-caret-up', iconOnly: true, dis: i === 0, hotDis: false });
+    zaBtn(mx + bw + 4, ay, bw, 38, '', () => scene.partySwap(i, 1), { icon: 'ph-caret-down', iconOnly: true, dis: i >= team.mons.length - 1 });
+    zaBtn(mx + (bw + 4) * 2, ay, bw, 38, '', () => scene.removeMon(i), { icon: 'ph-trash', danger: true, iconOnly: true });
+  }
+  // ---- fields (scrolls on phones) ----
+  const rh = C ? 40 : Math.round(50 * u), rp = C ? 44 : Math.round(58 * u), secH = C ? 20 : Math.round(34 * u);
+  const rowsY = []; let yy = 0; ZA_FIELDS.forEach((_, i) => { if (i === 5) yy += secH; rowsY[i] = yy; yy += rp; });
+  const total = yy, maxOff = Math.max(0, total - bodyH);
+  if (st.follow) { const y0 = rowsY[st.f]; if (y0 < st.off) st.off = y0 - (st.f === 5 ? secH : 0); else if (y0 + rh > st.off + bodyH) st.off = y0 + rh - bodyH; st.follow = false; }
+  st.off = clamp(st.off, 0, maxOff);
+  const wheel = d => { st.off = clamp(st.off + d * rp, 0, maxOff); };
+  ctx.save(); ctx.beginPath(); ctx.rect(fx - 6, bodyY - 2, fw + 12, bodyH + 4); ctx.clip();
+  const focus = i => { st.col = 1; st.f = i; };
+  const vis = (y0, h) => y0 - st.off + bodyY + h > bodyY && y0 - st.off + bodyY < bodyB;
+  const fsz = C ? 13 : Math.round(17 * u), lsz = C ? 10 : Math.round(13 * u);
+  ZA_FIELDS.forEach((fn, i) => {
+    const y = bodyY + rowsY[i] - st.off, on = st.col === 1 && i === st.f, hov = overRect(fx, y, fw, rh), mid = y + rh / 2, move = fn.startsWith('move');
+    if (i === 5) { ZA.track = 2; text('MOVES', fx + 4, y - secH * 0.45, C ? 11 : Math.round(14 * u), ZA.gold, 'left', null); ZA.track = 0; if (!C) text(pad ? 'LB/RB reorder' : 'use the arrows to reorder', fx + fw, y - secH * 0.45, Math.round(12 * u), ZA.mute, 'right', null); }
+    if (!vis(rowsY[i], rh)) return;
+    const lrRow = ['level', 'ability', 'nature'].includes(fn), act = lr => (fn === 'level' ? scene.level : fn === 'ability' ? scene.cycleAbility : scene.cycleNature)(lr);
+    hot(fx, Math.max(y, bodyY), fw, Math.min(rh, bodyB - Math.max(y, bodyY), y + rh - bodyY), { hover: () => { if (!touch) focus(i); }, click: px => { focus(i); if (lrRow) act(px < 0.5 ? -1 : 1); else scene.open(fn); }, wheel: d => lrRow && !touch && !C ? (focus(i), act(-d)) : wheel(d) });
+    zaGlass(fx, y, fw, rh, { r: C ? 10 : 14, fill: on ? 'rgba(30,130,210,0.92)' : hov ? 'rgba(40,100,180,0.6)' : 'rgba(5,30,80,0.55)', glow: on ? ZA.cyan : null });
+    if (move) {
+      const k = +fn[4], mv = DEX.moves[set.moves[k]], gl = (pad || touch) ? PAD_ICONS[k] : PC_ICONS[k], gh = C ? 24 : Math.round(30 * u);
+      let x = fx + (C ? 8 : 14 * u);
+      x += icon(gl, x, mid, gh, 'left') + (C ? 6 : 10 * u);
+      if (!mv) { text(k <= set.moves.length ? '+ add move' : '(empty)', x + 4, mid, fsz, on ? '#fff' : '#9dbbe0', 'left', null); return; }
+      const bd = C ? 28 : Math.round(34 * u); zaTypeBadge(mv.type, x + bd / 2, mid, bd); x += bd + (C ? 8 : 12 * u);
+      const rgt = fx + fw - (C ? 8 : 12 * u), bw = C ? 32 : Math.round(36 * u), btnsW = (bw + 4) * 2, wide = fw > 520 * u + (C ? 80 : 0);
+      ctx.font = `${fsz}px Bungee, sans-serif`;
+      const avail = rgt - btnsW - x - (wide ? (C ? 0 : 250 * u) : 0);
+      text(mv.name, x, mid - (C ? 7 : 9 * u), fsz * Math.min(1, avail / Math.max(1, ctx.measureText(mv.name).width)), '#fff', 'left', null);
+      const [cl, cc] = CAT[mv.category];
+      if (wide && !C) {
+        const px0 = rgt - btnsW - 236 * u;
+        text(archWord(mv).toUpperCase(), x, mid + 12 * u, Math.round(11 * u), on ? '#e0f2ff' : ZA.mute, 'left', null);
+        zaRR(px0, mid - 11 * u, 74 * u, 22 * u, 11 * u); ctx.fillStyle = cc; ctx.fill(); text(cl, px0 + 37 * u, mid + 1, Math.round(10 * u), '#fff', 'center', null);
+        text(mv.basePower ? 'POW ' + mv.basePower : 'POW -', px0 + 150 * u, mid, Math.round(14 * u), '#fff', 'right', null); text(`CD ${moveCd(mv).toFixed(1)}s`, px0 + 232 * u, mid, Math.round(14 * u), '#fff', 'right', null);
+      } else text(`${cl}  ${mv.basePower ? 'POW ' + mv.basePower : 'POW -'}  CD ${moveCd(mv).toFixed(1)}s`, x, mid + (C ? 10 : 12 * u), C ? 10 : Math.round(11 * u), on ? '#e0f2ff' : ZA.mute, 'left', null);
+      const bh = C ? 32 : Math.round(34 * u), by = mid - bh / 2;
+      zaBtn(rgt - bw * 2 - 4, by, bw, bh, '', () => scene.moveSwap(k, -1), { icon: 'ph-caret-up', iconOnly: true, r: 8, dis: k === 0 });
+      zaBtn(rgt - bw, by, bw, bh, '', () => scene.moveSwap(k, 1), { icon: 'ph-caret-down', iconOnly: true, r: 8, dis: k >= set.moves.length - 1 });
+      return;
+    }
+    const label = { species: 'SPECIES', level: 'LEVEL', ability: 'ABILITY', item: 'ITEM', nature: 'NATURE' }[fn], lx = fx + (C ? 12 : 18 * u), vx = fx + (C ? 90 : 130 * u);
+    ZA.track = 1; text(label, lx, mid, lsz, on ? '#d8f4ff' : ZA.mute, 'left', null); ZA.track = 0;
+    const val = { species: sp.name, level: '', ability: set.ability, item: set.item || '(none)', nature: set.nature }[fn], rgt = fx + fw - (C ? 10 : 16 * u);
+    let x = vx;
+    if (fn === 'species') { const im = portrait(sp.id); if (im) { const ps = rh - 6; ctx.drawImage(im, x - 2, y + 3, ps, ps); x += ps + 4; } }
+    if (fn === 'item' && set.item) x += itemIcon(set.item, x + 12 * (C ? 1 : u), mid, C ? 24 : 26 * u) + 8;
+    if (fn === 'level') {
+      const b10 = C ? 40 : Math.round(50 * u), b1 = C ? 34 : Math.round(42 * u), bh = rh - 8, by = y + 4, g = 4, vw = C ? 40 : Math.round(60 * u);
+      let x2 = rgt - b10; zaBtn(x2, by, b10, bh, '+10', () => scene.level(10), { size: C ? 12 : 14, r: 8 });
+      x2 -= g + b1; zaBtn(x2, by, b1, bh, '+', () => scene.level(1), { size: 18, r: 8 });
+      x2 -= g + vw; text(String(set.level), x2 + vw / 2, mid, fsz + 2, '#fff', 'center', null);
+      x2 -= g + b1; zaBtn(x2, by, b1, bh, '-', () => scene.level(-1), { size: 18, r: 8 });
+      x2 -= g + b10; zaBtn(x2, by, b10, bh, '-10', () => scene.level(-10), { size: C ? 12 : 14, r: 8 });
+      return;
+    }
+    const maxW = rgt - x - (C ? 22 : 34 * u) - (fn === 'nature' && nm?.plus && nm.plus !== nm.minus ? (C ? 70 : 100 * u) : 0);
+    ctx.font = `${fsz}px Bungee, sans-serif`; const vsz = fsz * Math.min(1, maxW / Math.max(1, ctx.measureText(val).width));
+    text(val, x, mid, vsz, '#fff', 'left', null);
+    if (fn === 'nature' && nm?.plus && nm.plus !== nm.minus) text(`+${nm.plus.toUpperCase()} -${nm.minus.toUpperCase()}`, rgt - (C ? 20 : 30 * u), mid, C ? 10 : Math.round(12 * u), '#ffd6de', 'right', null);
+    if (lrRow) { ZI.draw(ctx, 'ph-caret-left', vx - (C ? 12 : 16 * u), mid, C ? 14 : 18 * u, on ? '#fff' : ZA.cyan); ZI.draw(ctx, 'ph-caret-right', rgt - 4, mid, C ? 14 : 18 * u, on ? '#fff' : ZA.cyan); }
+    else ZI.draw(ctx, 'ph-caret-right', rgt - 4, mid, C ? 14 : 18 * u, on ? '#fff' : ZA.cyan);
+  });
+  ctx.restore();
+  if (maxOff > 0) { const th = bodyH, kh = Math.max(18, th * bodyH / total); zaRR(fx + fw + 3, bodyY, 3, th, 1.5); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill(); zaRR(fx + fw + 3, bodyY + (th - kh) * st.off / maxOff, 3, kh, 1.5); ctx.fillStyle = ZA.cyan; ctx.fill(); }
+  zaToastDraw();
+  hint(pad ? (st.col === 0 ? 'A edit   X remove   Y rename   B back (saves)' : 'A choose   left/right change   LB/RB level -10/+10 or reorder moves   B back') : 'Click a field to edit   click either half or scroll to change a value   right-click back');
+  backButton(() => { scene.save(); setScene(TeamsScene); }, { top: C });
+}
+function zaWrap(s, x, y, w, size, color, maxLines = 99) {
+  ctx.font = `${size}px Bungee, sans-serif`; let line = '', yy = y, n = 0;
+  for (const word of String(s).split(' ')) { const t = line ? line + ' ' + word : word; if (ctx.measureText(t).width > w && line) { if (++n > maxLines) return; text(line, x, yy, size, color, 'left', null); line = word; yy += size * 1.45; ctx.font = `${size}px Bungee, sans-serif`; } else line = t; }
+  if (line && n < maxLines) text(line, x, yy, size, color, 'left', null);
+}
+
+// ================================================================ pickers: species grid, searchable lists (moves, items) ================================================================
+function zaSearchBox(x, y, w, h, q, placeholder) {
+  zaGlass(x, y, w, h, { r: h / 2, fill: 'rgba(2,16,44,0.7)', glow: q ? ZA.cyan : null, line: 'rgba(255,255,255,0.4)' });
+  ZI.draw(ctx, 'ph-magnifying-glass', x + h * 0.55, y + h / 2, h * 0.45, q ? ZA.cyan : ZA.mute);
+  const caret = Math.floor(performance.now() / 500) % 2 ? '_' : ' ', fs = Math.max(12, Math.min(16, h * 0.4));
+  ctxW(q || placeholder, fs); text(q ? q + caret : placeholder, x + h * 0.95, y + h / 2 + 1, fs, q ? '#fff' : '#8fb4dc', 'left', null);
+  hot(x, y, w, h, { field: true });   // touch.js: a tap opens the phone keyboard
+}
+function zaPickKeys(st, refilter, extra) {
+  return e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (extra && extra(e)) return;
+    if (e.key === 'Backspace' && st.q) { st.q = st.q.slice(0, -1); refilter(); st.ate = true; }
+    else if (e.key === 'Escape' && st.q) { st.q = ''; refilter(); st.ate = true; }
+    else if (e.key.length === 1 && /[a-z0-9.' :-]/i.test(e.key) && (e.key !== ' ' || st.q) && st.q.length < 20) { st.q += e.key; refilter(); st.ate = true; }
+  };
+}
+function zaScrollRail(x, y, h, off, vis, total, onJump) {
+  if (total <= vis) return;
+  const kh = Math.max(18, h * vis / total), ky = y + (h - kh) * off / (total - vis);
+  zaRR(x, y, 4, h, 2); ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fill(); zaRR(x, ky, 4, kh, 2); ctx.fillStyle = ZA.cyan; ctx.fill();
+  hot(x - 14, y, 32, h, { click: () => onJump(clamp(Math.round((MOUSE.y - y - kh / 2) / (h - kh) * (total - vis)), 0, total - vis)) });
+}
+SpeciesPicker = function (edit, slot) {
+  const base = {}; for (const id in DEX.species) { const n = DEX.species[id].num; if (n > 0 && id !== 'flowery' && (!base[n] || id.length < base[n].length)) base[n] = id; }
+  const all = [...Object.values(base), ...PICKER_FORMS].filter(id => SPRITES[DEX.species[id]?.sprite]).sort((a, b) => DEX.species[a].num - DEX.species[b].num);
+  const st = { sel: 0, tab: 0, q: '', ate: false, list: all, off: 0 };
+  const refilter = () => {
+    const q = toId(st.q), hits = all.filter(id => (!st.tab || GEN_OF(DEX.species[id].num) === st.tab) && toId(DEX.species[id].name).includes(q));
+    if (q === 'jarona' && DEX.species.flowery) { st.list = ['flowery']; st.sel = 0; return; }
+    st.list = q ? [...hits.filter(id => toId(DEX.species[id].name).startsWith(q)), ...hits.filter(id => !toId(DEX.species[id].name).startsWith(q))] : hits;
+    st.sel = 0;
+  };
+  const setTab = t => { st.tab = (t + 10) % 10; refilter(); uiBlip(700, 0.03); };
+  const choose = id => { if (id) { edit.setSpecies(slot, id); setScene(edit); } };
+  const onKey = zaPickKeys(st, refilter, e => { if (e.key === 'Tab') { setTab(st.tab + (e.shiftKey ? -1 : 1)); st.ate = true; return true; } });
+  const geo = () => {
+    const C = zaC(), u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25), m = C ? 8 : Math.round(26 * u), cell = C ? 54 : Math.round(84 * u), top = C ? 84 : Math.round(146 * u), bot = C ? 44 : Math.round(134 * u);
+    const cols = Math.max(3, Math.floor((VW - m * 2 - 14) / cell)), rows = Math.max(1, Math.floor((VH - top - bot) / (cell + (C ? 2 : 0)))), gw = cols * cell, x0 = Math.round((VW - gw - 14) / 2);
+    return { C, u, m, cell, top, bot, cols, rows, gw, x0, ch: cell + (C ? 2 : 0) };
+  };
+  return {
+    st, enter() { window.addEventListener('keydown', onKey); }, exit() { window.removeEventListener('keydown', onKey); },
+    update() {
+      const n = st.list.length, g = geo(), c = g.cols, last = Math.max(0, n - 1);
+      const dir = ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(k => KEYS[k]) ? '' : INPUT.menu;
+      if (dir === 'left') st.sel = Math.max(0, st.sel - 1);
+      if (dir === 'right') st.sel = Math.min(last, st.sel + 1);
+      if (dir === 'up') st.sel = Math.max(0, st.sel - c);
+      if (dir === 'down') st.sel = Math.min(last, st.sel + c);
+      if (INPUT.hit('TABL') && !KEYS.KeyQ) st.sel = Math.max(0, st.sel - c * g.rows);
+      if (INPUT.hit('TABR') && !KEYS.KeyE) st.sel = Math.min(last, st.sel + c * g.rows);
+      if (INPUT.hit('LT')) setTab(st.tab - 1);
+      if (INPUT.hit('RT')) setTab(st.tab + 1);
+      st.sel = clamp(st.sel, 0, last);
+      if (dir || INPUT.hit('TABL') || INPUT.hit('TABR')) st.follow = true;
+      if (okHit() && !st.ate) choose(st.list[st.sel]); else if (backHit() && !st.ate) setScene(edit);
+      st.ate = false;
+    },
+    draw() {
+      bgFill(); const g = geo(), { C, u, m, cell, cols, rows, x0, top, ch } = g, ids = st.list, pad = INPUT.usingPad;
+      const tr = Math.ceil(ids.length / cols), mo = Math.max(0, tr - rows);
+      if (st.follow) { const row = Math.floor(st.sel / cols); st.off = row < st.off ? row : row >= st.off + rows ? row - rows + 1 : st.off; st.follow = false; }
+      st.off = clamp(st.off | 0, 0, mo); const off = st.off;
+      // header: search + back, then the generation tabs
+      if (C) { zaSearchBox(m, 4, VW - m - 110, 38, st.q, pad ? 'LT/RT: generation' : 'Search a name'); text(`${ids.length}`, VW - 118 - 14, 24, 11, ZA.mute, 'right', null, 'Silkscreen'); }
+      else { zaHeader('CHOOSE A POKEMON'); zaSearchBox(VW / 2 - 40, Math.round(20 * u), Math.round(300 * u) + 80, Math.round(40 * u), st.q, pad ? 'LT/RT change generation' : 'Type a name to search'); text(`${ids.length} shown`, VW - m - 120 * u, Math.round(40 * u), 13, ZA.mute, 'right', null, 'Silkscreen'); }
+      const tabY = C ? 46 : Math.round(80 * u), tabH = C ? 34 : Math.round(40 * u), tabW = (VW - m * 2) / 10;
+      for (let t = 0; t < 10; t++) { const x = m + t * tabW, on = t === st.tab; zaBtn(x + 1, tabY, tabW - 2, tabH, t ? (C ? 'G' + t : 'GEN ' + t) : 'ALL', () => setTab(t), { on, size: C ? 12 : Math.round(14 * u), r: 10 }); }
+      const wheel = d => { st.off = clamp(st.off + d, 0, mo); const rw = clamp(Math.floor(st.sel / cols), st.off, st.off + rows - 1); st.sel = clamp(rw * cols + st.sel % cols, 0, Math.max(0, ids.length - 1)); };
+      for (let i = off * cols; i < Math.min(ids.length, (off + rows) * cols); i++) {
+        const x = x0 + (i % cols) * cell, y = top + (Math.floor(i / cols) - off) * ch, on = i === st.sel, sp = DEX.species[ids[i]], w = cell - 4, h = ch - 4;
+        hot(x, y, w, h, { hover: () => { if (!zaTouch()) st.sel = i; }, click: () => { st.sel = i; choose(ids[i]); }, wheel });
+        zaGlass(x, y, w, h, { r: C ? 10 : 14, fill: on ? 'rgba(30,130,210,0.92)' : 'rgba(5,30,80,0.5)', glow: on ? ZA.cyan : null, line: 'rgba(255,255,255,0.2)' });
+        const im = portrait(ids[i]), ps = w - (C ? 8 : 14 * u) - (C ? 8 : 16 * u); if (im) ctx.drawImage(im, x + (w - ps) / 2, y + (C ? 3 : 6 * u), ps, ps);
+        const nm = sp.name.length > (C ? 8 : 11) ? sp.name.slice(0, C ? 7 : 10) + '.' : sp.name; text(nm, x + w / 2, y + h - (C ? 8 : 12 * u), C ? 9 : Math.round(11 * u), on ? '#fff' : '#dff0ff', 'center', null, 'Silkscreen');
+      }
+      if (!ids.length) text('No Pokemon match', VW / 2, top + 60, 18, '#fff', 'center', null);
+      zaScrollRail(x0 + g.gw + 4, top, rows * ch - 4, off, rows, tr, o => { wheel(o - st.off); });
+      const sp = DEX.species[ids[st.sel]];
+      if (sp) {   // name, types, base stats
+        const by = VH - g.bot + (C ? 0 : 10 * u), nm = `#${sp.num} ${sp.name.toUpperCase()}`, ns = C ? 14 : Math.round(22 * u), cy = by + (C ? 10 : 18 * u), cth = C ? 20 : Math.round(26 * u);
+        ctxW(nm, ns); const nw = ctx.measureText(nm).width; let cx = m + 6; text(nm, cx, cy, ns, '#fff', 'left', '#000'); cx += nw + 12;
+        for (const t of sp.types) cx += hudChip(cx, cy - cth / 2, t.toUpperCase(), TYPE_COLOR[t], cth);
+        const bs = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'], top2 = Math.max(...bs.map(k => sp.baseStats[k])), fs = C ? 11 : Math.round(15 * u);
+        const parts = [...bs.map(k => [`${k.toUpperCase()} ${sp.baseStats[k]}`, sp.baseStats[k] === top2 ? ZA.gold : '#e0f2ff']), ['BST ' + bs.reduce((a, k) => a + sp.baseStats[k], 0), ZA.mute]];
+        let sx = m + 6; const sy = cy + (C ? 18 : 30 * u); ctxW('x', fs); parts.forEach(p => { ctx.font = `${fs}px Bungee, sans-serif`; text(p[0], sx, sy, fs, p[1], 'left', null); sx += ctx.measureText(p[0]).width + (C ? 14 : 24 * u); });
+      }
+      hint(pad ? 'A pick   B back   LB/RB page   LT/RT generation' : 'Type to search   Tab generation   arrows or scroll browse   Enter pick   right-click back');
+      backButton(() => setScene(edit), { top: C });
+    },
+  };
+};
+
+// ---- searchable list: search + filter + sort, rows, a side panel. o as in teambuilder.js, but drawRow / drawSide take (…, h) and know about compact ----
+SearchList = function (o) {
+  const st = { q: '', sel: 0, off: 0, sort: 0, rev: false, filt: 0, ate: false, list: [] };
+  const refilter = () => {
+    const q = toId(st.q), F = o.filters;
+    let L = o.all.filter(it => (!q || o.match(it, q)) && (!F || !st.filt || F[1](it, F[2][st.filt])));
+    if (o.sorts) { const c = o.sorts[st.sort][1]; L.sort((a, b) => (st.rev ? -1 : 1) * c(a, b)); }
+    st.list = o.pinned && !q && !st.filt ? [...o.pinned, ...L] : L;
+    st.sel = clamp(st.sel, 0, Math.max(0, st.list.length - 1));
+  };
+  refilter(); st.sel = Math.max(0, st.list.indexOf(o.cur)); st.off = st.sel - 3; st.follow = true;
+  const setSort = i => { if (i === st.sort) st.rev = !st.rev; else { st.sort = i; st.rev = false; } refilter(); };
+  const setFilt = d => { const n = o.filters[2].length; st.filt = (st.filt + d + n) % n; st.sel = 0; refilter(); };
+  const onKey = zaPickKeys(st, () => { st.sel = 0; refilter(); });
+  const pickIt = it => { if (it) { o.onPick(it); setScene(o.back); } };
+  let per = 8;
+  return {
+    st, enter() { window.addEventListener('keydown', onKey); }, exit() { window.removeEventListener('keydown', onKey); },
+    update() {
+      const n = st.list.length, dir = navDir(), before = st.sel;
+      if (dir === 'up') st.sel = Math.max(0, st.sel - 1);
+      if (dir === 'down') st.sel = Math.min(n - 1, st.sel + 1);
+      if (INPUT.hit('TABL') && !KEYS.KeyQ) st.sel = Math.max(0, st.sel - per);
+      if (INPUT.hit('TABR') && !KEYS.KeyE) st.sel = Math.min(n - 1, st.sel + per);
+      if (o.sorts && INPUT.hit('X')) setSort((st.sort + 1) % o.sorts.length);
+      if (o.sorts && INPUT.hit('Y')) setSort(st.sort);
+      if (o.filters && INPUT.hit('LT')) setFilt(-1);
+      if (o.filters && INPUT.hit('RT')) setFilt(1);
+      if (st.sel !== before) st.follow = true;
+      if (okHit() && !st.ate) pickIt(st.list[st.sel]); else if (backHit() && !st.ate) setScene(o.back);
+      st.ate = false;
+    },
+    draw() {
+      bgFill(); const C = zaC(), u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25), pad = INPUT.usingPad, m = C ? 8 : Math.round(24 * u);
+      const LW = C ? Math.round(VW * 0.53) : Math.round((VW - m * 2) * 0.58), SX = m + LW + (C ? 8 : 18 * u), SW = VW - SX - m;
+      if (!C) zaHeader(o.title);
+      const by = C ? 4 : Math.round(80 * u), bh = C ? 38 : Math.round(42 * u);
+      const sw = C ? Math.round(LW * 0.6) : Math.round(LW * 0.5); zaSearchBox(m, by, sw, bh, st.q, pad ? 'Search needs a keyboard' : C ? 'Search' : 'Type to search');
+      let bx = m + sw + 6;
+      if (o.filters) { const w = C ? SX - 6 - bx : Math.round(LW * 0.5) - 6; zaBtn(bx, by, w, bh, `${o.filters[0]}: ${o.filters[2][st.filt] || 'ALL'}`, () => setFilt(1), { icon: 'ph-funnel', size: C ? 12 : 14, wheel: d => setFilt(d) }); bx += w + 6; }
+      let y0 = by + bh + (C ? 4 : 10 * u);
+      if (o.sorts && !C) {
+        const hh = Math.round(32 * u);
+        o.sorts.forEach(([label, , x], i) => { const hx = m + x * LW, w = ((o.sorts[i + 1]?.[2] ?? 1) - x) * LW - 4; zaBtn(hx, y0, w, hh, label, () => setSort(i), { on: i === st.sort, size: Math.round(12 * u), r: 10, icon: i === st.sort ? (st.rev ? 'ph-caret-up' : 'ph-caret-down') : null, isize: 12 }); });
+        y0 += hh + 6 * u;
+      }
+      const rh = C ? 40 : Math.round((o.rowH || 40) * u * 1.05), listB = C ? VH - 6 : VH - Math.max(60, 70 * u);
+      per = Math.max(3, Math.floor((listB - y0) / rh));
+      const mo = Math.max(0, st.list.length - per);
+      if (st.follow) { if (st.sel < st.off) st.off = st.sel; if (st.sel >= st.off + per) st.off = st.sel - per + 1; st.follow = false; }
+      st.off = clamp(st.off | 0, 0, mo);
+      const scroll = d => { st.off = clamp(st.off + d * 2, 0, mo); };
+      for (let j = 0; j < per && st.off + j < st.list.length; j++) {
+        const i = st.off + j, it = st.list[i], y = y0 + j * rh, on = i === st.sel, w = LW - 12;
+        hot(m, y, w, rh - 4, { hover: () => { if (!zaTouch()) st.sel = i; }, click: () => { st.sel = i; pickIt(it); }, wheel: scroll });
+        zaGlass(m, y, w, rh - 4, { r: C ? 10 : 12, fill: on ? 'rgba(30,130,210,0.92)' : overRect(m, y, w, rh - 4) ? 'rgba(40,100,180,0.6)' : 'rgba(5,30,80,0.5)', glow: on ? ZA.cyan : null, line: 'rgba(255,255,255,0.18)' });
+        o.drawRow(it, m, y, w, rh - 4, on);
+      }
+      if (!st.list.length) text('Nothing matches', m + LW / 2, y0 + 40, 16, '#fff', 'center', null);
+      zaScrollRail(m + LW - 6, y0, per * rh - 4, st.off, per, st.list.length, v => st.off = v);
+      // side: sort (phones) / count, then the selected thing
+      const it = st.list[st.sel];
+      if (C && o.sorts) { zaBtn(SX, by, SW - 100, bh, `${o.sorts[st.sort][0]}`, () => { const nx = (st.sort + 1) % o.sorts.length; if (!nx) st.rev = !st.rev; st.sort = nx; refilter(); }, { icon: st.rev ? 'ph-sort-descending' : 'ph-sort-ascending', size: 12 }); text(`${st.list.length}`, SX + SW - 100 + 20, by + bh / 2, 11, ZA.mute, 'left', null, 'Silkscreen'); }
+      if (it) o.drawSide(it, SX, C ? y0 : by, SW, C ? listB - y0 : listB - by);
+      hint(pad ? `A pick   B back   LB/RB page${o.sorts ? '   X sort   Y reverse' : ''}${o.filters ? '   LT/RT type' : ''}` : 'Type to search   click to pick   scroll to browse   right-click back');
+      backButton(() => setScene(o.back), { top: C });
+    },
+  };
+};
+MovePicker = function (set, k, onPick, back) {
+  const sp = DEX.species[toId(set.species)], taken = new Set(set.moves.filter((_, i) => i !== k));
+  const all = legalMoves(sp).filter(id => !taken.has(id)).map(id => DEX.moves[id]);
+  const CLEAR = { id: '', name: '- Remove this move -' };
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const types = ['', ...Object.keys(TYPE_COLOR)];
+  const gl = () => (INPUT.usingPad || zaTouch()) ? [PAD_ICONS[k]] : [PAD_ICONS[k], PC_ICONS[k]];
+  return SearchList({
+    title: `MOVE ${k + 1} FOR ${sp.name.toUpperCase()}`, all, cur: DEX.moves[set.moves[k]] || all[0], rowH: 40,
+    pinned: set.moves[k] && set.moves.length > 1 ? [CLEAR] : null,
+    match: (m, q) => toId(m.name).includes(q) || toId(m.type).startsWith(q) || toId(archWord(m)).includes(q) || toId(m.category).startsWith(q),
+    filters: ['TYPE', (m, v) => m.type === v, types],
+    sorts: [['TYPE', (a, b) => a.type.localeCompare(b.type) || byName(a, b), 0], ['NAME', byName, 0.2], ['CATEGORY', (a, b) => a.category.localeCompare(b.category) || byName(a, b), 0.5], ['POWER', (a, b) => (b.basePower || 0) - (a.basePower || 0) || byName(a, b), 0.68], ['COOLDOWN', (a, b) => moveCd(a) - moveCd(b) || byName(a, b), 0.8]],
+    drawRow(m, x, y, w, h, on) {
+      const C = zaC(), u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25), mid = y + h / 2;
+      if (!m.id) { text(m.name, x + w / 2, mid, C ? 13 : 15 * u, on ? '#fff' : '#ff9db4', 'center', null); return; }
+      const bd = C ? 28 : Math.round(30 * u); zaTypeBadge(m.type, x + 10 + bd / 2, mid, bd);
+      const tx = x + 20 + bd, [cl, cc] = CAT[m.category];
+      if (C) { text(m.name, tx, mid - 7, 13, '#fff', 'left', null); text(`${cl}  ${m.basePower ? 'POW ' + m.basePower : 'POW -'}  CD ${moveCd(m).toFixed(1)}s`, tx, mid + 9, 10, on ? '#e0f2ff' : ZA.mute, 'left', null); return; }
+      text(m.name, tx, mid, Math.round(15 * u), '#fff', 'left', null);
+      const c1 = x + w * 0.5; zaRR(c1, mid - 10 * u, w * 0.14, 20 * u, 10 * u); ctx.fillStyle = cc; ctx.fill(); text(cl, c1 + w * 0.07, mid + 1, Math.round(10 * u), '#fff', 'center', null);
+      text(m.basePower ? String(m.basePower) : '-', x + w * 0.72, mid, Math.round(14 * u), '#fff', 'center', null); text(moveCd(m).toFixed(1) + 's', x + w * 0.82, mid, Math.round(14 * u), '#fff', 'center', null); text(archWord(m), x + w * 0.88, mid, Math.round(12 * u), ZA.mute, 'left', null);
+    },
+    drawSide(m, x, y, w, hAvail) {
+      const C = zaC(), u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25);
+      if (!m.id) { text('Leaves this slot empty', x, y + 30, 15, '#fff', 'left', null); return; }
+      const ph = Math.min(w * PV_H / PV_W, C ? hAvail * 0.58 : 9999), pw = ph * PV_W / PV_H;
+      drawMovePreview(set, m.id, x + 3, y + 3, pw - 6, ph - 6);
+      zaRR(x, y, pw, ph, 12); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.stroke();
+      let yy = y + ph + (C ? 14 : 28 * u);
+      text(m.name, x + 2, yy, C ? 16 : Math.round(22 * u), '#fff', 'left'); yy += C ? 22 : 30 * u;
+      let cx = x + hudChip(x, yy - 10, m.type.toUpperCase(), TYPE_COLOR[m.type], C ? 20 : 22 * u);
+      cx += hudChip(cx, yy - 10, CAT[m.category][0], CAT[m.category][1], C ? 20 : 22 * u);
+      text(`${m.basePower ? 'POW ' + m.basePower + '  ' : ''}CD ${moveCd(m).toFixed(1)}s`, cx + 4, yy, C ? 11 : 12 * u, '#e0f2ff', 'left', null); yy += C ? 20 : 28 * u;
+      const [aw, ad] = ARCH_INFO[archetype(m)] || [archetype(m), ''];
+      text(aw.toUpperCase(), x + 2, yy, C ? 12 : 14 * u, ZA.gold, 'left', null); yy += C ? 16 : 20 * u;
+      zaWrap(ad + (m.shortDesc ? ' ' + m.shortDesc : ''), x + 2, yy, w - 4, C ? 11 : Math.round(13 * u), '#d8eaff', C ? Math.max(1, Math.floor((y + hAvail - yy) / 16)) : 6);
+    },
+    onPick: m => onPick(m.id), back,
+  });
+};
+ItemPicker = function (set, onPick, back) {
+  const sp = DEX.species[toId(set.species)], NONE = { id: '', name: '(none)', shortDesc: 'No held item.' };
+  const mine = it => it.megaStone && DEX.species[it.megaStone]?.baseSpecies === sp.id;
+  const all = Object.entries(DEX.items).map(([id, it]) => ({ id, ...it })).sort((a, b) => (mine(b) - mine(a)) || (!!a.megaStone - !!b.megaStone) || a.name.localeCompare(b.name));
+  return SearchList({
+    title: 'HELD ITEM', all, pinned: [NONE], cur: all.find(it => it.name === set.item) || NONE, rowH: 40,
+    match: (it, q) => toId(it.name).includes(q) || (it.megaStone && 'megastone'.startsWith(q)),
+    drawRow(it, x, y, w, h, on) {
+      const C = zaC(), u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25), mid = y + h / 2;
+      itemIcon(it.name, x + 24, mid, C ? 24 : 26 * u);
+      const tag = it.id && !ITEM_WORKS(it.id) ? 'does nothing yet' : mine(it) ? 'MEGA STONE' : '';
+      ctxW(it.name, C ? 13 : 15 * u); text(it.name, x + 46, mid + (C && tag ? -6 : 0), C ? 13 : Math.round(15 * u), '#fff', 'left', null);
+      if (tag) { if (C) text(tag, x + 46, mid + 9, 10, mine(it) ? ZA.gold : (on ? '#e0f2ff' : '#8fb4dc'), 'left', null, 'Silkscreen'); else text(tag, x + w - 14, mid, Math.round(11 * u), mine(it) ? ZA.gold : '#8fb4dc', 'right', null); }
+    },
+    drawSide(it, x, y, w, hAvail) {
+      const C = zaC(), u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25), bs = C ? 80 : Math.round(96 * u);
+      zaGlass(x, y, bs, bs, { r: 14, fill: 'rgba(2,16,44,0.6)' }); itemIcon(it.name, x + bs / 2, y + bs / 2, bs * 0.75);
+      text(it.name, x + bs + 12, y + bs * 0.34, C ? 16 : Math.round(22 * u), '#fff', 'left');
+      if (it.id) text(ITEM_WORKS(it.id) ? 'Works in PokeArena' : 'Does nothing yet', x + bs + 12, y + bs * 0.72, C ? 11 : Math.round(13 * u), ITEM_WORKS(it.id) ? '#7cf0a4' : '#ff9db4', 'left', null);
+      zaWrap(it.shortDesc || '', x + 2, y + bs + (C ? 18 : 28 * u), w - 4, C ? 12 : Math.round(14 * u), '#e0f2ff', 8);
+    },
+    onPick: it => onPick(it.id ? it.name : ''), back,
+  });
+};
+
+// ================================================================ profile + online on phones ================================================================
+const _ProfileDraw = ProfileScene.draw;
+ProfileScene.draw = function () {
+  if (!zaC()) return _ProfileDraw.call(this);
+  bgFill(); zaHeader('PROFILE');
+  const A = window.TRAINER_AVATARS || [], st = this.st, n = A.length, lw = 214, top = 52, gx = lw + 18, cell = 58, gw = VW - gx - 18;
+  const c = this.cols = Math.max(3, Math.floor(gw / cell)), r = this.rows = Math.max(1, Math.floor((VH - top - 8) / cell));
+  // left: the chosen trainer + name
+  zaGlass(8, top, lw, VH - top - 8, { r: 16 });
+  const as = 92; avatarTile(this.cur, 8 + (lw - as) / 2, top + 10, as, ZA.cyan);
+  text((avatarById(this.cur)?.name || '').toUpperCase(), 8 + lw / 2, top + as + 22, 11, ZA.mute, 'center', null);
+  const ny = top + as + 40; ZA.track = 2; text('NAME', 20, ny, 10, ZA.cyan, 'left', null); ZA.track = 0;
+  zaSearchBox(16, ny + 10, lw - 16, 38, this.name, 'You');
+  text(`${this.name.length} / 12`, 8 + lw - 12, ny, 10, ZA.mute, 'right', null, 'Silkscreen');
+  zaBtn(16, ny + 54, lw - 16, 38, 'EDIT NAME', () => this.rename(), { icon: 'ph-pencil-simple', size: 12 });
+  // right: portraits
+  const trows = Math.ceil(n / c), mo = Math.max(0, trows - r);
+  if (this.follow) { const row = Math.floor(st.sel / c); st.off = row < st.off ? row : row >= st.off + r ? row - r + 1 : st.off; this.follow = false; }
+  st.off = clamp(st.off, 0, mo);
+  zaGlass(gx - 6, top, gw + 12, VH - top - 8, { r: 16 });
+  ZA.track = 2; text('CHOOSE A PORTRAIT', gx + 4, top + 12, 11, ZA.cyan, 'left', null); ZA.track = 0;
+  const gy = top + 22, rr = Math.max(1, Math.floor((VH - gy - 8) / cell)); this.rows = rr;
+  const wheel = d => { st.off = clamp(st.off + d, 0, Math.max(0, trows - rr)); };
+  for (let i = st.off * c; i < Math.min(n, (st.off + rr) * c); i++) {
+    const x = gx + (i % c) * cell, y = gy + (Math.floor(i / c) - st.off) * cell, sz = cell - 4, cur = A[i].id === this.cur, on = i === st.sel;
+    hot(x, y, sz, sz, { hover: () => { if (!zaTouch()) st.sel = i; }, click: () => { st.sel = i; this.choose(i); }, wheel });
+    zaGlass(x, y, sz, sz, { r: 10, fill: cur ? 'rgba(30,130,210,0.85)' : 'rgba(5,30,80,0.5)', glow: cur ? ZA.cyan : on ? '#fff' : null, line: 'rgba(255,255,255,0.2)' });
+    drawAvatar(A[i].id, x + 4, y + 4, sz - 8);
+  }
+  zaScrollRail(gx + gw + 2, gy, rr * cell - 4, st.off, rr, trows, v => st.off = v);
+  backButton(() => setScene(this.back || MenuScene), { top: true });
+};
+
+const _OnlineDraw = OnlineScene.draw;
+OnlineScene.draw = function () {
+  if (!zaC()) { _OnlineDraw.call(this); return; }
+  bgFill(); this.reg = []; zaHeader('PLAY ONLINE');
+  const st = this.st, teams = savedTeams(); st.team = clamp(st.team, 0, teams.length - 1);
+  const team = teams[st.team]; st.lead = clamp(st.lead, 0, team.mons.length - 1);
+  profileChip(VW - 92 - 10 - 8 - 130, 5, 130, 40, OnlineScene);
+  backButton(() => setScene(MenuScene), { top: true });
+  const lw = 232, rx = lw + 18, rw = VW - rx - 8, top = 52;
+  // ----- left: team + lead -----
+  zaGlass(8, top, lw, VH - top - 8, { r: 16 });
+  ZA.track = 2; text('YOUR TEAM', 20, top + 14, 11, ZA.cyan, 'left', null); ZA.track = 0;
+  const vis = 3, th = 44; this.tOff = clamp(this.tOff, 0, Math.max(0, teams.length - vis));
+  if (st.team < this.tOff) this.tOff = st.team; if (st.team >= this.tOff + vis) this.tOff = st.team - vis + 1;
+  const wheel = d => { this.tOff = clamp(this.tOff + d, 0, Math.max(0, teams.length - vis)); };
+  for (let i = this.tOff; i < Math.min(teams.length, this.tOff + vis); i++) {
+    const t = teams[i], y = top + 26 + (i - this.tOff) * (th + 3);
+    uiBtn(this, 'team' + i, 16, y, lw - 16, th, { selected: i === st.team, wheel, r: 10, draw: (x, y2, w, h, tc, sel) => {
+      text(t.name.length > 14 ? t.name.slice(0, 13) + '.' : t.name, x + 10, y2 + 12, 12, tc, 'left', null);
+      t.mons.slice(0, 6).forEach((mn, k) => { const im = portrait(toId(mn.species)); if (im) ctx.drawImage(im, x + 8 + k * 32, y2 + 18, 26, 26); });
+    } }, () => { st.team = i; st.lead = 0; this.save(); });
+  }
+  if (teams.length > vis) zaScrollRail(8 + lw - 8, top + 26, vis * (th + 3) - 3, this.tOff, vis, teams.length, v => this.tOff = v);
+  const ey = top + 26 + vis * (th + 3) + 2;
+  uiBtn(this, 'edit', 16, ey, lw - 16, 34, { label: 'EDIT TEAMS', size: 12 }, () => setScene(TeamsScene));
+  ZA.track = 1; text('GOES OUT FIRST', 20, ey + 48, 10, ZA.cyan, 'left', null); ZA.track = 0;
+  team.mons.slice(0, 6).forEach((mn, k) => { const id = toId(mn.species), tw = 34; uiBtn(this, 'lead' + k, 14 + k * (tw + 1), ey + 58, tw, 38, { selected: k === st.lead, r: 8, draw: (x, y2, w, h) => { const im = portrait(id); if (im) ctx.drawImage(im, x + 2, y2 + 4, w - 4, w - 4); } }, () => { st.lead = k; this.save(); }); });
+  // ----- right: host, join, lobbies -----
+  uiBtn(this, 'hostpub', rx, top, (rw - 6) / 2, 52, { label: 'PUBLIC LOBBY', sub: 'listed for anyone', size: 14 }, () => hostGame(true));
+  uiBtn(this, 'hostpriv', rx + (rw - 6) / 2 + 6, top, (rw - 6) / 2, 52, { label: 'PRIVATE MATCH', sub: 'friends with a code', size: 14 }, () => hostGame(false));
+  const jy = top + 60, bw = 36, codeW = 5 * (bw + 4) + 8;
+  uiBtn(this, 'code', rx, jy, codeW, 46, { r: 10, fill: this.typing ? '#ffffff22' : undefined, draw: (x, y2) => {
+    for (let i = 0; i < 5; i++) { const bx = x + 6 + i * (bw + 4), cur = this.typing && i === this.code.length && Math.floor(performance.now() / 450) % 2; rrect(bx, y2 + 5, bw, 36, 8, '#00000055', i < this.code.length ? '#ffde3b' : '#ffffff33', 2); if (this.code[i]) text(this.code[i], bx + bw / 2, y2 + 24, 20, '#fff', 'center', null); else if (cur) rrect(bx + 9, y2 + 33, 18, 3, 1, '#ffde3b'); }
+  } }, () => this.editCode());
+  const jw = (rw - codeW - 12) / 2;
+  uiBtn(this, 'join', rx + codeW + 6, jy, jw, 46, { label: 'JOIN', size: 14, disabled: this.code.length !== 5, color: '#5ad25a', selected: this.code.length === 5 }, () => joinGame(this.code));
+  uiBtn(this, 'paste', rx + codeW + 12 + jw, jy, jw, 46, { label: 'PASTE', size: 12 }, async () => {
+    try { const t = (await navigator.clipboard.readText()).toUpperCase().replace(/.*JOIN=/, '').replace(/[^A-Z0-9]/g, '').slice(0, 5); if (t) { this.code = t; this.typing = true; } } catch { this.typing = true; }
+  });
+  const ly = jy + 54, open = [...this.lobbies.values()].filter(l => Date.now() - l.t < 120000).sort((a, b) => b.t - a.t);
+  zaGlass(rx, ly, rw, VH - ly - 8, { r: 14 });
+  ZA.track = 2; text('OPEN LOBBIES', rx + 12, ly + 13, 11, ZA.cyan, 'left', null); ZA.track = 0; if (!this.lstatus) text(`${open.length} OPEN`, rx + rw - 12, ly + 13, 10, ZA.mute, 'right', null, 'Silkscreen');
+  const rows = 3, rh = 46; this.lOff = clamp(this.lOff, 0, Math.max(0, open.length - rows));
+  const lwheel = d => { this.lOff = clamp(this.lOff + d, 0, Math.max(0, open.length - rows)); };
+  if (!open.length) { if (this.lstatus.startsWith('Connecting')) spinner(rx + rw / 2, ly + 60, 10); text(this.lstatus || 'No open lobbies. Host one!', rx + rw / 2, ly + (this.lstatus.startsWith('Connecting') ? 90 : 70), 12, ZA.mute, 'center', null); }
+  open.slice(this.lOff, this.lOff + rows).forEach((l, k) => {
+    const y = ly + 26 + k * rh;
+    hot(rx + 6, y, rw - 12, rh - 4, { wheel: lwheel });
+    avatarTile(l.av, rx + 10, y + 2, rh - 8, '#ffffff66'); text(l.name, rx + rh + 6, y + 14, 13, '#fff', 'left', null);
+    text(`${l.lead ? l.lead + ' / ' : ''}${l.n} mons  ${l.code}`, rx + rh + 6, y + 31, 10, ZA.mute, 'left', null, 'Silkscreen');
+    uiBtn(this, 'lob' + l.code, rx + rw - 92, y + 1, 84, rh - 6, { label: 'JOIN', size: 13, color: '#5ad25a', wheel: lwheel }, () => { this.unwatch(); joinGame(l.code); });
+  });
+  if (this.msg) { zaGlass(rx, VH - 44, rw, 34, { r: 10, fill: 'rgba(170,30,64,0.92)' }); text(this.msg, rx + rw / 2, VH - 27, 12, '#fff', 'center', null); }
+};
+
+// lobby / status screens on phones: the originals are scaled-down 1320x800 boards
+const _WaitScene = WaitScene;
+WaitScene = function (code, isPublic) {
+  const sc = _WaitScene(code, isPublic), orig = sc.draw;
+  sc.draw = function () {
+    if (!zaC()) return orig.call(sc);
+    bgFill(); sc.reg = []; zaHeader('LOBBY OPEN'); backButton(() => netLeave(), { top: true });
+    const m = me(), cx = VW / 2, bw = 46, bh = 58;
+    ZA.track = 2; text(isPublic ? 'PUBLIC: ALSO IN THE LOBBY LIST' : 'PRIVATE: SHARE THIS CODE', cx, 62, 11, ZA.cyan, 'center', null); ZA.track = 0;
+    code.split('').forEach((ch, i) => { const bx = cx - 2.5 * (bw + 6) + i * (bw + 6); zaGlass(bx, 74, bw, bh, { r: 10 }); text(ch, bx + bw / 2, 74 + bh / 2 + 1, 30, '#fff', 'center', null); });
+    const recent = performance.now() - sc.copied < 1500, copy = (t, what) => { try { navigator.clipboard.writeText(t); sc.copied = performance.now(); sc.what = what; } catch {} };
+    uiBtn(sc, 'copy', cx - 190, 144, 184, 42, { label: recent && sc.what === 'code' ? 'COPIED!' : 'COPY CODE', size: 13 }, () => copy(code, 'code'));
+    uiBtn(sc, 'link', cx + 6, 144, 184, 42, { label: recent && sc.what === 'link' ? 'COPIED!' : 'COPY INVITE LINK', size: 12 }, () => copy(joinLink(code), 'link'));
+    spinner(cx - 120, 218, 9); text('Waiting for an opponent' + '.'.repeat(Math.floor(performance.now() / 400) % 4), cx - 100, 218, 14, '#fff', 'left', null);
+    ZA.track = 1; text('YOUR TEAM', cx - 108, 248, 10, ZA.cyan, 'left', null); ZA.track = 0;
+    m.team.forEach((t, i) => portraitTile(toId(t.species), cx - 108 + i * 38, 258, 34, i === 0 ? ZA.cyan : 'rgba(255,255,255,0.3)'));
+    uiBtn(sc, 'cancel', cx - 92, 306, 184, 42, { label: 'CLOSE LOBBY', size: 13 }, () => netLeave());
+  };
+  return sc;
+};
+const _StatusScene = StatusScene;
+StatusScene = function (title, sub, cancel, showMe) {
+  const sc = _StatusScene(title, sub, cancel, showMe), orig = sc.draw;
+  sc.draw = function () {
+    if (!zaC()) return orig.call(sc);
+    bgFill(); sc.reg = []; const cx = VW / 2;
+    if (showMe) vsCards(cx, 28, 70, me(), null); else spinner(cx, 80, 18);
+    text(title.toUpperCase(), cx, 160, 22, '#fff', 'center', null);
+    if (sub) text(sub, cx, 192, 13, ZA.mute, 'center', null);
+    uiBtn(sc, 'cancel', cx - 100, 240, 200, 44, { label: 'CANCEL', size: 14 }, () => { sc.cancelled = true; cancel(); });
+  };
+  return sc;
+};
+const _onlineOverlay = onlineOverlay;
+onlineOverlay = function () {
+  if (!zaC()) return _onlineOverlay();
+  if (NET.role !== 'host' || NET.guestReady) return;
+  bgFill(); const cx = VW / 2;
+  vsCards(cx, 30, 64, NET.cfg?.player, NET.cfg?.cpu);
+  text(`WAITING FOR ${(NET.guestName || 'YOUR OPPONENT').toUpperCase()}`, cx, 158, 16, '#fff', 'center', null);
+  text('Loading the arena...', cx, 182, 12, ZA.mute, 'center', null);
+  zaBar(cx - 160, 200, 320, 14, Math.max(0.03, NET.peerLoad), ['#8ff8ff', '#1fb8d8'], 0); text(Math.round(NET.peerLoad * 100) + '%', cx, 232, 13, '#fff', 'center', null);
+  backButton(() => netLeave(''), { top: true });
 };

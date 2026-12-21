@@ -26,7 +26,7 @@ export class Stage {
   private rect = { x: 0, y: 0, w: 1, h: 1 };
 
   constructor(R: Renderer) {
-    this.scene.background = new Color(0x1d2c3a);
+    this.scene.background = new Color(0x4f9fd8);
     this.scene.add(this.world, new HemisphereLight(0xa3b9f5, 0xdcb898, 1.7));
     this.sun = new DirectionalLight(0xfff0d8, 2.4);
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(1024, 1024);
@@ -90,7 +90,7 @@ export class Stage {
   }
 
   /** A Pokemon on a turntable, idling. */
-  showcase(id: string, x: number, y: number, w: number, h: number) {
+  showcase(id: string, x: number, y: number, w: number, h: number): boolean {
     for (const v of this.views.values()) v.root.visible = false;
     this.lastB = null;
     if (this.show?.id !== id) {
@@ -101,7 +101,7 @@ export class Stage {
     }
     this.frame(x, y, w, h);
     const m = this.show.m;
-    if (!m) { this.view.render(); return; }
+    if (!m) { this.view.render(); return false; }
     m.root.visible = true;
     const dt = dtS;
     this.spinT += dt;
@@ -111,5 +111,6 @@ export class Stage {
     const dist = fit / (2 * Math.tan((this.cam.fov * Math.PI) / 360));
     this.place(new Vector3(0, H * 0.48, 0), dist, H * 0.62 + dist * 0.12);
     this.view.render();
+    return true;
   }
 }

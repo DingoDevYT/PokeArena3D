@@ -187,6 +187,8 @@ export class Vfx {
     const m = this.mons[side];
     if (!m) return out.set(0, 1, 0);
     const l0 = Math.hypot(ax, ay) || 1;
+    // the move's own fire point (src/data/move-origins.json via MonView: cannons, palms, cheeks...): the sim fires from it too
+    if (m.originMove && (!moveId || m.originMove === moveId)) return out.copy(m.originW);
     // some moves leave from elsewhere: Solar Beam off the back flower / bulb, lightning off the body
     if (m.hasBack && (moveId === 'solarbeam' || moveId === 'solarblade' || moveId === 'frenzyplant')) return out.copy(m.backW);
     if (moveId === 'thunderbolt' || moveId === 'discharge' || moveId === 'thunder' || moveId === 'voltswitch') return out.set(m.centre.x + (ax / l0) * m.radius * 0.5, m.centre.y + m.height * 0.1, m.centre.z + (ay / l0) * m.radius * 0.5);

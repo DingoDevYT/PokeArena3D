@@ -24,6 +24,9 @@ function laserPitch(side, foe) {`],
   ['aim laser origin', '  b.x = e.x + ax * 10; b.y = e.y - 8 * SS + ay * 6;\n  let max = rayLen(b.x, b.y, ax, ay, L.len);',
     "  const fo = bodyV(side);\n  if (typeof fo.mx === 'number') { b.x = fo.mx; b.y = fo.my - 8 * SS; } else { b.x = e.x + ax * 10; b.y = e.y - 8 * SS + ay * 6; }\n  let max = rayLen(b.x, b.y, ax, ay, L.len);"],
   ['aim laser lag', 'lagK = b.laser.lag / TUNE.LASER.FLOW_SPEED;', 'lagK = b.laser.lag * (b.lagMul ?? 1) / TUNE.LASER.FLOW_SPEED;'],
+  // shots leave the fire origin (a cannon, a hand, the mouth: bodyV mx / my) and head for the crosshair point
+  ['aim shot origin', '          const a2 = ang + sp + (j - (fan - 1) / 2) * (bh.spread || 0.2);\n          B.proj.push({ side: side.idx, move, x: e.x + Math.cos(a2) * 14, y: e.y - 10 * SS + Math.sin(a2) * 8,',
+    '          const at = aimAt(side), fo = fireOrigin(side), a2 = (at ? at.ang : ang) + sp + (j - (fan - 1) / 2) * (bh.spread || 0.2);\n          B.proj.push({ side: side.idx, move, x: fo.x + Math.cos(a2) * 4, y: fo.y - 10 * SS + Math.sin(a2) * 2,'],
   // shots fly a straight line from the origin's height through the crosshair point
   ['aim shot height', '  return { h, vh: clamp(((v.foot + v.top) / 2 - fe.z - h) / d, -1, 1.2) * w * spd };',
     '  const at = aimAt(side);\n  if (at) return { h: at.o.h, vh: Math.tan(at.pitch) * spd };\n  return { h, vh: clamp(((v.foot + v.top) / 2 - fe.z - h) / d, -1, 1.2) * w * spd };'],

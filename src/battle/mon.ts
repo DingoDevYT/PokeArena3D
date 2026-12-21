@@ -3,6 +3,7 @@ import { spawnModel, type Model } from '../engine/models';
 import { setFade } from '../engine/toon';
 import { PX, hex, sx as simX, sy as simY, wx, wz } from '../game/coords';
 import { findBack, findHead, findMouth, type Anchor } from './anchor';
+import { resolveOrigin, type OriginMove } from './origins';
 import type { Expression, Mouth } from '../engine/anim/EyeController';
 
 const CLIP = { idle: 'Idle', walk: 'Walk_Loop', run: 'Run_Loop', phys: 'Attack_Physical', spec: 'Attack_Special', roar: 'Roar', sleep: 'Sleep' };
@@ -47,6 +48,11 @@ export class MonView {
   private chest = new Vector3();
   /** world point of the mouth / back, from the model's skeleton (see anchor.ts); mouthKind is '' when only a guess is left */
   readonly mouthW = new Vector3();
+  /** the current move's fire point (world) when move-origins.json has one: originMove is that move's id, else '' */
+  readonly originW = new Vector3();
+  originMove = '';
+  private shot = 0;
+  private lastAct: unknown = null;
   readonly backW = new Vector3();
   mouthKind = '';
   hasBack = false;
@@ -318,11 +324,17 @@ export class MonView {
     if (am) this.mouthW.copy(am.off).applyMatrix4(am.bone.matrixWorld); else this.mouthW.set(0, 0, 0);
     this.hasBack = !!ab;
     if (ab) this.backW.copy(ab.off).applyMatrix4(ab.bone.matrixWorld);
+    // the fire point of the move in hand (src/data/move-origins.json: Blastoise's cannons in turn, palms, cheeks, tail orbs);
+    // a new act advances the shot count, so alternating anchors take turns
+    const mv = (e.laser?.move ?? e.act?.move) as OriginMove | undefined;
+    if (e.act && e.act !== this.lastAct) { this.lastAct = e.act; this.shot++; }
+    this.originMove = mv && resolveOrigin(mod.root, this.speciesId, mv, this.shot, this.originW) ? mv.id : '';
     // for the sim's 3D hit tests (battle.js bodyV): this body's feet-to-top span and mouth height, in sim px above height 0
     // (the ground it stands on included)
-    ((window as unknown as { BODYV3D?: object[] }).BODYV3D ??= [])[this.side.idx] = { foot: (gy + py) * PX, top: (gy + py + H) * PX, mouth: (am ? Math.max(gy + 0.2, this.mouthW.y) : Math.max(gy + 0.45, this.centre.y + H * 0.12)) * PX,
-      // where shots leave on the floor plane (sim px): the sim fires through the crosshair point from here (tools/sim-aim.mjs)
-      ...(am ? { mx: simX(this.mouthW.x), my: simY(this.mouthW.z) } : {}) };
+    // where shots leave (sim px): the move's own fire point, else the mouth; the sim fires through the crosshair from here
+    const fire = this.originMove ? this.originW : am ? this.mouthW : null;
+    ((window as unknown as { BODYV3D?: object[] }).BODYV3D ??= [])[this.side.idx] = { foot: (gy + py) * PX, top: (gy + py + H) * PX, mouth: (fire ? Math.max(gy + 0.2, fire.y) : Math.max(gy + 0.45, this.centre.y + H * 0.12)) * PX,
+      ...(fire ? { mx: simX(fire.x), my: simY(fire.z) } : {}) };
   }
 
   /* Mega Evolution. The sim switches m.sp at its white flash (battle.js megaFlash), so this runs on that very frame: the Mega

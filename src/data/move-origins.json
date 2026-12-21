@@ -1,0 +1,2456 @@
+{
+ "lucario": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "aura from the palms"
+   }
+  }
+ },
+ "lucariomega": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "aura from the palms"
+   }
+  }
+ },
+ "riolu": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "aura from the palms"
+   }
+  }
+ },
+ "gengar": {
+  "category": {
+   "Special": {
+    "bones": [
+     "left_hand",
+     "right_hand"
+    ],
+    "alt": true,
+    "note": "Shadow Ball / Sludge Bomb thrown from the hands"
+   }
+  }
+ },
+ "gengarmega": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Shadow Ball / Sludge Bomb thrown from the hands"
+   }
+  }
+ },
+ "haunter": {
+  "category": {
+   "Special": {
+    "bones": [
+     "left_hand",
+     "right_hand"
+    ],
+    "alt": true,
+    "note": "Shadow Ball / Sludge Bomb thrown from the hands"
+   }
+  }
+ },
+ "mewtwo": {
+  "category": {
+   "Special": {
+    "bones": [
+     "left_hand",
+     "right_hand"
+    ],
+    "note": "psychic gathered between the hands"
+   }
+  }
+ },
+ "mewtwomegax": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "note": "psychic gathered between the hands"
+   }
+  }
+ },
+ "mewtwomegay": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "note": "psychic gathered between the hands"
+   }
+  }
+ },
+ "alakazam": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      16.51,
+      -8.172,
+      27.37
+     ],
+     [
+      15.7,
+      7.543,
+      27.8
+     ]
+    ],
+    "note": "from the spoon heads"
+   }
+  }
+ },
+ "alakazammega": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHandSub",
+     "RHandSub"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.35,
+      -0.1308,
+      -0.0819
+     ],
+     [
+      0.35,
+      0.1308,
+      -0.0819
+     ]
+    ],
+    "note": "from the spoon heads"
+   }
+  }
+ },
+ "kadabra": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      30.52,
+      -3.659,
+      3.497
+     ],
+     [
+      19.45,
+      10.11,
+      37.59
+     ]
+    ],
+    "note": "from the spoon heads"
+   }
+  }
+ },
+ "abra": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      12.13,
+      -9.498,
+      -1.953
+     ],
+     [
+      12.72,
+      8.393,
+      3.274
+     ]
+    ],
+    "note": "from the spoon heads"
+   }
+  }
+ },
+ "gardevoir": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "note": "psychic / fairy cupped in the hands"
+   }
+  }
+ },
+ "gardevoirmega": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "note": "psychic / fairy cupped in the hands"
+   }
+  }
+ },
+ "ralts": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "note": "psychic / fairy cupped in the hands"
+   }
+  }
+ },
+ "kirlia": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "note": "psychic / fairy cupped in the hands"
+   }
+  }
+ },
+ "gallade": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "note": "psychic / fairy cupped in the hands"
+   }
+  }
+ },
+ "mrmime": {
+  "category": {
+   "Special": {
+    "bones": [
+     "EffHand02",
+     "EffHand01"
+    ],
+    "alt": true,
+    "note": "hands, in turn"
+   }
+  }
+ },
+ "mimejr": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "hands, in turn"
+   }
+  }
+ },
+ "sableye": {
+  "type": {
+   "Ghost": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "gem-claw hands"
+   },
+   "Dark": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "sableyemega": {
+  "type": {
+   "Ghost": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "gem-claw hands"
+   },
+   "Dark": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "psyduck": {
+  "type": {
+   "Psychic": {
+    "bones": [
+     "head"
+    ],
+    "offset": [
+     0.2911,
+     -0.01,
+     0.1906
+    ],
+    "note": "the forehead"
+   }
+  }
+ },
+ "golduck": {
+  "type": {
+   "Psychic": {
+    "bones": [
+     "Head"
+    ],
+    "offset": [
+     0.3183,
+     0.0052,
+     0.1316
+    ],
+    "note": "the forehead"
+   }
+  }
+ },
+ "dodrio": {
+  "default": {
+   "bones": [
+    "head_a",
+    "head_b",
+    "head_c"
+   ],
+   "alt": true,
+   "offsets": [
+    [
+     0.1187,
+     0,
+     0.1553
+    ],
+    [
+     0.1457,
+     0.0155,
+     0.1543
+    ],
+    [
+     0.146,
+     -0.0148,
+     0.1546
+    ]
+   ],
+   "note": "each head takes a turn"
+  }
+ },
+ "gallademega": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ]
+   }
+  }
+ },
+ "hypno": {
+  "type": {
+   "Psychic": {
+    "bones": [
+     "left_hand"
+    ],
+    "note": "the pendulum hand (its left)"
+   }
+  }
+ },
+ "dusknoir": {
+  "type": {
+   "Ghost": {
+    "bones": [
+     "LHand1",
+     "RHand1"
+    ],
+    "alt": true
+   },
+   "Dark": {
+    "bones": [
+     "LHand1",
+     "RHand1"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "dusclops": {
+  "type": {
+   "Ghost": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   },
+   "Dark": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "darkrai": {
+  "type": {
+   "Ghost": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   },
+   "Dark": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "banette": {
+  "type": {
+   "Ghost": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   },
+   "Dark": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "golurk": {
+  "type": {
+   "Ghost": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   },
+   "Dark": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "machamp": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "machoke": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "machop": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "EffHand02",
+     "EffHand01"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "hitmonchan": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "left_hand",
+     "right_hand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "hitmontop": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "medicham": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "medichammega": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "meditite": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "mienshao": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "mienfoo": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "hariyama": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "makuhita": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "conkeldurr": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "gurdurr": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "timburr": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "zeraora": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "left_hand",
+     "right_hand"
+    ],
+    "alt": true
+   },
+   "Electric": {
+    "bones": [
+     "left_hand",
+     "right_hand"
+    ],
+    "alt": true,
+    "note": "plasma from the fists"
+   }
+  }
+ },
+ "marshadow": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "left_hand",
+     "right_hand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "blaziken": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "blazikenmega": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHandSub",
+     "RHandSub"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "poliwrath": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "left_hand",
+     "right_hand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "primeape": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "toxicroak": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "infernape": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "annihilape": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "left_hand_087",
+     "right_hand_0100"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "sawk": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "throh": {
+  "type": {
+   "Fighting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "Focus Blast / Aura Sphere from the fists"
+   }
+  }
+ },
+ "reuniclus": {
+  "type": {
+   "Psychic": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "beheeyem": {
+  "type": {
+   "Psychic": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "elgyem": {
+  "type": {
+   "Psychic": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "shiftry": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.7002,
+      -0.0728,
+      0.0014
+     ],
+     [
+      0.704,
+      -0.0266,
+      0.0014
+     ]
+    ],
+    "note": "the leaf fans"
+   }
+  }
+ },
+ "nuzleaf": {
+  "category": {
+   "Special": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.1607,
+      -0.0184,
+      -0.0537
+     ],
+     [
+      0.2492,
+      0.008,
+      0.0338
+     ]
+    ],
+    "note": "the leaf fans"
+   }
+  }
+ },
+ "roserade": {
+  "type": {
+   "Grass": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "the rose bouquets"
+   },
+   "Poison": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "hatterene": {
+  "type": {
+   "Psychic": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   },
+   "Fairy": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "hattrem": {
+  "type": {
+   "Psychic": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   },
+   "Fairy": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "greninja": {
+  "type": {
+   "Water": {
+    "bones": [
+     "left_hand_24",
+     "right_hand_36"
+    ],
+    "alt": true,
+    "note": "water shuriken in the hands"
+   },
+   "Dark": {
+    "bones": [
+     "left_hand_24",
+     "right_hand_36"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "delphox": {
+  "category": {
+   "Special": {
+    "bones": [
+     "RHand"
+    ],
+    "offset": [
+     0.1511,
+     0.031,
+     0.0305
+    ],
+    "note": "the stick in the right hand"
+   }
+  }
+ },
+ "inteleon": {
+  "category": {
+   "Special": {
+    "bones": [
+     "RHandSub"
+    ],
+    "offset": [
+     0.3534,
+     -0.0373,
+     0.0876
+    ],
+    "note": "finger gun"
+   }
+  }
+ },
+ "cinderace": {
+  "move": {
+   "pyroball": {
+    "bones": [
+     "RFoot"
+    ],
+    "note": "kicked ball of fire"
+   }
+  }
+ },
+ "magmortar": {
+  "type": {
+   "Fire": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.1873,
+      0.0028,
+      0.0807
+     ],
+     [
+      0.1873,
+      -0.0028,
+      0.0807
+     ]
+    ],
+    "note": "arm cannons"
+   },
+   "Electric": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.1873,
+      0.0028,
+      0.0807
+     ],
+     [
+      0.1873,
+      -0.0028,
+      0.0807
+     ]
+    ]
+   }
+  }
+ },
+ "golem": {
+  "type": {
+   "Rock": {
+    "bones": [
+     "left_hand",
+     "right_hand"
+    ],
+    "alt": true,
+    "note": "Rock Wrecker out of the hands"
+   }
+  }
+ },
+ "graveler": {
+  "type": {
+   "Rock": {
+    "bones": [
+     "left_hand_a",
+     "right_hand_a"
+    ],
+    "alt": true,
+    "note": "Rock Wrecker out of the hands"
+   }
+  }
+ },
+ "geodude": {
+  "type": {
+   "Rock": {
+    "bones": [
+     "left_hand",
+     "right_hand"
+    ],
+    "alt": true,
+    "note": "Rock Wrecker out of the hands"
+   }
+  }
+ },
+ "rhyperior": {
+  "type": {
+   "Rock": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.8024,
+      -0.0577,
+      0.2811
+     ],
+     [
+      0.8024,
+      0.0577,
+      0.2811
+     ]
+    ],
+    "note": "arm cannon holes"
+   }
+  },
+  "move": {
+   "rockwrecker": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.8024,
+      -0.0577,
+      0.2811
+     ],
+     [
+      0.8024,
+      0.0577,
+      0.2811
+     ]
+    ]
+   }
+  }
+ },
+ "flowery": {
+  "category": {
+   "Special": {
+    "bones": [
+     "ValveBiped.Anim_Attachment_LH",
+     "ValveBiped.Anim_Attachment_RH"
+    ],
+    "alt": true,
+    "note": "friendliness pellets from the hands"
+   }
+  }
+ },
+ "beedrill": {
+  "move": {
+   "pinmissile": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.5075,
+      0.0015,
+      0
+     ],
+     [
+      0.5075,
+      -0.0015,
+      0
+     ]
+    ],
+    "note": "stingers on the forearms"
+   },
+   "twineedle": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.5075,
+      0.0015,
+      0
+     ],
+     [
+      0.5075,
+      -0.0015,
+      0
+     ]
+    ],
+    "note": "stingers on the forearms"
+   },
+   "poisonsting": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.5075,
+      0.0015,
+      0
+     ],
+     [
+      0.5075,
+      -0.0015,
+      0
+     ]
+    ],
+    "note": "stingers on the forearms"
+   },
+   "toxicspikes": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.5075,
+      0.0015,
+      0
+     ],
+     [
+      0.5075,
+      -0.0015,
+      0
+     ]
+    ],
+    "note": "stingers on the forearms"
+   }
+  }
+ },
+ "beedrillmega": {
+  "move": {
+   "pinmissile": {
+    "bones": [
+     "LForeArm",
+     "RForeArm"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.8192,
+      -0.0009,
+      -0.0005
+     ],
+     [
+      0.8192,
+      0.0009,
+      -0.0005
+     ]
+    ],
+    "note": "stingers on the forearms"
+   },
+   "twineedle": {
+    "bones": [
+     "LForeArm",
+     "RForeArm"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.8192,
+      -0.0009,
+      -0.0005
+     ],
+     [
+      0.8192,
+      0.0009,
+      -0.0005
+     ]
+    ],
+    "note": "stingers on the forearms"
+   },
+   "poisonsting": {
+    "bones": [
+     "LForeArm",
+     "RForeArm"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.8192,
+      -0.0009,
+      -0.0005
+     ],
+     [
+      0.8192,
+      0.0009,
+      -0.0005
+     ]
+    ],
+    "note": "stingers on the forearms"
+   },
+   "toxicspikes": {
+    "bones": [
+     "LForeArm",
+     "RForeArm"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.8192,
+      -0.0009,
+      -0.0005
+     ],
+     [
+      0.8192,
+      0.0009,
+      -0.0005
+     ]
+    ],
+    "note": "stingers on the forearms"
+   }
+  }
+ },
+ "scyther": {
+  "type": {
+   "Flying": {
+    "bones": [
+     "LForeArm",
+     "RForeArm"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      1.02,
+      0.0017,
+      -0.2826
+     ],
+     [
+      1.02,
+      -0.0017,
+      -0.2826
+     ]
+    ],
+    "note": "scythe blades"
+   },
+   "Bug": {
+    "bones": [
+     "LForeArm",
+     "RForeArm"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      1.02,
+      0.0017,
+      -0.2826
+     ],
+     [
+      1.02,
+      -0.0017,
+      -0.2826
+     ]
+    ]
+   }
+  }
+ },
+ "scizor": {
+  "type": {
+   "Steel": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.5799,
+      0.0012,
+      0.0022
+     ],
+     [
+      0.5799,
+      -0.0012,
+      0.0022
+     ]
+    ],
+    "note": "claws"
+   },
+   "Bug": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.5799,
+      0.0012,
+      0.0022
+     ],
+     [
+      0.5799,
+      -0.0012,
+      0.0022
+     ]
+    ]
+   }
+  }
+ },
+ "scizormega": {
+  "type": {
+   "Steel": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.7363,
+      0.0527,
+      -0.0036
+     ],
+     [
+      0.7364,
+      -0.0561,
+      -0.0036
+     ]
+    ],
+    "note": "claws"
+   },
+   "Bug": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.7363,
+      0.0527,
+      -0.0036
+     ],
+     [
+      0.7364,
+      -0.0561,
+      -0.0036
+     ]
+    ]
+   }
+  }
+ },
+ "dedenne": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "Head",
+     "Head"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.0138,
+      -0.0755,
+      0.0205
+     ],
+     [
+      0.0138,
+      0.0755,
+      0.0206
+     ]
+    ],
+    "note": "cheek pouches"
+   }
+  }
+ },
+ "pikachu": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "Head_9",
+     "Head_9"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.1059,
+      0.039,
+      0.0266
+     ],
+     [
+      -0.0816,
+      0.039,
+      0.0726
+     ]
+    ],
+    "note": "cheek pouches"
+   }
+  }
+ },
+ "pichu": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "Head",
+     "Head"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.0431,
+      -0.0801,
+      0.0405
+     ],
+     [
+      0.0509,
+      0.0834,
+      0.0363
+     ]
+    ],
+    "note": "cheek pouches"
+   }
+  }
+ },
+ "raichu": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "head",
+     "head"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.067,
+      -0.1472,
+      0.1033
+     ],
+     [
+      0.067,
+      0.1472,
+      0.1033
+     ]
+    ],
+    "note": "cheek pouches"
+   }
+  }
+ },
+ "plusle": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "Head",
+     "Head"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.0461,
+      -0.075,
+      0.0223
+     ],
+     [
+      0.0452,
+      0.0761,
+      0.0185
+     ]
+    ],
+    "note": "cheek pouches"
+   }
+  }
+ },
+ "minun": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "Head",
+     "Head"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.0452,
+      -0.0761,
+      0.0185
+     ],
+     [
+      0.0461,
+      0.075,
+      0.0223
+     ]
+    ],
+    "note": "cheek pouches"
+   }
+  }
+ },
+ "pachirisu": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "Head",
+     "Head"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.0498,
+      -0.0821,
+      0.0236
+     ],
+     [
+      0.0444,
+      0.0814,
+      0.022
+     ]
+    ],
+    "note": "cheek pouches"
+   }
+  }
+ },
+ "emolga": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "Head",
+     "Head"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.0418,
+      -0.0933,
+      0.0257
+     ],
+     [
+      0.0441,
+      0.087,
+      0.0419
+     ]
+    ],
+    "note": "cheek pouches"
+   }
+  }
+ },
+ "mareep": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "Tail4"
+    ],
+    "offset": [
+     0.1699,
+     -0.0013,
+     -0.0028
+    ],
+    "note": "tail orb"
+   }
+  }
+ },
+ "flaaffy": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "Tail4"
+    ],
+    "offset": [
+     0.177,
+     -0.0014,
+     -0.005
+    ],
+    "note": "tail orb"
+   }
+  }
+ },
+ "ampharos": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "Tail5"
+    ],
+    "offset": [
+     0.1843,
+     0.0013,
+     -0.0005
+    ],
+    "note": "tail orb"
+   }
+  }
+ },
+ "ampharosmega": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "Tail8"
+    ],
+    "offset": [
+     0.1014,
+     0,
+     0.0111
+    ],
+    "note": "tail orb"
+   }
+  }
+ },
+ "zekrom": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "Hips"
+    ],
+    "offset": [
+     0.6804,
+     -0.5668,
+     -3.075
+    ],
+    "note": "tail turbine: the rearmost point of the body"
+   }
+  }
+ },
+ "electivire": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "LTail7",
+     "RTail7"
+    ],
+    "alt": true,
+    "note": "prongs at the tail tips"
+   }
+  }
+ },
+ "electabuzz": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "left_hand",
+     "right_hand"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "magnemite": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.1767,
+      -0.07424,
+      0.01036
+     ],
+     [
+      0.1767,
+      0.07424,
+      0.01036
+     ]
+    ],
+    "note": "the two magnets"
+   },
+   "Steel": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.1767,
+      -0.07424,
+      0.01036
+     ],
+     [
+      0.1767,
+      0.07424,
+      0.01036
+     ]
+    ]
+   }
+  }
+ },
+ "magneton": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "LArmA",
+     "RArmA",
+     "LArmB",
+     "RArmB",
+     "LArmC",
+     "RArmC"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.2313,
+      0.09339,
+      -0.0269
+     ],
+     [
+      0.2313,
+      -0.09339,
+      -0.0269
+     ],
+     [
+      0.2313,
+      0.0934,
+      -0.0269
+     ],
+     [
+      0.2313,
+      -0.0934,
+      -0.0269
+     ],
+     [
+      0.2313,
+      0.0934,
+      -0.0269
+     ],
+     [
+      0.2313,
+      -0.0934,
+      -0.0269
+     ]
+    ],
+    "note": "the six magnets"
+   }
+  }
+ },
+ "magnezone": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "LHandSub",
+     "RHandSub"
+    ],
+    "alt": true,
+    "note": "side magnets"
+   },
+   "Steel": {
+    "bones": [
+     "LHandSub",
+     "RHandSub"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "exeggutor": {
+  "default": {
+   "bones": [
+    "head_a",
+    "head_b",
+    "head_c"
+   ],
+   "alt": true,
+   "offsets": [
+    [
+     0.3551,
+     0,
+     0.0723
+    ],
+    [
+     0.2172,
+     -0.1723,
+     0.0956
+    ],
+    [
+     0.2048,
+     -0.1496,
+     -0.1185
+    ]
+   ],
+   "note": "each head takes a turn"
+  }
+ },
+ "cloyster": {
+  "default": {
+   "bones": [
+    "Head"
+   ],
+   "offset": [
+    0.3862,
+    0.0005,
+    0
+   ],
+   "note": "the shell opening"
+  }
+ },
+ "blastoise": {
+  "type": {
+   "Water": {
+    "bones": [
+     "LFeelerC",
+     "RFeelerC"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.1789,
+      0.0018,
+      -0.0506
+     ],
+     [
+      0.1789,
+      -0.0018,
+      -0.0506
+     ]
+    ],
+    "note": "shell cannons, alternating"
+   }
+  },
+  "move": {
+   "flashcannon": {
+    "bones": [
+     "LFeelerC",
+     "RFeelerC"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.1789,
+      0.0018,
+      -0.0506
+     ],
+     [
+      0.1789,
+      -0.0018,
+      -0.0506
+     ]
+    ]
+   },
+   "hydrocannon": {
+    "bones": [
+     "LFeelerC",
+     "RFeelerC"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.1789,
+      0.0018,
+      -0.0506
+     ],
+     [
+      0.1789,
+      -0.0018,
+      -0.0506
+     ]
+    ]
+   },
+   "hydropump": {
+    "bones": [
+     "LFeelerC",
+     "RFeelerC"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.1789,
+      0.0018,
+      -0.0506
+     ],
+     [
+      0.1789,
+      -0.0018,
+      -0.0506
+     ]
+    ]
+   },
+   "waterpulse": {
+    "bones": [
+     "LFeelerC",
+     "RFeelerC"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.1789,
+      0.0018,
+      -0.0506
+     ],
+     [
+      0.1789,
+      -0.0018,
+      -0.0506
+     ]
+    ]
+   },
+   "surf": {
+    "bones": [
+     "LFeelerC",
+     "RFeelerC"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.1789,
+      0.0018,
+      -0.0506
+     ],
+     [
+      0.1789,
+      -0.0018,
+      -0.0506
+     ]
+    ]
+   }
+  }
+ },
+ "blastoisemega": {
+  "type": {
+   "Water": {
+    "bones": [
+     "FeelerB2",
+     "LFeelerA3",
+     "RFeelerA3"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.2835,
+      0,
+      -0.1511
+     ],
+     [
+      0.117,
+      -0.0946,
+      -0.0141
+     ],
+     [
+      0.117,
+      0.0946,
+      -0.0141
+     ]
+    ],
+    "note": "back cannon + two forearm cannons, in turn"
+   }
+  },
+  "move": {
+   "flashcannon": {
+    "bones": [
+     "FeelerB2",
+     "LFeelerA3",
+     "RFeelerA3"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.2835,
+      0,
+      -0.1511
+     ],
+     [
+      0.117,
+      -0.0946,
+      -0.0141
+     ],
+     [
+      0.117,
+      0.0946,
+      -0.0141
+     ]
+    ]
+   },
+   "hydrocannon": {
+    "bones": [
+     "FeelerB2",
+     "LFeelerA3",
+     "RFeelerA3"
+    ],
+    "alt": true,
+    "offsets": [
+     [
+      0.2835,
+      0,
+      -0.1511
+     ],
+     [
+      0.117,
+      -0.0946,
+      -0.0141
+     ],
+     [
+      0.117,
+      0.0946,
+      -0.0141
+     ]
+    ]
+   }
+  }
+ },
+ "bulbasaur": {
+  "type": {
+   "Grass": {
+    "bones": [
+     "Spine2_49"
+    ],
+    "offset": [
+     -0.0008621,
+     -7.843e-8,
+     -0.005045
+    ],
+    "note": "the bulb"
+   }
+  }
+ },
+ "ivysaur": {
+  "type": {
+   "Grass": {
+    "bones": [
+     "Spine2"
+    ],
+    "offset": [
+     -0.0396,
+     0.0037,
+     -0.8694
+    ],
+    "note": "the bulb / flower on the back"
+   }
+  }
+ },
+ "venusaur": {
+  "type": {
+   "Grass": {
+    "bones": [
+     "Spine2"
+    ],
+    "offset": [
+     0.2853,
+     0.0128,
+     -1.118
+    ],
+    "note": "the bulb / flower on the back"
+   }
+  }
+ },
+ "venusaurmega": {
+  "type": {
+   "Grass": {
+    "bones": [
+     "Spine2"
+    ],
+    "offset": [
+     0.0555,
+     0.0126,
+     -1.496
+    ],
+    "note": "the bulb / flower on the back"
+   }
+  }
+ },
+ "typhlosion": {
+  "move": {
+   "eruption": {
+    "bones": [
+     "Neck2"
+    ],
+    "offset": [
+     0.0101,
+     -0.0234,
+     -0.2438
+    ],
+    "note": "the neck flames"
+   },
+   "heatwave": {
+    "bones": [
+     "Neck2"
+    ],
+    "offset": [
+     0.0101,
+     -0.0234,
+     -0.2438
+    ],
+    "note": "the neck flames"
+   },
+   "lavaplume": {
+    "bones": [
+     "Neck2"
+    ],
+    "offset": [
+     0.0101,
+     -0.0234,
+     -0.2438
+    ],
+    "note": "the neck flames"
+   },
+   "overheat": {
+    "bones": [
+     "Neck2"
+    ],
+    "offset": [
+     0.0101,
+     -0.0234,
+     -0.2438
+    ],
+    "note": "the neck flames"
+   },
+   "blastburn": {
+    "bones": [
+     "Neck2"
+    ],
+    "offset": [
+     0.0101,
+     -0.0234,
+     -0.2438
+    ],
+    "note": "the neck flames"
+   },
+   "inferno": {
+    "bones": [
+     "Neck2"
+    ],
+    "offset": [
+     0.0101,
+     -0.0234,
+     -0.2438
+    ],
+    "note": "the neck flames"
+   },
+   "mysticalfire": {
+    "bones": [
+     "Neck2"
+    ],
+    "offset": [
+     0.0101,
+     -0.0234,
+     -0.2438
+    ],
+    "note": "the neck flames"
+   },
+   "flamethrower": {
+    "bones": [
+     "Neck2"
+    ],
+    "offset": [
+     0.0101,
+     -0.0234,
+     -0.2438
+    ],
+    "note": "the neck flames"
+   },
+   "fireblast": {
+    "bones": [
+     "Neck2"
+    ],
+    "offset": [
+     0.0101,
+     -0.0234,
+     -0.2438
+    ],
+    "note": "the neck flames"
+   }
+  }
+ },
+ "quilava": {
+  "move": {
+   "eruption": {
+    "bones": [
+     "Spine2"
+    ],
+    "offset": [
+     0.1621,
+     0,
+     -0.1008
+    ],
+    "note": "back flames"
+   },
+   "heatwave": {
+    "bones": [
+     "Spine2"
+    ],
+    "offset": [
+     0.1621,
+     0,
+     -0.1008
+    ],
+    "note": "back flames"
+   },
+   "lavaplume": {
+    "bones": [
+     "Spine2"
+    ],
+    "offset": [
+     0.1621,
+     0,
+     -0.1008
+    ],
+    "note": "back flames"
+   },
+   "overheat": {
+    "bones": [
+     "Spine2"
+    ],
+    "offset": [
+     0.1621,
+     0,
+     -0.1008
+    ],
+    "note": "back flames"
+   },
+   "inferno": {
+    "bones": [
+     "Spine2"
+    ],
+    "offset": [
+     0.1621,
+     0,
+     -0.1008
+    ],
+    "note": "back flames"
+   }
+  }
+ },
+ "espeon": {
+  "type": {
+   "Psychic": {
+    "bones": [
+     "Head"
+    ],
+    "offset": [
+     0.1819,
+     0,
+     0.0195
+    ],
+    "note": "forehead gem"
+   }
+  }
+ },
+ "chinchou": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "LFeeler9",
+     "RFeeler9"
+    ],
+    "alt": true,
+    "note": "the lure bulbs"
+   }
+  }
+ },
+ "lanturn": {
+  "type": {
+   "Electric": {
+    "bones": [
+     "HairA6"
+    ],
+    "note": "the lure"
+   }
+  }
+ },
+ "vileplume": {
+  "type": {
+   "Grass": {
+    "bones": [
+     "head"
+    ],
+    "offset": [
+     0.2338,
+     0,
+     -0.0014
+    ],
+    "note": "the flower on the head"
+   }
+  }
+ },
+ "gloom": {
+  "type": {
+   "Grass": {
+    "bones": [
+     "head"
+    ],
+    "offset": [
+     0.1829,
+     -0.0043,
+     0.0739
+    ],
+    "note": "the flower on the head"
+   }
+  }
+ },
+ "dragapult": {
+  "move": {
+   "dragondarts": {
+    "bones": [
+     "HornA",
+     "HornD"
+    ],
+    "alt": true,
+    "note": "darts leave the horn tubes"
+   }
+  }
+ },
+ "hydreigon": {
+  "type": {
+   "Dark": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true,
+    "note": "the two arm heads"
+   },
+   "Dragon": {
+    "bones": [
+     "LHand",
+     "RHand"
+    ],
+    "alt": true
+   }
+  }
+ },
+ "genesect": {
+  "default": {
+   "bones": [
+    "Spine"
+   ],
+   "offset": [
+    0.4914,
+    -0.0247,
+    -0.5791
+   ],
+   "note": "Techno cannon on the back"
+  }
+ },
+ "volcanion": {
+  "type": {
+   "Water": {
+    "bones": [
+     "Spine"
+    ],
+    "offset": [
+     0.4684,
+     -0.022,
+     -0.8095
+    ],
+    "note": "steam cannons on the back"
+   },
+   "Fire": {
+    "bones": [
+     "Spine"
+    ],
+    "offset": [
+     0.4684,
+     -0.022,
+     -0.8095
+    ]
+   }
+  }
+ },
+ "chandelure": {
+  "type": {
+   "Fire": {
+    "bones": [
+     "LHandA05",
+     "RHandA05"
+    ],
+    "alt": true,
+    "note": "flames on the arms"
+   },
+   "Ghost": {
+    "bones": [
+     "LHandA05",
+     "RHandA05"
+    ],
+    "alt": true
+   }
+  }
+ }
+}

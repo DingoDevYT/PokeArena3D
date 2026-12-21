@@ -374,7 +374,12 @@ SettingsScene.draw = function () {
   zaCredits(); hint(''); backButton(() => setScene(this.back || MenuScene));
 };
 
-function zaCredits() { const s = S(); text('Icons: game-icons.net (CC BY 3.0), Phosphor Icons (MIT), type icons by duiker101', Math.max(26, VW * 0.04), VH - Math.max(26, 34 * s), Math.max(10, 12 * s), ZA.mute, 'left', null, 'Silkscreen'); }
+function zaCredits() {
+  const s = S(), x = Math.max(26, VW * 0.04), sz = Math.max(10, 12 * s), y = VH - Math.max(26, 34 * s);
+  text('Icons: game-icons.net (CC BY 3.0), Phosphor Icons (MIT), type icons by duiker101', x, y, sz, ZA.mute, 'left', null, 'Silkscreen');
+  // CC-BY arena models (full list with links in CREDITS.txt)
+  text('Models: "Fountain" by Poly by Google, "Parasol" by Zsky, "Red/White Beach Umbrella" and "Orange Chaise Lounge Chair" by S. Paul Michael (CC BY); CC0 assets by Quaternius, Kay Lousberg, iPoly3D, Voxel_dev', x, y - sz * 1.5, sz, ZA.mute, 'left', null, 'Silkscreen');
+}
 const _ControlsDraw = ControlsScene.draw; ControlsScene.draw = function () { _ControlsDraw.call(this); zaCredits(); };
 
 const _LoadingScene = LoadingScene;

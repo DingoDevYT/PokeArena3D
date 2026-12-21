@@ -1,6 +1,8 @@
 import { Color, DataTexture, Mesh, MeshToonNodeMaterial, NearestFilter, RedFormat, type Material, type MeshStandardMaterial, type Object3D, type Texture } from 'three/webgpu';
 import { float, materialColor, mix, normalView, positionView, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 
+import { fxMaterial, type FxSpec } from './fxmat';
+
 export const materials = (mesh: Mesh): Material[] => (Array.isArray(mesh.material) ? mesh.material : [mesh.material]);
 
 // 3-band ramp (shadow, mid, lit) sampled nearest: the hard cel steps.
@@ -26,7 +28,7 @@ export interface ToonFx {
 /* Character look: cel-shaded albedo, a fresnel rim that separates the body from the arena, and battle-driven glow.
    Everything battle-driven goes through emissive (additive), so the albedo path (and the eye-atlas UV scrolling of
    EyeController, which moves map.offset) stays three's own. */
-export function toonifyCharacter(root: Object3D): ToonFx {
+export function toonifyCharacter(root: Object3D, fxOf?: (matName: string) => FxSpec | null): ToonFx {
   const fx: ToonFx = {
     flash: uniform(0), tint: uniform(new Color(0, 0, 0)), tintAmt: uniform(0),
     rim: uniform(new Color(1, 0.97, 0.9)), rimAmt: uniform(0.32), fade: uniform(1),
@@ -43,6 +45,9 @@ export function toonifyCharacter(root: Object3D): ToonFx {
     const conv = (m: Material) => {
       const hit = made.get(m); if (hit) return hit;
       const s = m as MeshStandardMaterial;
+      // flames and smoke: the living effect material (fxmat.ts) instead of the cel body; they cast no shadow
+      const spec = fxOf?.(s.name);
+      if (spec) { mesh.geometry.computeBoundingBox(); const bb = mesh.geometry.boundingBox!; const e = fxMaterial(spec, fx, s.name, { lo: bb.min.toArray(), hi: bb.max.toArray() }); made.set(m, e); return e; }
       const t = new MeshToonNodeMaterial({
         map: s.map ?? null, color: s.color?.clone() ?? new Color(1, 1, 1), gradientMap: toonRamp(),
         transparent: s.transparent, opacity: s.opacity ?? 1, alphaTest: s.alphaTest ?? 0, side: s.side,
@@ -66,9 +71,10 @@ export function toonifyCharacter(root: Object3D): ToonFx {
       return t;
     };
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(conv) : conv(mesh.material);
+    if (materials(mesh).some((x) => x.userData.fx)) mesh.castShadow = false;
   });
   // fading needs blending; opaque materials switch to transparent only while fade < 1 (setFade)
-  (fx as ToonFx & { mats: Material[] }).mats = [...made.values()];
+  (fx as ToonFx & { mats: Material[] }).mats = [...made.values()].filter((x) => !x.userData.fx);   // effects are always blended
   return fx;
 }
 
@@ -99,5 +105,6 @@ export function toonifyProp(root: Object3D, opts: { outline?: boolean; shadows?:
       return t;
     };
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(conv) : conv(mesh.material);
+    if (materials(mesh).some((x) => x.userData.fx)) mesh.castShadow = false;
   });
 }

@@ -7,6 +7,7 @@ import { autoRig, hasSkeleton, hideEffectMeshes, type Arch } from './anim/autoRi
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { loadGameFreakClips } from './anim/gameFreakClips';
 import { borrowClips } from './anim/borrow';
+import { fxFor } from './fxmat';
 import { AnimationController } from './anim/AnimationController';
 import { EyeController } from './anim/EyeController';
 import { materials, toonifyCharacter, type ToonFx } from './toon';
@@ -303,7 +304,7 @@ export async function spawnModel(id: string, height?: number): Promise<Model> {
   const copies = new Map<Material, Material>();
   const own = (m: Material) => copies.get(m) ?? copies.set(m, cloneMat(m)).get(m)!;
   model.traverse((o) => { const mesh = o as Mesh; if (mesh.isMesh) mesh.material = Array.isArray(mesh.material) ? mesh.material.map(own) : own(mesh.material); });
-  const fx = toonifyCharacter(model);
+  const fx = toonifyCharacter(model, (name) => fxFor(sp.dex, name));
   const extra = await megaClips(id, clips), lent = new Set(extra.map(clipName));
   const anim = new AnimationController(model, extra.length ? [...clips.filter((c) => !lent.has(clipName(c))), ...extra] : clips);
   if (anim.idleName) { anim.play(anim.idleName); anim.mixer.update(0); }

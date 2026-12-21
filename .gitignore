@@ -41,6 +41,7 @@ tools/*
 !tools/sim-mega.mjs
 !tools/sim-countdown.mjs
 !tools/sim-damage.mjs
+!tools/fx-colors.mjs
 !tools/sim-balance.mjs
 !tools/balance-check.mjs
 # --- tools/deploy-ignore.mjs: models the game never loads (generated) ---

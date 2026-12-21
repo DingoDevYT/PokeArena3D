@@ -286,6 +286,7 @@ if (q.get('glb')) {
     else (window as unknown as { stripAllDone: boolean }).stripAllDone = true;
   }
 } else if (q.get('megas') === null) {
+  { const { loadSvIndex } = await import('./engine/models'); await loadSvIndex(); } // each species' file, as the game picks it at boot
   scene.add(new GridHelper(10, 20, 0x667788, 0x3a4250));
   const spDiv = document.getElementById('sp')!, clipDiv = document.getElementById('clips')!;
   const show = async (id: string) => {

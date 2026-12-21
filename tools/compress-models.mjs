@@ -5,7 +5,7 @@
 //   node tools/compress-models.mjs <glb files...>      (paths under public/models)
 import fs from 'node:fs';
 import path from 'node:path';
-import { NodeIO } from '@gltf-transform/core';
+import { NodeIO, PropertyType } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune, quantize, resample } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
@@ -31,7 +31,9 @@ for (const f of process.argv.slice(2)) {
   // draco in, meshopt out: drop the draco extension so the writer doesn't re-encode with it
   for (const e of doc.getRoot().listExtensionsUsed()) if (e.extensionName === 'KHR_draco_mesh_compression') e.dispose();
   await doc.transform(
-    prune(), dedup(), resample(),
+    // never dedup MATERIALS: HOME / original rigs bind textures by material name, and their materials are all blank
+    // (identical) until models.ts binds them, so a material dedup collapses every part onto one name (one texture)
+    prune(), dedup({ propertyTypes: [PropertyType.ACCESSOR, PropertyType.MESH, PropertyType.TEXTURE, PropertyType.SKIN] }), resample(),
     quantize({ pattern: /^(NORMAL|TANGENT|JOINTS_\d|WEIGHTS_\d)$/, quantizeNormal: 10 }),
     meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
   );

@@ -50,11 +50,14 @@ export class Portrait {
   private rel = new Vector3();      // eased head centre relative to the body's position
   private hold = new Vector3();     // the head where the faint began
   private faintT = -1;
+  private roll = 0;
   private hurtK = 0;
   private lastFlash = 0;
   private type = '';
   private tmpA = new Vector3();
   private tmpB = new Vector3();
+  private tmpC = new Vector3();
+  private F = 1;
   private look = new Vector3();
   private dir = new Vector3();
   private vp = new Vector4();
@@ -124,10 +127,10 @@ export class Portrait {
 
   private R?: Renderer['renderer'];
 
-  /* No warm-up pass. Both ways tried - drawing throwaway copies of the species into the tile target during load(), and
-     compileAsync on the battle's own copy before the fight shows - left the real body skinned wrong in this pass (a
-     tiny body far off, for seconds or for good), while drawing it cold compiles in a frame or two, during the send-out.
-     `draws` gates the composite meanwhile, so the tile shows its backdrop alone rather than a half-drawn frame. */
+  /* No warm-up pass: drawn cold, every body tested (HOME, Scarlet/Violet, Pokemon-3D-api, Flowery) made its draws on its
+     very first head-cam frame, during the send-out flash. (compileAsync can't help anyway: called with a render target
+     set, it puts that target back on the renderer between its awaits, and the main view then draws into the tile.)
+     `draws` still gates the composite, so a frame whose pipelines aren't ready shows the backdrop alone. */
 
   /** After the main view's render: draw the head-cam into the HUD tile, if the HUD shows one. Returns whether it drew. */
   draw(Rn: Renderer, mon: MonView | undefined, b: Battle, dt: number): boolean {
@@ -154,8 +157,13 @@ export class Portrait {
     if (m.fainted) {
       if (this.faintT < 0) { this.faintT = 0; this.hold.copy(this.rel); }
       this.faintT += dt;
-      // follow the toppling head most of the way down, then hold on the downed face
-      if (this.faintT < 1.35) this.rel.lerp(rel.sub(this.hold).multiplyScalar(0.9).add(this.hold), 1 - Math.exp(-dt * 6));
+      // follow the toppling head part of the way down, then hold: the body falls through the frame, the face stays in it
+      // (never further than ~0.22 of the frame from the middle: a long neck swings Charizard's head a body length)
+      if (this.faintT < 2.2) { // a flier keeps dropping after the topple
+        const goal = this.tmpC.copy(rel).sub(this.hold).multiplyScalar(0.65).add(this.hold), off = goal.distanceTo(rel), lim = 0.22 * this.F;
+        if (off > lim) goal.sub(rel).multiplyScalar(lim / off).add(rel);
+        this.rel.lerp(goal, 1 - Math.exp(-dt * 10));
+      }
     } else {
       this.faintT = -1;
       if (snap) { this.rel.copy(rel); this.yaw = mon.root.rotation.y; }
@@ -166,7 +174,7 @@ export class Portrait {
     }
     // frame the head and shoulders: about 4.6 head radii tall, kept sane for tiny heads on big bodies and vice versa;
     // a body that is all head (no head bone) is framed whole
-    const F = head.kind === 'body' ? clamp(head.r * 2.3, 0.3 * H, 1.15 * H) : clamp(head.r * 4.6, 0.3 * H, 1.0 * H), dist = (F * 0.5) / Math.tan((FOV * Math.PI) / 360);
+    const F = (this.F = head.kind === 'body' ? clamp(head.r * 2.3, 0.3 * H, 1.15 * H) : clamp(head.r * 4.6, 0.3 * H, 1.0 * H)), dist = (F * 0.5) / Math.tan((FOV * Math.PI) / 360);
     // eyes a little above the middle, but low enough that the crown (horns, ears) stays in, within reason
     this.look.copy(this.rel).add(rootW);
     this.look.y += Math.max(-F * (head.kind === 'eyes' ? 0.11 : head.kind === 'bone' ? 0.06 : 0), Math.min(F * 0.2, head.top + F * 0.05 - F * 0.5));
@@ -174,6 +182,9 @@ export class Portrait {
     this.dir.set(lx * cy + lz * sy, Math.sin(EL), -lx * sy + lz * cy);
     this.cam.position.copy(this.look).addScaledVector(this.dir, dist);
     this.cam.lookAt(this.look);
+    // on a faint, roll part-way with the body so the downed face isn't left lying on its side
+    this.roll += ((m.fainted ? 0.4 * mod.body.rotation.z : 0) - this.roll) * (snap ? 1 : 1 - Math.exp(-dt * 6));
+    if (this.roll) this.cam.rotateZ(this.roll);
     this.cam.near = Math.max(0.02, dist - H * 2); this.cam.far = dist + H * 3;
     this.cam.aspect = rect.w / rect.h;
     this.cam.updateProjectionMatrix();

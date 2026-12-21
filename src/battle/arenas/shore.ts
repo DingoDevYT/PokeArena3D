@@ -1,8 +1,9 @@
-import { CylinderGeometry, Mesh, MeshStandardNodeMaterial, PlaneGeometry, SphereGeometry, type Node, type Scene } from 'three/webgpu';
+import { Mesh, MeshStandardNodeMaterial, PlaneGeometry, SphereGeometry, type Node, type Scene } from 'three/webgpu';
 import { float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionWorld, sin, smoothstep, time, vec2, vec3 } from 'three/tsl';
 import { instanceProps, loadProps, type Placement } from '../../world/props';
+import { loadAssets } from '../../world/assets';
 import { fbm } from '../../world/noise';
-import { chains, done, fog, hex, lights, ownCopy, particles, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
+import { chainModels, done, fog, hex, lights, ownCopy, particles, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
 
 /* Tidepool Shore: golden-hour beach. The sea washes in along the north edge (animated swash, foam and wet sand all follow one
    shoreline curve), tide pools are the sim's puddles, sea stacks and bleached driftwood are the cover, dune grass hides.
@@ -154,20 +155,43 @@ export async function buildShore(scene: Scene, ar: any): Promise<ArenaView> {
   root.add(instanceProps(props, place, heightAt));
   { const g = instanceProps(props, far, heightAt); g.traverse((o) => { o.castShadow = false; }); root.add(g); }
 
+  // ---------- palms, beach dressing, a campsite on the west headland ----------
+  const ap = await loadAssets(`${import.meta.env.BASE_URL}world/arena-props.glb`, (m, _src, asset) => {
+    if (asset === 'stack_a' || asset === 'stack_b' || asset === 'stack_c') { m.color.setRGB(1.25, 1.05, 0.85); m.roughness = 0.95; }
+  });
+  const camp = await loadAssets(`${import.meta.env.BASE_URL}world/camp.glb`, (m, src) => { if (/sauce/.test(src.name)) m.emissiveNode = hex('#ff8a2a').mul(0.4); });
+  {
+    const palms: Placement[] = [];
+    for (let i = 0; i < 70; i++) {
+      const x = (R() - 0.5) * 150, z = (R() - 0.5) * 110, d = sdBox(x, z, HX, HZ);
+      if (d < 3 || d > 48 || !onLand(x, z) || z < HZ - 6 && Math.abs(x) < HX + 2.5) continue;
+      palms.push({ name: 'palm', x, z, rot: R() * 6.28, scale: R.range(0.9, 1.6) });
+    }
+    root.add(instanceProps(ap, palms, heightAt));
+    const dress: Placement[] = [
+      { name: 'beach_umbrella', x: HX + 4.5, z: -6, rot: 0.4, scale: 1.2 }, { name: 'lounger', x: HX + 5.4, z: -4.2, rot: -1.9, scale: 1.1 },
+      { name: 'beach_umbrella', x: -HX - 4.8, z: -12, rot: 1.0, scale: 1.2 }, { name: 'lounger', x: -HX - 3.9, z: -10.6, rot: 1.2, scale: 1.1 },
+    ];
+    root.add(instanceProps(ap, dress, heightAt));
+    const cx = -HX - 6.5, cz = 9;
+    root.add(instanceProps(camp, [
+      { name: 'tent', x: cx - 3.2, z: cz - 1.5, rot: 0.9, scale: 1.7 }, { name: 'campfire', x: cx + 1.2, z: cz + 1.0, rot: 0.3, scale: 1 }, { name: 'pot', x: cx + 1.2, z: cz + 1.0, rot: 0.3, scale: 1 },
+    ], heightAt));
+  }
+
   // ---------- gameplay cover ----------
   solids(w, (o, _x, _z, r) => {
-    const name = o.prop === 'stack' ? R.pick(['Rock_Medium_1', 'Rock_Medium_3']) : R.pick(['Rock_Medium_2', 'Rock_Medium_3']);
-    const prop = props.get(name)!, foot = Math.max(prop.box.max.x - prop.box.min.x, prop.box.max.z - prop.box.min.z);
-    const obj = ownCopy(prop, (r * (o.prop === 'stack' ? 2.5 : 2.3)) / foot);
-    if (o.prop === 'stack') obj.scale.y *= 2.3;                                  // sea stacks stand tall
+    if (o.prop === 'stack') { // sea stacks: tall sandstone towers
+      const name = R.pick(['stack_a', 'stack_b']), prop = ap.get(name)!, foot = Math.max(prop.box.max.x - prop.box.min.x, prop.box.max.z - prop.box.min.z);
+      const obj = ownCopy(prop, (r * 2.5) / foot); obj.scale.y *= 1.5; obj.rotation.y = R() * 6.28;
+      return { obj };
+    }
+    const prop = props.get(R.pick(['Rock_Medium_2', 'Rock_Medium_3']))!, foot = Math.max(prop.box.max.x - prop.box.min.x, prop.box.max.z - prop.box.min.z);
+    const obj = ownCopy(prop, (r * 2.3) / foot);
     obj.rotation.y = R() * 6.28;
     return { obj };
   });
-  {
-    const wood = props.get('Dead_Tree_1')?.parts[0].material;
-    const geo = new CylinderGeometry(0.4, 0.46, 1, 14, 1); geo.rotateZ(Math.PI / 2);
-    if (wood) chains(w, 'driftwood', geo, wood, heightAt, 0.38);
-  }
+  chainModels(w, 'driftwood', ap.get('driftwood')!, 2.6, heightAt, { thick: 1.3 });
   tallGrass(w, { lo: '#7d7a2e', mid: '#b4b455', hi: '#efe19a' });
   particles(w, { count: 70, area: [34, 24, 5], mode: 'drift', speed: 0.05, size: [0.05, 0.09], color: '#fff3c9', opacity: 0.55, additive: true, sway: 1.6, y0: 0.4 }); // sunlit sea-spray motes
   return done(w, sun);

@@ -1,6 +1,7 @@
-import { CylinderGeometry, Group, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry, type Scene } from 'three/webgpu';
+import { Group, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry, type Scene } from 'three/webgpu';
 import { float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionLocal, positionWorld, sin, smoothstep, time, vec2, vec3 } from 'three/tsl';
 import { instanceProps, loadProps, type Placement } from '../../world/props';
+import { loadAssets } from '../../world/assets';
 import { fbm } from '../../world/noise';
 import { done, fog, hex, lights, ownCopy, particles, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
 
@@ -131,18 +132,20 @@ export async function buildCrater(scene: Scene, ar: any): Promise<ArenaView> {
   { const g = instanceProps(props, far, heightAt); g.traverse((o) => { o.castShadow = false; }); root.add(g); }
 
   // ---------- gameplay cover ----------
-  const columnMat = new MeshStandardNodeMaterial({ roughness: 0.55, metalness: 0.1 });
-  const hy = positionLocal.y;
-  columnMat.colorNode = mix(hex('#241f27'), hex('#4a414f'), smoothstep(0.0, 1.0, hy.add(0.5).add(mx_noise_float(vec3(positionWorld.xz.mul(4), 2)).mul(0.1))));
+  const ap = await loadAssets(`${import.meta.env.BASE_URL}world/arena-props.glb`, (m, _src, asset) => {
+    if (asset === 'basalt_column') { m.color.setRGB(0.07, 0.062, 0.09); m.roughness = 0.5; m.emissiveNode = hex('#ff5a14').mul(smoothstep(1.0, 0.0, positionLocal.y).mul(0.35)); }
+    else if (asset === 'obsidian_spikes') { m.color.setRGB(0.03, 0.028, 0.04); m.roughness = 0.3; m.metalness = 0.15; m.emissiveNode = hex('#ff6a1c').mul(smoothstep(0.8, 0.0, positionLocal.y).mul(0.6)); }
+  });
   solids(w, (o, _x, _z, r) => {
-    if (o.prop === 'pillar') { // a cluster of hexagonal basalt columns
+    if (o.prop === 'pillar') { // a cluster of basalt columns ringed with obsidian shards
       const g = new Group(), hs = [3.4, 2.4, 2.9, 1.9, 2.2];
       hs.forEach((h, i) => {
-        const a = i === 0 ? 0 : (i / 4) * Math.PI * 2 + 0.4, rr = i === 0 ? 0 : r * 0.62, rad = i === 0 ? r * 0.62 : r * 0.42;
-        const col = new Mesh(new CylinderGeometry(rad, rad * 1.04, h, 6, 1), columnMat);
-        col.position.set(Math.cos(a) * rr, h / 2 - 0.2, Math.sin(a) * rr); col.rotation.y = R() * 1.0;
+        const a = i === 0 ? 0 : (i / 4) * Math.PI * 2 + 0.4, rr = i === 0 ? 0 : r * 0.62, wd = (i === 0 ? r * 1.3 : r * 0.85) / 1.3;
+        const col = ownCopy(ap.get('basalt_column')!, 1);
+        col.scale.set(wd, h / 4.0, wd); col.position.set(Math.cos(a) * rr, -0.2, Math.sin(a) * rr); col.rotation.y = R() * 1.0;
         g.add(col);
       });
+      const sp = ownCopy(ap.get('obsidian_spikes')!, (r * 1.8) / 1.7); sp.position.set(r * 0.5, 0, -r * 0.5); g.add(sp);
       return { obj: g };
     }
     const name = o.prop === 'basalt' ? R.pick(['Rock_Medium_1', 'Rock_Medium_2']) : R.pick(['Rock_Medium_2', 'Rock_Medium_3']);

@@ -1398,5 +1398,656 @@
    }
   ],
   "weather": ""
+ },
+ {
+  "id": "victory",
+  "name": "Victory Road",
+  "desc": "The torch-lit sand chamber of Victory Road. Carved stone pillars for cover, cave pools that soak, moss to hide in.",
+  "preview": "assets/arenas/victory.jpg",
+  "music": "assets/music/hgss-kanto-trainer.mp3",
+  "w": 2720,
+  "h": 2080,
+  "wall": 160,
+  "spawns": [
+   [
+    480,
+    1040
+   ],
+   [
+    2240,
+    1040
+   ]
+  ],
+  "obstacles": [
+   {
+    "kind": "rock",
+    "x": 920,
+    "y": 720,
+    "r": 44,
+    "hp": 1000000000,
+    "prop": "pillarA"
+   },
+   {
+    "kind": "rock",
+    "x": 1800,
+    "y": 1360,
+    "r": 44,
+    "hp": 1000000000,
+    "prop": "pillarA"
+   },
+   {
+    "kind": "rock",
+    "x": 680,
+    "y": 1320,
+    "r": 44,
+    "hp": 1000000000,
+    "prop": "pillarA"
+   },
+   {
+    "kind": "rock",
+    "x": 2040,
+    "y": 760,
+    "r": 44,
+    "hp": 1000000000,
+    "prop": "pillarA"
+   },
+   {
+    "kind": "rock",
+    "x": 360,
+    "y": 560,
+    "r": 44,
+    "hp": 1000000000,
+    "prop": "pillarA"
+   },
+   {
+    "kind": "rock",
+    "x": 2360,
+    "y": 1520,
+    "r": 44,
+    "hp": 1000000000,
+    "prop": "pillarA"
+   },
+   {
+    "kind": "rock",
+    "x": 1160,
+    "y": 1280,
+    "r": 52,
+    "hp": 1000000000,
+    "prop": "pillarB"
+   },
+   {
+    "kind": "rock",
+    "x": 1560,
+    "y": 800,
+    "r": 52,
+    "hp": 1000000000,
+    "prop": "pillarB"
+   },
+   {
+    "kind": "rock",
+    "x": 560,
+    "y": 1480,
+    "r": 52,
+    "hp": 1000000000,
+    "prop": "pillarB"
+   },
+   {
+    "kind": "rock",
+    "x": 2160,
+    "y": 600,
+    "r": 52,
+    "hp": 1000000000,
+    "prop": "pillarB"
+   },
+   {
+    "kind": "rock",
+    "x": 760,
+    "y": 960,
+    "r": 32,
+    "prop": "block"
+   },
+   {
+    "kind": "rock",
+    "x": 1960,
+    "y": 1120,
+    "r": 32,
+    "prop": "block"
+   },
+   {
+    "kind": "rock",
+    "x": 1040,
+    "y": 880,
+    "r": 32,
+    "prop": "block"
+   },
+   {
+    "kind": "rock",
+    "x": 1680,
+    "y": 1200,
+    "r": 32,
+    "prop": "block"
+   },
+   {
+    "kind": "rock",
+    "x": 280,
+    "y": 1320,
+    "r": 32,
+    "prop": "block"
+   },
+   {
+    "kind": "rock",
+    "x": 2440,
+    "y": 760,
+    "r": 32,
+    "prop": "block"
+   },
+   {
+    "kind": "rock",
+    "x": 1240,
+    "y": 520,
+    "r": 32,
+    "prop": "block"
+   },
+   {
+    "kind": "rock",
+    "x": 1480,
+    "y": 1560,
+    "r": 32,
+    "prop": "block"
+   },
+   {
+    "kind": "puddle",
+    "x": 1440,
+    "y": 480,
+    "r": 136,
+    "prop": "pond"
+   },
+   {
+    "kind": "puddle",
+    "x": 1280,
+    "y": 1600,
+    "r": 136,
+    "prop": "pond"
+   },
+   {
+    "kind": "puddle",
+    "x": 800,
+    "y": 1640,
+    "r": 104,
+    "prop": "pond"
+   },
+   {
+    "kind": "puddle",
+    "x": 1920,
+    "y": 440,
+    "r": 104,
+    "prop": "pond"
+   },
+   {
+    "kind": "grass",
+    "x": 400,
+    "y": 400,
+    "r": 160
+   },
+   {
+    "kind": "grass",
+    "x": 2320,
+    "y": 1680,
+    "r": 160
+   },
+   {
+    "kind": "grass",
+    "x": 1040,
+    "y": 1680,
+    "r": 128
+   },
+   {
+    "kind": "grass",
+    "x": 1680,
+    "y": 400,
+    "r": 128
+   },
+   {
+    "kind": "grass",
+    "x": 280,
+    "y": 920,
+    "r": 112
+   },
+   {
+    "kind": "grass",
+    "x": 2440,
+    "y": 1160,
+    "r": 112
+   }
+  ],
+  "weather": ""
+ },
+ {
+  "id": "plant",
+  "name": "Power Plant",
+  "desc": "The generator hall of an abandoned power plant. Humming generators for cover, oil drums that break, coolant spills that soak.",
+  "preview": "assets/arenas/plant.jpg",
+  "music": "assets/music/xy-rival.mp3",
+  "w": 2720,
+  "h": 2080,
+  "wall": 160,
+  "spawns": [
+   [
+    480,
+    1040
+   ],
+   [
+    2240,
+    1040
+   ]
+  ],
+  "obstacles": [
+   {
+    "kind": "rock",
+    "x": 960,
+    "y": 720,
+    "r": 72,
+    "hp": 1000000000,
+    "prop": "gen"
+   },
+   {
+    "kind": "rock",
+    "x": 1760,
+    "y": 1360,
+    "r": 72,
+    "hp": 1000000000,
+    "prop": "gen"
+   },
+   {
+    "kind": "rock",
+    "x": 640,
+    "y": 1360,
+    "r": 72,
+    "hp": 1000000000,
+    "prop": "gen"
+   },
+   {
+    "kind": "rock",
+    "x": 2080,
+    "y": 720,
+    "r": 72,
+    "hp": 1000000000,
+    "prop": "gen"
+   },
+   {
+    "kind": "rock",
+    "x": 1160,
+    "y": 1520,
+    "r": 72,
+    "hp": 1000000000,
+    "prop": "gen"
+   },
+   {
+    "kind": "rock",
+    "x": 1560,
+    "y": 560,
+    "r": 72,
+    "hp": 1000000000,
+    "prop": "gen"
+   },
+   {
+    "kind": "rock",
+    "x": 760,
+    "y": 1000,
+    "r": 36,
+    "prop": "drums"
+   },
+   {
+    "kind": "rock",
+    "x": 1960,
+    "y": 1080,
+    "r": 36,
+    "prop": "drums"
+   },
+   {
+    "kind": "rock",
+    "x": 1040,
+    "y": 1120,
+    "r": 36,
+    "prop": "drums"
+   },
+   {
+    "kind": "rock",
+    "x": 1680,
+    "y": 960,
+    "r": 36,
+    "prop": "drums"
+   },
+   {
+    "kind": "rock",
+    "x": 320,
+    "y": 680,
+    "r": 36,
+    "prop": "drums"
+   },
+   {
+    "kind": "rock",
+    "x": 2400,
+    "y": 1400,
+    "r": 36,
+    "prop": "drums"
+   },
+   {
+    "kind": "rock",
+    "x": 1240,
+    "y": 480,
+    "r": 36,
+    "prop": "drums"
+   },
+   {
+    "kind": "rock",
+    "x": 1480,
+    "y": 1600,
+    "r": 36,
+    "prop": "drums"
+   },
+   {
+    "kind": "rock",
+    "x": 320,
+    "y": 1360,
+    "r": 36,
+    "prop": "drums"
+   },
+   {
+    "kind": "rock",
+    "x": 2400,
+    "y": 720,
+    "r": 36,
+    "prop": "drums"
+   },
+   {
+    "kind": "puddle",
+    "x": 1400,
+    "y": 520,
+    "r": 128,
+    "prop": "pond"
+   },
+   {
+    "kind": "puddle",
+    "x": 1320,
+    "y": 1560,
+    "r": 128,
+    "prop": "pond"
+   },
+   {
+    "kind": "puddle",
+    "x": 800,
+    "y": 1680,
+    "r": 96,
+    "prop": "pond"
+   },
+   {
+    "kind": "puddle",
+    "x": 1920,
+    "y": 400,
+    "r": 96,
+    "prop": "pond"
+   },
+   {
+    "kind": "grass",
+    "x": 360,
+    "y": 1640,
+    "r": 144
+   },
+   {
+    "kind": "grass",
+    "x": 2360,
+    "y": 440,
+    "r": 144
+   },
+   {
+    "kind": "grass",
+    "x": 1000,
+    "y": 360,
+    "r": 120
+   },
+   {
+    "kind": "grass",
+    "x": 1720,
+    "y": 1720,
+    "r": 120
+   },
+   {
+    "kind": "grass",
+    "x": 280,
+    "y": 920,
+    "r": 104
+   },
+   {
+    "kind": "grass",
+    "x": 2440,
+    "y": 1160,
+    "r": 104
+   }
+  ],
+  "weather": ""
+ },
+ {
+  "id": "tower",
+  "name": "Pokémon Tower",
+  "desc": "The haunted graveyard floor of a tower of memorials. Great gravestones for cover, little ones that crumble, spirit pools, pale grass.",
+  "preview": "assets/arenas/tower.jpg",
+  "music": "assets/music/spl-elite4.mp3",
+  "w": 2720,
+  "h": 2080,
+  "wall": 160,
+  "spawns": [
+   [
+    480,
+    1040
+   ],
+   [
+    2240,
+    1040
+   ]
+  ],
+  "obstacles": [
+   {
+    "kind": "rock",
+    "x": 960,
+    "y": 680,
+    "r": 52,
+    "hp": 1000000000,
+    "prop": "tomb"
+   },
+   {
+    "kind": "rock",
+    "x": 1760,
+    "y": 1400,
+    "r": 52,
+    "hp": 1000000000,
+    "prop": "tomb"
+   },
+   {
+    "kind": "rock",
+    "x": 680,
+    "y": 1400,
+    "r": 52,
+    "hp": 1000000000,
+    "prop": "tomb"
+   },
+   {
+    "kind": "rock",
+    "x": 2040,
+    "y": 680,
+    "r": 52,
+    "hp": 1000000000,
+    "prop": "tomb"
+   },
+   {
+    "kind": "rock",
+    "x": 360,
+    "y": 520,
+    "r": 52,
+    "hp": 1000000000,
+    "prop": "tomb"
+   },
+   {
+    "kind": "rock",
+    "x": 2360,
+    "y": 1560,
+    "r": 52,
+    "hp": 1000000000,
+    "prop": "tomb"
+   },
+   {
+    "kind": "rock",
+    "x": 1160,
+    "y": 1280,
+    "r": 52,
+    "hp": 1000000000,
+    "prop": "tomb"
+   },
+   {
+    "kind": "rock",
+    "x": 1560,
+    "y": 800,
+    "r": 52,
+    "hp": 1000000000,
+    "prop": "tomb"
+   },
+   {
+    "kind": "rock",
+    "x": 520,
+    "y": 1160,
+    "r": 52,
+    "hp": 1000000000,
+    "prop": "tomb"
+   },
+   {
+    "kind": "rock",
+    "x": 2200,
+    "y": 920,
+    "r": 52,
+    "hp": 1000000000,
+    "prop": "tomb"
+   },
+   {
+    "kind": "rock",
+    "x": 760,
+    "y": 960,
+    "r": 32,
+    "prop": "tombB"
+   },
+   {
+    "kind": "rock",
+    "x": 1960,
+    "y": 1120,
+    "r": 32,
+    "prop": "tombB"
+   },
+   {
+    "kind": "rock",
+    "x": 1000,
+    "y": 1120,
+    "r": 32,
+    "prop": "tombB"
+   },
+   {
+    "kind": "rock",
+    "x": 1720,
+    "y": 960,
+    "r": 32,
+    "prop": "tombB"
+   },
+   {
+    "kind": "rock",
+    "x": 280,
+    "y": 1360,
+    "r": 32,
+    "prop": "tombB"
+   },
+   {
+    "kind": "rock",
+    "x": 2440,
+    "y": 720,
+    "r": 32,
+    "prop": "tombB"
+   },
+   {
+    "kind": "rock",
+    "x": 1240,
+    "y": 520,
+    "r": 32,
+    "prop": "tombB"
+   },
+   {
+    "kind": "rock",
+    "x": 1480,
+    "y": 1560,
+    "r": 32,
+    "prop": "tombB"
+   },
+   {
+    "kind": "puddle",
+    "x": 1360,
+    "y": 440,
+    "r": 136,
+    "prop": "pond"
+   },
+   {
+    "kind": "puddle",
+    "x": 1360,
+    "y": 1640,
+    "r": 136,
+    "prop": "pond"
+   },
+   {
+    "kind": "puddle",
+    "x": 840,
+    "y": 1640,
+    "r": 104,
+    "prop": "pond"
+   },
+   {
+    "kind": "puddle",
+    "x": 1880,
+    "y": 440,
+    "r": 104,
+    "prop": "pond"
+   },
+   {
+    "kind": "grass",
+    "x": 360,
+    "y": 400,
+    "r": 160
+   },
+   {
+    "kind": "grass",
+    "x": 2360,
+    "y": 1680,
+    "r": 160
+   },
+   {
+    "kind": "grass",
+    "x": 1000,
+    "y": 1680,
+    "r": 120
+   },
+   {
+    "kind": "grass",
+    "x": 1720,
+    "y": 400,
+    "r": 120
+   },
+   {
+    "kind": "grass",
+    "x": 280,
+    "y": 920,
+    "r": 104
+   },
+   {
+    "kind": "grass",
+    "x": 2440,
+    "y": 1160,
+    "r": 104
+   }
+  ],
+  "weather": ""
  }
 ]

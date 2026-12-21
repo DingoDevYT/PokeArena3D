@@ -1,6 +1,7 @@
-import { ConeGeometry, CylinderGeometry, Group, Mesh, MeshStandardNodeMaterial, type Scene } from 'three/webgpu';
+import { Group, type Scene } from 'three/webgpu';
 import { atan, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionLocal, positionWorld, sin, smoothstep, time, vec2, vec3 } from 'three/tsl';
 import { instanceProps, loadProps, type Placement } from '../../world/props';
+import { loadAssets } from '../../world/assets';
 import { fbm } from '../../world/noise';
 import { done, fog, hex, lights, ownCopy, particles, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
 
@@ -121,9 +122,13 @@ export async function buildPass(scene: Scene, ar: any): Promise<ArenaView> {
   { const g = instanceProps(props, far, heightAt); g.traverse((o) => { o.castShadow = false; }); root.add(g); }
 
   // ---------- gameplay cover ----------
-  const ice = new MeshStandardNodeMaterial({ roughness: 0.12, metalness: 0.05, transparent: true, opacity: 0.9 });
-  ice.colorNode = mix(hex('#7fd3ee'), hex('#e6fbff'), smoothstep(-0.4, 1.2, positionLocal.y).add(mx_noise_float(vec3(positionWorld.mul(3))).mul(0.12)));
-  ice.emissiveNode = hex('#2a7fb0').mul(0.18);
+  // ice: the pack's blue crystals regraded to pale glacial ice
+  const ap = await loadAssets(`${import.meta.env.BASE_URL}world/arena-props.glb`, (m, _src, asset) => {
+    if (!asset.startsWith('crystal')) return;
+    m.colorNode = mix(hex('#8fd8f0'), hex('#f2fdff'), smoothstep(0.0, 2.0, positionLocal.y).add(mx_noise_float(vec3(positionWorld.mul(3))).mul(0.12)));
+    m.roughness = 0.1; m.metalness = 0.05; m.emissiveNode = hex('#2a7fb0').mul(0.22);
+  });
+  const crystal = (name: string, h: number) => { const c = ownCopy(ap.get(name)!, h / 2.0); return c; };
   solids(w, (o, _x, _z, r) => {
     if (/^Pine_/.test(o.prop)) {
       const prop = props.get(o.prop)!, s = sc(o.prop, 1.15), obj = ownCopy(prop, s);
@@ -132,9 +137,8 @@ export async function buildPass(scene: Scene, ar: any): Promise<ArenaView> {
     }
     if (!(o.hp >= 1e8)) { // breakable: a cluster of ice crystals
       const g = new Group();
-      [[0, 0, 1.5, 0.34], [0.38, 0.12, 1.0, 0.26], [-0.3, 0.2, 0.8, 0.22]].forEach(([x, z, h, rad], i) => {
-        const m = new Mesh(new ConeGeometry(rad * 1.5, h * 1.6, 6, 1), ice);
-        m.position.set(x, h * 0.8 - 0.1, z); m.rotation.set((R() - 0.5) * 0.25, i, (R() - 0.5) * 0.25);
+      [['crystal_c', 0, 0, 1.5], ['crystal_a', 0.5, 0.2, 1.1], ['crystal_b', -0.45, 0.25, 0.9]].forEach(([n, x, z, h], i) => {
+        const m = crystal(n as string, h as number); m.position.set(x as number, 0, z as number); m.rotation.y = i * 2.1 + R();
         g.add(m);
       });
       g.scale.setScalar(r / 0.8);
@@ -143,9 +147,8 @@ export async function buildPass(scene: Scene, ar: any): Promise<ArenaView> {
     const prop = props.get('Rock_Medium_' + (1 + Math.floor(R() * 3)))!, foot = Math.max(prop.box.max.x - prop.box.min.x, prop.box.max.z - prop.box.min.z);
     const obj = ownCopy(prop, (r * 2.6) / foot);
     obj.rotation.y = R() * 6.28;
-    // an ice crystal spire thrust through each big boulder
-    const spire = new Mesh(new CylinderGeometry(0.05, 0.38, 1, 6, 1), ice); spire.scale.set(r * 0.9, r * 3.2, r * 0.9); spire.position.set(r * 0.35, r * 1.7, r * 0.1); spire.rotation.z = -0.2;
-    obj.add(spire);
+    // ice crystals thrust through each big boulder
+    for (const [n, dx, dz, hh] of [['crystal_a', 0.35, 0.1, 3.0], ['crystal_b', -0.3, -0.25, 2.2]] as const) { const sp = crystal(n, hh * r); sp.position.set(dx * r, r * 1.0, dz * r); sp.rotation.set(0, R() * 6, -0.15); obj.add(sp); }
     return { obj };
   });
   tallGrass(w, { lo: '#7d8c84', mid: '#c9d6d0', hi: '#f6faf8' });

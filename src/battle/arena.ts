@@ -12,6 +12,9 @@ const THEMES: Record<string, () => Promise<(scene: Scene, ar: any) => Promise<Ar
   crater: () => import('./arenas/crater').then((m) => m.buildCrater),
   pass: () => import('./arenas/pass').then((m) => m.buildPass),
   plaza: () => import('./arenas/plaza').then((m) => m.buildPlaza),
+  victory: () => import('./arenas/victory').then((m) => m.buildVictory),
+  plant: () => import('./arenas/plant').then((m) => m.buildPlant),
+  tower: () => import('./arenas/tower').then((m) => m.buildTower),
 };
 
 export async function buildArena(scene: Scene, ar: any): Promise<ArenaView> {

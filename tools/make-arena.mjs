@@ -78,6 +78,30 @@ out.push(arena({ id: 'plaza', name: 'Lumiose Plaza', desc: 'An evening city squa
   a.grass(-24, -15, 3.6); a.grass(-9, 16.5, 3); a.grass(-27, -3, 2.6);
 }));
 
+// ---- Let's Go map rips (tools/build-maps.mjs): the obstacle props name the template cut from the map ----
+out.push(arena({ id: 'victory', name: 'Victory Road', desc: 'The torch-lit sand chamber of Victory Road. Carved stone pillars for cover, cave pools that soak, moss to hide in.', preview: 'assets/arenas/victory.jpg', music: 'assets/music/hgss-kanto-trainer.mp3' }, 30, 22, (a) => {
+  a.solid(-11, -8, 'pillarA', 1.1); a.solid(-17, 7, 'pillarA', 1.1); a.solid(-25, -12, 'pillarA', 1.1);
+  a.boulder(-5, 6, 'pillarB'); a.boulder(-20, 11, 'pillarB');
+  a.rock(-15, -2, 'block', 0.8); a.rock(-8, -4, 'block', 0.8); a.rock(-27, 7, 'block', 0.8); a.rock(-3, -13, 'block', 0.8);
+  a.pond(2, -14, 3.4); a.pond(-14, 15, 2.6);
+  a.grass(-24, -16, 4); a.grass(-8, 16, 3.2); a.grass(-27, -3, 2.8);
+}));
+
+out.push(arena({ id: 'plant', name: 'Power Plant', desc: 'The generator hall of an abandoned power plant. Humming generators for cover, oil drums that break, coolant spills that soak.', preview: 'assets/arenas/plant.jpg', music: 'assets/music/xy-rival.mp3' }, 30, 22, (a) => {
+  a.solid(-10, -8, 'gen', 1.8); a.solid(-18, 8, 'gen', 1.8); a.solid(-5, 12, 'gen', 1.8);
+  a.rock(-15, -1, 'drums', 0.9); a.rock(-8, 2, 'drums', 0.9); a.rock(-26, -9, 'drums', 0.9); a.rock(-3, -14, 'drums', 0.9); a.rock(-26, 8, 'drums', 0.9);
+  a.pond(1, -13, 3.2); a.pond(-14, 16, 2.4);
+  a.grass(-25, 15, 3.6); a.grass(-9, -17, 3); a.grass(-27, -3, 2.6);
+}));
+
+out.push(arena({ id: 'tower', name: 'Pokémon Tower', desc: 'The haunted graveyard floor of a tower of memorials. Great gravestones for cover, little ones that crumble, spirit pools, pale grass.', preview: 'assets/arenas/tower.jpg', music: 'assets/music/spl-elite4.mp3' }, 30, 22, (a) => {
+  a.solid(-10, -9, 'tomb', 1.3); a.solid(-17, 9, 'tomb', 1.3); a.solid(-25, -13, 'tomb', 1.3);
+  a.boulder(-5, 6, 'tomb'); a.boulder(-21, 3, 'tomb');
+  a.rock(-15, -2, 'tombB', 0.8); a.rock(-9, 2, 'tombB', 0.8); a.rock(-27, 8, 'tombB', 0.8); a.rock(-3, -13, 'tombB', 0.8);
+  a.pond(0, -15, 3.4); a.pond(-13, 15, 2.6);
+  a.grass(-25, -16, 4); a.grass(-9, 16, 3); a.grass(-27, -3, 2.6);
+}));
+
 const dir = path.resolve(import.meta.dirname, '../src/data');
 fs.writeFileSync(path.join(dir, 'arenas.json'), JSON.stringify(out, null, 1));
 fs.writeFileSync(path.join(dir, 'arena.json'), JSON.stringify({ ...out[0], music: '' }, null, 1));

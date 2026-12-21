@@ -1,12 +1,12 @@
-import { CylinderGeometry, Scene } from 'three/webgpu';
-import { atan, clamp, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, smoothstep, texture, time, vec2, vec3 } from 'three/tsl';
+import { Scene } from 'three/webgpu';
+import { atan, clamp, float, positionLocal, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, smoothstep, texture, time, vec2, vec3 } from 'three/tsl';
 import { tex } from '../../engine/tex';
 import { Color, Vector3 } from 'three/webgpu';
 import { wx, wz } from '../../game/coords';
 import { instanceProps, loadProps, type Placement } from '../../world/props';
+import { loadAssets } from '../../world/assets';
 import { fbm } from '../../world/noise';
-import { barkMaterials } from '../../world/procedural';
-import { chains, done, fog, hex, lights, ownCopy, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
+import { chainModels, done, fog, hex, lights, ownCopy, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
 
 /* The Sunlit Grove: a 60 x 44 m clearing in the woods, built from the same world kit as the user's farming game
    (Ultimate Pokemon: Quaternius Stylized Nature MegaKit, art-directed materials, shared wind, tall grass that parts
@@ -152,11 +152,16 @@ export async function buildGrove(scene: Scene, ar: any): Promise<ArenaView> {
     obj.rotation.y = R() * 6.28;
     return { obj };
   });
-  // fallen logs: one per chain of colliders, thicker than the farm's firewood: it is cover
+  // fallen logs: one per chain of colliders, stretched to its length: it is cover
+  const ap = await loadAssets(`${import.meta.env.BASE_URL}world/arena-props.glb`, (m, _src, asset) => { if (asset === 'log') m.color.setRGB(1.25, 1.1, 0.95); });
+  chainModels(w, 'log', ap.get('log')!, 3.0, () => 0, { thick: 1.25 });
+  // a Wild Area den just beyond the east wall: its beam glows red
   {
-    const bark = props.get('Tree_1')?.parts.find((p) => p.material.userData.bark)?.material.userData.bark as { map?: never; normalMap?: never } | undefined;
-    const geo = new CylinderGeometry(0.42, 0.46, 1, 16, 1); geo.rotateZ(Math.PI / 2);
-    chains(w, 'log', geo, barkMaterials(bark?.map, bark?.normalMap), () => 0, 0.4);
+    const camp = await loadAssets(`${import.meta.env.BASE_URL}world/camp.glb`, (m, _src, asset) => {
+      if (asset === 'den') { m.color.setRGB(0.75, 0.5, 0.55); m.emissiveNode = vec3(1.0, 0.18, 0.25).mul(smoothstep(0.0, 3.2, positionLocal.y).mul(0.22).add(0.04)); }
+    });
+    const dx = HX + 7, dz = -10;
+    root.add(instanceProps(camp, [{ name: 'den', x: dx, z: dz, rot: 0.6, scale: 1.4 }], heightAt));
   }
   tallGrass(w);
   void wx; void wz; void Color; void Vector3;

@@ -9,6 +9,7 @@ import {
 } from 'three/tsl';
 import { PX, setArenaOrigin, wx, wz } from '../../game/coords';
 import { propObject, type Prop } from '../../world/props';
+import { instanceMatrices } from '../../world/assets';
 import { setPushers, swayNode, withWind } from '../../world/wind';
 import { fbm, rng, type Rng } from '../../world/noise';
 
@@ -225,6 +226,26 @@ export function solids(w: World, make: (o: any, x: number, z: number, r: number,
 }
 
 /** Chains of log colliders (one mesh per chain) drawn as `geo` stretched to the chain length; `prop` picks which chain. */
+export function chainSpots(w: World, prop: string) {
+  const byLog = new Map<string, any[]>();
+  for (const o of w.obs) if (o.prop === prop) (byLog.get(o.log) ?? byLog.set(o.log, []).get(o.log)!).push(o);
+  return [...byLog.values()].map((c) => {
+    const x = c.reduce((s, o) => s + wx(o.x), 0) / c.length, z = c.reduce((s, o) => s + wz(o.y), 0) / c.length;
+    return { x, z, rot: -c[0].ang, len: c[0].len + 0.4 };
+  });
+}
+
+/** One copy of `prop` (a baked asset with baked length `baseLen` along x) per chain, stretched along its length. */
+export function chainModels(w: World, name: string, prop: Prop, baseLen: number, y: (x: number, z: number) => number, o: { lift?: number; thick?: number } = {}) {
+  const list = chainSpots(w, name);
+  if (!list.length) return null;
+  const m4 = new Matrix4(), q4 = new Quaternion(), e4 = new Euler(), g = new Group();
+  const mats = list.map((l) => new Matrix4().copy(m4.compose(new Vector3(l.x, y(l.x, l.z) + (o.lift ?? 0), l.z), q4.setFromEuler(e4.set(0, l.rot, 0.03)), new Vector3(l.len / baseLen, o.thick ?? 1, o.thick ?? 1))));
+  g.add(instanceMatrices(prop, mats));
+  w.root.add(g);
+  return g;
+}
+
 export function chains(w: World, prop: string, geo: BufferGeometry, mat: Material | Material[], y: (x: number, z: number) => number, lift = 0.4) {
   const byLog = new Map<string, any[]>();
   for (const o of w.obs) if (o.prop === prop) (byLog.get(o.log) ?? byLog.set(o.log, []).get(o.log)!).push(o);

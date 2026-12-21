@@ -1,0 +1,20 @@
+PokeArena3D - 3D arena asset credits
+====================================
+
+Attribution required (CC BY 3.0 / 4.0), from Poly Pizza (poly.pizza):
+  "Fountain"                           by Poly by Google        https://poly.pizza/m/4KKY7CmNe_r   (Lumiose Plaza fountain)
+  "Parasol"                            by Zsky                  https://poly.pizza/m/FLEbO2jluO    (Lumiose Plaza cafe umbrellas)
+  "Red/White Beach Umbrella"           by S. Paul Michael       https://poly.pizza/m/2li3sdSkmCI   (Tidepool Shore)
+  "Orange Chaise Lounge Chair"         by S. Paul Michael       https://poly.pizza/m/8ir-Gw1ZObm   (Tidepool Shore)
+
+Public domain (CC0), no attribution required - thank you:
+  Quaternius (quaternius.com): Downtown City MegaKit (plaza terraces, planter, bollard, manhole cover), Medieval Village MegaKit (crate, curb),
+    Stylized Nature MegaKit (shrubs); Poly Pizza models Street Bench, Round Table, Chair, Column, Spikes, Palm Tree, Rock Large x3, Wood Log
+  Kay Lousberg (kaylousberg.com): Post Lantern, Iron Fence
+  iPoly3D: Transmission Tower (the lattice tower), Crystal x3 (Frostpeak Pass ice)
+  Voxel_dev: Wooden Log (driftwood)
+
+Game rips supplied by the project owner (Pokemon Sword / Shield Wild Area: Pokemon Den, Camp tent, campfire and cooking pot):
+  (c) Nintendo / Creatures Inc. / GAME FREAK inc. Pokemon is a trademark of Nintendo. Fan project, not for sale.
+
+In-game credits screen should list: the four CC BY items above (title + author), then "Also made with CC0 assets by Quaternius, Kay Lousberg, iPoly3D and Voxel_dev".

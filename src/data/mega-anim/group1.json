@@ -1,0 +1,58 @@
+{
+  "alakazammega": {
+    "skip": ["Faint"],
+    "map": { "Spine2": "Spine", "LForeArm": "LForeArm", "RForeArm": "RForeArm", "LHandSub": "LHand", "RHandSub": "RHand",
+             "FeelerC": "Head", "LFeelerD": "Head", "RFeelerD": "Head", "LFeelerE": "Head", "RFeelerE": "Head" },
+    "rot": { "LShoulder": [0.019, -0.341, 0.109], "RShoulder": [-0.019, -0.341, -0.109], "LArm": [-0.014, 0.529, 0.051], "RArm": [0.014, 0.529, -0.051],
+             "LForeArm": [-0.018, 0.598, 0.057], "RForeArm": [0.018, 0.598, -0.057], "LHandSub": [0.121, 0.042, 0.379], "RHandSub": [-0.121, 0.042, -0.379] }
+  },
+  "slowbromega": {
+    "map": { "Spine2": "spine" }
+  },
+  "kangaskhanmega": {
+    "map": { "LForeArm": "LForeArm", "RForeArm": "RForeArm" },
+    "drop": ["HipsB", "LThigh2", "LLeg2", "LFoot2", "RThigh2", "RLeg2", "RFoot2", "TailB1", "TailB2", "TailB3", "SpineB", "HeadB",
+             "LShoulder2", "LArm2", "LForeArm2", "LHand2", "RShoulder2", "RArm2", "RForeArm2", "RHand2"]
+  },
+  "pinsirmega": {
+    "map": { "LForeArm": "LForeArm", "RForeArm": "RForeArm", "LEar": "LEar", "REar": "REar" }
+  },
+  "gyaradosmega": {
+    "rot": { "Spine1": [0, 0.436, 0], "Spine2": [0, 1.06, 0], "Spine3": [3.142, 1.535, -3.142], "Spine4": [0, 1.456, 0], "Head": [0, 0.058, 0],
+             "Hips": [0, 0.019, 0], "Tail1": [0, 0.167, 0], "Tail2": [0, 0.184, 0], "Tail3": [0, 0.213, 0], "Tail4": [0, 0.214, 0],
+             "Tail5": [0, 0.185, 0], "Tail6": [0, 0.185, 0], "Tail7": [0, 0.185, 0], "Tail8": [0, 0.185, 0],
+             "LFeelerA1": [-0.056, -0.095, -0.125], "LFeelerA2": [-0.041, 0.031, -0.579], "LFeelerA3": [-0.004, 0.087, -0.351], "LFeelerA4": [0.017, 0.145, 0.132],
+             "LFeelerA5": [0.001, 0.265, 0.523], "LFeelerA6": [-0.084, 0.399, 0.662], "LFeelerA7": [-0.183, 0.508, 0.337], "LFeelerA8": [-0.212, 0.579, -0.346],
+             "RFeelerA1": [0.044, 0.001, 0.115], "RFeelerA2": [0.018, 0.222, 0.418], "RFeelerA3": [-0.027, 0.318, 0.183], "RFeelerA4": [-0.026, 0.313, -0.23],
+             "RFeelerA5": [-0.043, 0.243, -0.578], "RFeelerA6": [-0.119, 0.125, -0.452], "RFeelerA7": [-0.197, -0.034, 0.094], "RFeelerA8": [-0.182, -0.191, 0.717] },
+    "map": { "LFeelerA1": "head", "LFeelerA2": "head", "LFeelerA3": "head", "LFeelerA4": "head", "LFeelerA5": "head", "LFeelerA6": "head", "LFeelerA7": "head", "LFeelerA8": "head",
+             "RFeelerA1": "head", "RFeelerA2": "head", "RFeelerA3": "head", "RFeelerA4": "head", "RFeelerA5": "head", "RFeelerA6": "head", "RFeelerA7": "head", "RFeelerA8": "head" }
+  },
+  "mewtwomegax": {
+    "map": { "Spine": "spine_02", "LThigh": "left_leg_01", "LLeg1": "left_leg_02", "LLeg2": "left_leg_02", "RThigh": "right_leg_01", "RLeg1": "right_leg_02", "RLeg2": "right_leg_02",
+             "LArm2": "left_arm_01", "LForeArm": "left_arm_02", "RArm2": "right_arm_01", "RForeArm": "right_arm_02" }
+  },
+  "mewtwomegay": {
+    "map": { "LHips": "left_crotch", "LThigh": "left_leg_01", "LLeg": "left_leg_02", "RHips": "right_crotch", "RThigh": "right_leg_01", "RLeg": "right_leg_02",
+             "LArm": "left_arm_01", "LForeArm": "left_arm_02", "RArm": "right_arm_01", "RForeArm": "right_arm_02",
+             "Tail1": "head", "Tail2": "head", "Tail3": "head", "Tail4": "head", "Tail5": "head", "Tail6": "head", "Tail7": "head", "Tail8": "head", "Tail9": "head", "Tail10": "head" },
+    "rot": { "LHips": [0.008, 0.091, -0.168], "RHips": [-0.008, 0.091, 0.168], "LThigh": [-0.023, 0.297, 0.153], "RThigh": [0.023, 0.297, -0.153],
+             "LLeg": [0.009, -0.125, 0.143], "RLeg": [-0.009, -0.125, -0.143], "LFoot": [0.305, -0.52, 0.163], "RFoot": [-0.305, -0.52, -0.163],
+             "Tail1": [0.027, 0.485, -0.107], "Tail2": [0.072, 0.613, -0.268], "Tail3": [0.173, 0.722, -0.16], "Tail4": [0.396, 0.988, -0.04], "Tail5": [1.728, 1.37, -0.858],
+             "Tail6": [-2.897, 1.201, -2.315], "Tail7": [-2.579, 0.971, -2.633], "Tail8": [-2.495, 0.809, -2.757], "Tail9": [-2.471, 0.686, -2.833], "Tail10": [-2.472, 0.589, -2.889] }
+  },
+  "venusaurmega": {
+    "map": { "LForeArm": "LForeArm", "RForeArm": "RForeArm", "FeelerA1": "FeelerA1", "FeelerA2": "FeelerA2", "FeelerA3": "FeelerA2",
+             "LFeelerB1": "LFeelerB1", "LFeelerB2": "LFeelerB2", "LFeelerC1": "LFeelerC1", "LFeelerC2": "LFeelerC2", "LFeelerD1": "LFeelerD1", "LFeelerD2": "LFeelerD2",
+             "RFeelerB1": "RFeelerB1", "RFeelerB2": "RFeelerB2", "RFeelerC1": "RFeelerC1", "RFeelerC2": "RFeelerC2", "RFeelerD1": "RFeelerD1", "RFeelerD2": "RFeelerD2" }
+  },
+  "blastoisemega": {
+    "skip": ["Sleep"],
+    "map": { "LForeArm": "LForeArm", "RForeArm": "RForeArm" }
+  },
+  "gengarmega": {
+    "map": { "LThigh": "left_leg_01", "RThigh": "right_leg_01", "LArm": "left_arm_01", "RArm": "right_arm_01", "LForeArm": "left_arm_02", "RForeArm": "right_arm_02" },
+    "rot": { "LArm": [0.155, -0.717, 0.408], "LForeArm": [0.187, -0.717, 0.491], "RArm": [-0.155, -0.717, -0.408], "RForeArm": [-0.187, -0.717, -0.491],
+             "LHand": [-0.049, -0.662, -0.644], "RHand": [0.049, -0.662, 0.644] }
+  }
+}

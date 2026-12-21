@@ -1,4 +1,4 @@
-import { AnimationClip, AnimationMixer, Box3, Euler, Matrix4, Quaternion, QuaternionKeyframeTrack, Vector3, VectorKeyframeTrack, type Object3D } from 'three/webgpu';
+import { AnimationClip, AnimationMixer, Box3, Euler, LoopOnce, Matrix4, Quaternion, QuaternionKeyframeTrack, Vector3, VectorKeyframeTrack, type Object3D } from 'three/webgpu';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 /* A Mega's HOME rip ships four clips (Idle, Roar, Attack_Physical, Attack_Special): no walk, run, hurt or faint, so it
@@ -81,7 +81,9 @@ export function borrowClips(baseScene: Object3D, clips: AnimationClip[], megaSce
   for (const clip of clips) {
     const fps = 30, n = Math.max(2, Math.round(clip.duration * fps) + 1), times = new Float32Array(n);
     const qv = pairs.map(() => new Float32Array(n * 4)), pv = pairs.map((p) => (p.top ? new Float32Array(n * 3) : null));
-    const act = mixer.clipAction(clip); act.reset().play();
+    // played once and clamped: a looping action wraps setTime(duration) back to frame 0, so every one-shot (Faint,
+    // Special_End) snapped back to its opening pose on its last key
+    const act = mixer.clipAction(clip); act.setLoop(LoopOnce, 1); act.clampWhenFinished = true; act.reset().play();
     for (let f = 0; f < n; f++) {
       const t = Math.min(clip.duration, f / fps);
       times[f] = t;

@@ -12,6 +12,7 @@ const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const AZ = -0.42, EL = 0.1, FOV = 24; // 3/4 front from the Pokemon's right (it looks toward the screen's middle), a touch above
 const INK = new Color(0.07, 0.05, 0.1); // renderer.ts's outline colour
+const UP = new Vector3(0, 1, 0);
 const RT_SIZE = 288;
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -42,7 +43,7 @@ export class Portrait {
   private u = {
     size: uniform(new Vector2(92, 92)), radius: uniform(18),
     top: uniform(new Color()), bottom: uniform(new Color()), glow: uniform(new Color()),
-    ko: uniform(0), hurt: uniform(0), low: uniform(0), show: uniform(0),
+    ko: uniform(0), hurt: uniform(0), low: uniform(0), show: uniform(0), flip: uniform(0),
   };
   private model?: Model;
   private head?: Head;
@@ -57,6 +58,8 @@ export class Portrait {
   private tmpA = new Vector3();
   private tmpB = new Vector3();
   private tmpC = new Vector3();
+  private tmpA2 = new Vector3(); private tmpB2 = new Vector3(); private tmpC2 = new Vector3(); private tmpD = new Vector3();
+  private px = new Float32Array(0); private py = new Float32Array(0);
   private F = 1;
   private look = new Vector3();
   private dir = new Vector3();
@@ -96,7 +99,7 @@ export class Portrait {
     };
 
     // the composite: pastel gradient, the Pokemon over it, rounded corners
-    const U = this.u, st = uv();
+    const U = this.u, st = vec2(mix(uv().x, float(1).sub(uv().x), U.flip), uv().y); // flip: mirrored (the opponent's side faces the other way)
     const shot = texture(this.rt.texture, st);
     const px = st.mul(U.size), half = U.size.mul(0.5);
     const q = abs(px.sub(half)).sub(half).add(U.radius);
@@ -186,29 +189,51 @@ export class Portrait {
     this.u.ko.value += ((m.fainted ? clamp(this.faintT / 0.8, 0, 1) : 0) - this.u.ko.value) * (snap ? 1 : 1 - Math.exp(-dt * 8));
 
     const S = typeof w.zaHudS === 'function' ? w.zaHudS() : rect.w / 92;
+    this.u.flip.value = 0;
     this.pass(R, mod, rect, 18 * S);
     w.ZA_PORTRAIT_LIVE = this.live = true;
     return true;
   }
 
   /** Point the camera at the head (this.rel from the body at rootW, facing this.yaw, rolled this.roll) for a tile of rect's shape. */
+  /* Frame the head by its own silhouette as this camera sees it (head.cloud through the head bone, projected on the view
+     plane; 6-94th percentile, so a stray fin or tongue can't swing it): the head fills the same share of every tile, its
+     middle a little above the tile's, whatever the species - a big crest, a long neck or a head near the ground frame
+     alike. Then the floor: the shot never reaches below the feet, so nothing floats in an empty tile (the head sits lower
+     instead). A Pokemon that is all head (no head bone) is framed whole. */
   private aim(head: Head, H: number, rootW: Vector3, rect: Rect) {
-    // frame the head and shoulders: about 4.6 head radii tall, kept sane for tiny heads on big bodies and vice versa;
-    // a body that is all head (no head bone) is framed whole
-    const F = (this.F = head.kind === 'body' ? clamp(head.r * 2.3, 0.3 * H, 1.15 * H) : clamp(head.r * 4.6, 0.3 * H, 1.0 * H)), dist = (F * 0.5) / Math.tan((FOV * Math.PI) / 360);
-    // eyes a little above the middle, but low enough that the crown (horns, ears) stays in, within reason
-    this.look.copy(this.rel).add(rootW);
-    this.look.y += Math.max(-F * (head.kind === 'eyes' ? 0.11 : head.kind === 'bone' ? 0.06 : 0), Math.min(F * 0.2, head.top + F * 0.05 - F * 0.5));
     const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), lx = Math.sin(AZ) * Math.cos(EL), lz = Math.cos(AZ) * Math.cos(EL);
-    this.dir.set(lx * cy + lz * sy, Math.sin(EL), -lx * sy + lz * cy);
+    this.dir.set(lx * cy + lz * sy, Math.sin(EL), -lx * sy + lz * cy);                 // toward the camera
+    const right = this.tmpA2.crossVectors(this.tmpB2.copy(this.dir).negate(), UP).normalize(), up = this.tmpB2.crossVectors(right, this.tmpC2.copy(this.dir).negate());
+    // the head's extent across and up the view, about its anchor
+    const node = head.node, M = node.matrixWorld, anchor = this.tmpC2.copy(head.off).applyMatrix4(M), n = head.cloud.length;
+    const X = this.px.length >= n ? this.px : (this.px = new Float32Array(n)), Y = this.py.length >= n ? this.py : (this.py = new Float32Array(n));
+    for (let i = 0; i < n; i++) { const p = this.tmpD.copy(head.cloud[i]).applyMatrix4(M).sub(anchor); X[i] = p.dot(right); Y[i] = p.dot(up); }
+    const pc = (a: Float32Array, q: number) => { const s = Array.from(a.subarray(0, n)).sort((u, v) => u - v); return s[Math.floor((n - 1) * q)] ?? 0; };
+    const x0 = pc(X, 0.1), x1 = pc(X, 0.9), y0 = pc(Y, 0.1), y1 = pc(Y, 0.9);
+    const share = head.kind === 'body' ? 0.8 : 0.46, asp = rect.w / Math.max(1, rect.h);
+    let F = clamp(Math.max((y1 - y0) / share, ((x1 - x0) / share) / asp * 0.85, 0.05), 0.2 * H, 1.25 * H);
+    // the head box's middle 7% of the frame above the tile's middle (eye level reads naturally there), centred across
+    this.look.copy(this.rel).add(rootW).addScaledVector(right, (x0 + x1) / 2).addScaledVector(up, (y0 + y1) / 2 - (head.kind === 'body' ? 0 : 0.07 * F));
+    // never below the feet: lift the shot until the tile's bottom edge meets the ground under it
+    const bottom = this.look.y - 0.5 * F * up.y;
+    if (bottom < rootW.y && up.y > 0.2) this.look.addScaledVector(up, (rootW.y - bottom) / up.y);
+    // the camera stays outside the body: past the furthest point of it toward the camera (Metagross's head sits in the middle
+    // of a wide disc; a tight head shot put the lens inside it), zooming out as much as that needs
+    const SM = head.spin.matrixWorld, nb = head.body.length;
+    let reach = 0;
+    for (let i = 0; i < nb; i++) reach = Math.max(reach, this.tmpD.copy(head.body[i]).applyMatrix4(SM).sub(this.look).dot(this.dir));
+    const tanH = Math.tan((FOV * Math.PI) / 360);
+    F = Math.max(F, ((reach + 0.06 * H) * 2 * tanH));
+    this.F = F;
+    const dist = (F * 0.5) / tanH;
     this.cam.position.copy(this.look).addScaledVector(this.dir, dist);
     this.cam.lookAt(this.look);
     if (this.roll) this.cam.rotateZ(this.roll);
     this.cam.near = Math.max(0.02, dist - H * 2); this.cam.far = dist + H * 3;
-    this.cam.aspect = rect.w / rect.h;
+    this.cam.aspect = asp;
     this.cam.updateProjectionMatrix();
   }
-
   /** The two draws: the body alone into the target, then the target onto the canvas inside rect (rounded by radius CSS px). */
   private pass(R: Renderer['renderer'], mod: Model, rect: Rect, radius: number) {
     // ---- 1: the Pokemon into the tile-sized target
@@ -251,7 +276,7 @@ export class Portrait {
 
   /** A Pokemon outside any battle (the battle setup's team tiles): the same head-and-shoulders shot of its idling body, front
    *  3/4, on its type's pastel. The caller animates the model; dt eases the head's bob out of the framing. Returns whether it drew. */
-  still(Rn: Renderer, mod: Model, rect: Rect, type: string, radius: number, dt: number): boolean {
+  still(Rn: Renderer, mod: Model, rect: Rect, type: string, radius: number, dt: number, mirror = false): boolean {
     if (rect.w < 8 || rect.h < 8) return false;
     const R = (this.R = Rn.renderer);
     if (!mod.root.userData.portrait) { mod.root.userData.portrait = true; mod.root.traverse((o: Object3D) => o.layers.enable(PORTRAIT_LAYER)); }
@@ -264,7 +289,7 @@ export class Portrait {
     if (!ud.stillRel) ud.stillRel = rel.clone(); else ud.stillRel.lerp(rel, 1 - Math.exp(-dt * 6));
     this.rel.copy(ud.stillRel); this.yaw = mod.root.rotation.y; this.roll = 0;
     this.aim(head, mod.height, rootW, rect);
-    this.u.hurt.value = 0; this.u.low.value = 0; this.u.ko.value = 0;
+    this.u.hurt.value = 0; this.u.low.value = 0; this.u.ko.value = 0; this.u.flip.value = mirror ? 1 : 0;
     this.pass(R, mod, rect, radius);
     return this.draws > 0;
   }

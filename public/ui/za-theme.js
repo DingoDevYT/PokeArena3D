@@ -482,9 +482,9 @@ function zaLineup(x0, y0, pw, yEnd, s, mine, lead, tr) {
   const ps = Math.max(34, Math.min(half - head - info - 6 * s, (pw - gap * 8) / 7, 144 * s)), big = ps >= 72;
   const rowH = Math.min(half, head + ps + info + 40 * s);   // the two rows sit together, not split by a gulf on tall screens
   const live = window.R3D && typeof R3D.headcam === 'function';
-  const tile = (m, x, y, on, i) => {
+  const tile = (m, x, y, on, i, flip) => {
     const id = toId(m.species), sp = DEX.species[id], types = sp?.types || [], r = Math.max(5, ps * 0.16);
-    if (live && R3D.headcam(id, types[0] || 'Normal', x, y, ps, ps, r)) {
+    if (live && R3D.headcam(id, types[0] || 'Normal', x, y, ps, ps, r, flip)) {
       ctx.save(); zaRR(x, y, ps, ps, r); ctx.clip(); ctx.clearRect(x - 1, y - 1, ps + 2, ps + 2); ctx.restore();   // the 3D tile shows through
       zaRR(x, y, ps, ps, r); ctx.lineWidth = on ? 3 : 1.6; ctx.strokeStyle = on ? ZA.cyan : 'rgba(255,255,255,0.55)'; ctx.stroke();
     } else portraitTile(id, x, y, ps, on ? ZA.cyan : 'rgba(255,255,255,0.3)');
@@ -521,7 +521,7 @@ function zaLineup(x0, y0, pw, yEnd, s, mine, lead, tr) {
     const yy = y + head, step = ps + gap;
     // the trainer on the outside edge, then the team from the lead outward toward the middle
     trainer(right ? x0 + pw - ps : x0, yy, ps, src, avatarId, col);
-    mons.slice(0, 6).forEach((m, i) => tile(m, right ? x0 + pw - ps - gap * 2 - step * (i + 1) + gap : x0 + ps + gap * 2 + step * i, yy, i === leadI, i));
+    mons.slice(0, 6).forEach((m, i) => tile(m, right ? x0 + pw - ps - gap * 2 - step * (i + 1) + gap : x0 + ps + gap * 2 + step * i, yy, i === leadI, i, right));   // the opponent's face the other way
   };
   row(y0, mine, lead, false, 'YOU', profileName().toUpperCase(), '#7cf0a4', profileAvatar(), null);
   row(y0 + rowH, tr.team, -1, true, tr.name.toUpperCase(), tr.title.toUpperCase(), ZA.pink, null, tr.sprite);

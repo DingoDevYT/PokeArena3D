@@ -25,7 +25,7 @@ export function createR3D(R: Renderer) {
     previewToScreen: (x: number, y: number) => st().toScreen(x, y),
     showcase: (id: string, x: number, y: number, w: number, h: number) => st().showcase(id, x, y, w, h),
     /** battle setup's team tiles: a live head-cam of species id in the rect (false while it loads) */
-    headcam: (id: string, type: string, x: number, y: number, w: number, h: number, radius: number) => (lineup ??= new Lineup(R)).draw(id, type, x, y, w, h, radius),
+    headcam: (id: string, type: string, x: number, y: number, w: number, h: number, radius: number, mirror = false) => (lineup ??= new Lineup(R)).draw(id, type, x, y, w, h, radius, mirror),
   };
   window.PRE_UPDATE = (dt) => battle.preUpdate(dt);
   window.R3D = api;

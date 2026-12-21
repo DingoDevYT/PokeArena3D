@@ -69,8 +69,9 @@ const SV_USE_HOME = new Set([
 // Pokemon-3D-api files with a full clip set but wrong colours (Metagross / Kyogre near black, Spiritomb and Elgyem green):
 // the HOME rip wins anyway (lab.html?compare)
 const P3D_USE_HOME = new Set(['metagross', 'kyogre', 'elgyem']);
-// HOME rigs whose look is all shader (Spiritomb's vortex covers it): keep the Pokemon-3D-api model
-const HOME_SKIP = new Set(['spiritomb']);
+// HOME rigs whose look is all shader (Spiritomb's vortex covers it) or whose colour lives in HOME shader parameters the rip
+// lost (Magnezone: its body texture is empty, so it came out solid black - tools/home-empty-scan.mjs): keep the Pokemon-3D-api model
+const HOME_SKIP = new Set(['spiritomb', 'magnezone']);
 export async function loadSvIndex() {
   try {
     const j = (await (await fetch(`${BASE}models/sv/index.json`, { cache: 'no-store' })).json()) as { base: Record<string, string> };

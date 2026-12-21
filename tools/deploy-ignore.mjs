@@ -10,7 +10,10 @@ const read = (f) => JSON.parse(fs.readFileSync(path.join(M, f), 'utf8'));
 const roster = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/data/roster.json'), 'utf8'));
 const sv = read('sv/index.json'), p3d = read('p3d/index.json').files, home = new Set(read('home/index.json'));
 const svUsed = new Set(Object.values(sv.base));
-const p3dUsed = new Set(roster.filter((r) => { const k = String(+r.dex); return !sv.base[k] && p3d[k] && (!home.has(r.dex) || (p3d[k].clips ?? 0) >= 5); }).map((r) => String(+r.dex)));
+// species models.ts keeps on their Pokemon-3D-api model even with a HOME bake (HOME_SKIP: Spiritomb, Magnezone)
+const skipSrc = fs.readFileSync(path.join(ROOT, 'src/engine/models.ts'), 'utf8').match(/HOME_SKIP = new Set\(\[([^\]]*)\]\)/)?.[1] ?? '';
+const homeSkip = new Set([...skipSrc.matchAll(/'([a-z0-9]+)'/g)].map((m) => m[1]));
+const p3dUsed = new Set(roster.filter((r) => { const k = String(+r.dex); return !sv.base[k] && p3d[k] && (!home.has(r.dex) || homeSkip.has(r.id) || (p3d[k].clips ?? 0) >= 5); }).map((r) => String(+r.dex)));
 const lines = [
   ...fs.readdirSync(path.join(M, 'p3d')).filter((f) => f.endsWith('.glb') && !p3dUsed.has(f.replace('.glb', ''))).map((f) => `/public/models/p3d/${f}`),
   ...fs.readdirSync(path.join(M, 'sv')).filter((f) => f.endsWith('.glb') && !svUsed.has(f.replace('.glb', ''))).map((f) => `/public/models/sv/${f}`),

@@ -28,6 +28,7 @@ interface St {
   e: number; e2: number; e3: number; x: number; y: number; z: number; r: number; kind: number; type: string;
   rig: LaserRig | WaveRig | SweepRig | null; q: Quaternion | null; built: boolean;
   tr: Float32Array | null; trn: number; trt: number;
+  feed?: (LaserRig | null)[];
 }
 const mkSt = (): St => ({ f: 0, fresh: true, t: 0, seed: Math.random(), h: 1, h1: 1, d0: 1, w: 0, e: 0, e2: 0, e3: 0, x: 0, y: 0, z: 0, r: 0.2, kind: 0, type: 'Normal', rig: null, q: null, built: false, tr: null, trn: 0, trt: 0 });
 
@@ -81,6 +82,7 @@ const PROTECT_COL: Record<string, string> = { kingsshield: '#ffd86a', spikyshiel
 const ICE_SHELL = rgb('#c8f4ff'), ICE_EDGE = rgb('#4ab8e0');
 const SWEEP_COL: Record<string, string> = { water: '#3d9bff', mud: '#8a5a2c', sludge: '#9a3ad8', quake: '#e2bf65', heat: '#ff6a1a' };
 const MAXP = 256;
+const FEED = 10; // points along a feeder stream
 const SWEEP_CUES = ['Puff_White', 'Puff_Brown', 'Bubbles_Purple', 'Rock_Pieces', 'Lava_Plume_Fire'];
 const GUST_CUES = ['Petal_Dance_Flower_Pink', 'Petal_Dance_Flower_Yellow', 'Gust_Wind'];
 const simFxColor = (type: string) => { try { return (globalThis as unknown as { fxColor: (c: string) => string }).fxColor(TYPE_COLOR[type]); } catch { return 'White'; } };
@@ -108,6 +110,7 @@ export class Vfx {
   // scratch for laser paths
   private X = new Float32Array(MAXP); private Y = new Float32Array(MAXP); private Z = new Float32Array(MAXP); private D = new Float32Array(MAXP); private Rr = new Float32Array(MAXP);
   private tv = new Vector3();
+  private fX = new Float32Array(FEED); private fY = new Float32Array(FEED); private fZ = new Float32Array(FEED); private fR = new Float32Array(FEED);
   private tq = new Quaternion();
 
   constructor(private scene: Scene, private mons: MonView[], private view: View) {
@@ -115,7 +118,7 @@ export class Vfx {
     scene.add(this.root);
     this.K = new Kit(this.root);
     this.P = this.K.P;
-    for (let i = 0; i < 5; i++) this.lasers.push(new LaserRig(this.root));
+    for (let i = 0; i < 12; i++) this.lasers.push(new LaserRig(this.root)); // beams + the feeder streams of multi-cannon lasers
     for (let i = 0; i < 3; i++) this.waves.push(new WaveRig(this.root));
     for (let i = 0; i < 2; i++) this.sweepRigs.push(new SweepRig(this.root));
     this.weatherField = new WeatherField(this.root);
@@ -422,6 +425,7 @@ export class Vfx {
     K.orbs.push(mx, my, mz, R0 * 0.62 * pul, 1, ax, 0, ay, OV.energy, 0, s.seed, 0, B.main, B.kMain, 1, B.edge, 1, fade);
     P.bill(1, mx, my, mz, R0 * 1.9 * pul, R0 * 1.9 * pul, 0, SH.flare, 0, 0, WHITE, 1.1, 1, B.main, 1.1, 0.22 * fade); // a faint lens streak, not a spinning star
     P.bill(1, mx, my, mz, R0 * 1.8, R0 * 1.8, 0, SH.glow, 0, 0, B.main, 0.9, 1, B.edge, 1, 0.45 * fade);
+    this.feeders(s, x.side, B, mx, my, mz, R0, fade);
     // where it ends: on the foe, a wall / rock, or just its reach
     const ie = contact >= 0 ? contact : n - 1;
     const ex = X[ie], ey = Y[ie], ez = Z[ie];
@@ -563,6 +567,34 @@ export class Vfx {
     }
   }
 
+  /** a laser / beam firing from several points at once (Blastoise's two cannons, Mega Blastoise's three, Mewtwo's hands):
+   *  a stream from each, leaving along the aim and bending in to meet at the merge point M, where the one beam the sim aims
+   *  at the crosshair carries on (MonView originPts / originN / originW) */
+  private feeders(s: St, side: number, B: ReturnType<typeof beamStyle>, mx: number, my: number, mz: number, R0: number, fade: number) {
+    const m = this.mons[side], n = m && m.originMove ? m.originN : 0, P = this.P;
+    const rigs = (s.feed ??= []);
+    for (let i = 0; i < n; i++) {
+      const r = rigs[i] ?? (rigs[i] = this.takeLaser(s));
+      if (!r) continue;
+      const p = m!.originPts[i], dir = m!.originDirW, c = Math.hypot(mx - p.x, my - p.y, mz - p.z) * 0.45;
+      const cx = p.x + dir.x * c, cy = p.y + dir.y * c, cz = p.z + dir.z * c;
+      const X = this.fX, Y = this.fY, Z = this.fZ, R = this.fR;
+      let L = 0;
+      for (let j = 0; j < FEED; j++) {
+        const t = j / (FEED - 1), a = (1 - t) * (1 - t), q = 2 * (1 - t) * t, w = t * t;
+        X[j] = a * p.x + q * cx + w * mx; Y[j] = a * p.y + q * cy + w * my; Z[j] = a * p.z + q * cz + w * mz;
+        if (j) L += Math.hypot(X[j] - X[j - 1], Y[j] - Y[j - 1], Z[j] - Z[j - 1]);
+        R[j] = R0 * (0.6 + 0.25 * t);
+      }
+      r.build(X, Y, Z, R, FEED);
+      r.set(B.mainK, B.edge, B.coreK, B.alt, B.style, fade);
+      r.u.len.value = L; r.mesh.visible = true;
+      P.bill(1, p.x, p.y, p.z, R0 * 1.4, R0 * 1.4, 0, SH.glow, 0, 0, B.main, 0.9, 1, B.edge, 1, 0.4 * fade);
+    }
+    for (let i = n; i < rigs.length; i++) { const r = rigs[i]; if (r) { r.mesh.visible = false; r.busy = null; } }
+    if (rigs.length > n) rigs.length = n;
+  }
+
   // ================================================================ instant beams (arch 'beam')
   private beam(s: St, x: any, dt: number) {
     if (!s.rig) s.rig = this.takeLaser(x);
@@ -584,6 +616,7 @@ export class Vfx {
       rig.set(B.mainK, B.edge, B.coreK, B.alt, B.style, k);
       rig.u.len.value = L; rig.mesh.visible = true;
     }
+    this.feeders(s, x.side, B, mx, my, mz, R0, k);
     P.line(1, mx, my, mz, ex, ey, ez, R0 * 2.6, SH.band, 0, B.main, 0.7 * k, 1, B.edge, 0.6, 0.6 * k);
     P.bill(1, mx, my, mz, R0 * 3, R0 * 3, s.t * 3, SH.flare, 0, 0, WHITE, 1.4, 1, B.main, 1.3, 0.8 * k);
     if (s.fresh) {
@@ -959,6 +992,7 @@ export class Vfx {
   // ================================================================ things that just ended
   private ended(k: any, v: St, b: Battle) {
     const K = this.K;
+    if (v.feed) { for (const r of v.feed) if (r) { r.mesh.visible = false; r.busy = null; } v.feed = undefined; }
     if (v.rig) {
       if (v.rig instanceof LaserRig) {
         v.rig.mesh.visible = false;

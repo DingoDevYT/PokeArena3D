@@ -78,6 +78,21 @@ export function resolveOrigin(model: Object3D, speciesId: string, move: OriginMo
   return out.divideScalar(one.length);
 }
 
+/** Every point of the anchor (alternating ones too), in world space, into `outs`; returns how many. Lasers fire from all of
+ *  them at once: Blastoise's two cannons each pour a stream that merges into the one beam (vfx feeders). */
+export function resolveOrigins(model: Object3D, speciesId: string, move: OriginMove, outs: Vector3[]): number {
+  const a = originFor(speciesId, move);
+  if (!a) return 0;
+  let n = 0;
+  for (const { o: b, i } of present(model, a)) {
+    if (n >= outs.length) break;
+    const off = a.offsets?.[i] ?? a.offset;
+    b.updateWorldMatrix(true, false);
+    outs[n++].set(off?.[0] ?? 0, off?.[1] ?? 0, off?.[2] ?? 0).applyMatrix4(b.matrixWorld);
+  }
+  return n;
+}
+
 /** The direction this shot leaves in, when the anchor asks for the bone's own axis (dir "bone"); null = the aim direction. */
 export function originDir(model: Object3D, speciesId: string, move: OriginMove, shot: number, out: Vector3): Vector3 | null {
   const a = originFor(speciesId, move);

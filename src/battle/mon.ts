@@ -3,7 +3,7 @@ import { spawnModel, type Model } from '../engine/models';
 import { setFade } from '../engine/toon';
 import { PX, hex, sx as simX, sy as simY, wx, wz } from '../game/coords';
 import { findBack, findHead, findMouth, type Anchor } from './anchor';
-import { resolveOrigin, type OriginMove } from './origins';
+import { resolveOrigin, resolveOrigins, type OriginMove } from './origins';
 import type { Expression, Mouth } from '../engine/anim/EyeController';
 
 const CLIP = { idle: 'Idle', walk: 'Walk_Loop', run: 'Run_Loop', phys: 'Attack_Physical', spec: 'Attack_Special', roar: 'Roar', sleep: 'Sleep' };
@@ -51,6 +51,10 @@ export class MonView {
   /** the current move's fire point (world) when move-origins.json has one: originMove is that move's id, else '' */
   readonly originW = new Vector3();
   originMove = '';
+  /** a laser / beam firing from several points at once (Blastoise's cannons): those points, how many, and the beam's direction */
+  readonly originPts = [0, 0, 0, 0, 0, 0].map(() => new Vector3());
+  originN = 0;
+  readonly originDirW = new Vector3(0, 0, 1);
   private shot = 0;
   private lastAct: unknown = null;
   readonly backW = new Vector3();
@@ -328,7 +332,30 @@ export class MonView {
     // a new act advances the shot count, so alternating anchors take turns
     const mv = (e.laser?.move ?? e.act?.move) as OriginMove | undefined;
     if (e.act && e.act !== this.lastAct) { this.lastAct = e.act; this.shot++; }
-    this.originMove = mv && resolveOrigin(mod.root, this.speciesId, mv, this.shot, this.originW) ? mv.id : '';
+    // lasers and beams fire from every point at once (both of Blastoise's cannons): the streams meet a little ahead, at
+    // originW, and the one beam the sim aims at the crosshair leaves from there
+    this.originN = 0;
+    let ok = false;
+    if (mv) {
+      const arch = (window as unknown as { archetype?: (m: unknown) => string }).archetype?.(mv);
+      const n = arch === 'laser' || arch === 'beam' ? resolveOrigins(mod.root, this.speciesId, mv, this.originPts) : 0;
+      if (n > 1) {
+        const C = this.originW.set(0, 0, 0), P = this.originPts;
+        for (let i = 0; i < n; i++) C.add(P[i]);
+        C.divideScalar(n);
+        let spread = 0;
+        for (let i = 0; i < n; i++) spread = Math.max(spread, P[i].distanceTo(C));
+        if (spread > 0.15) {
+          const bm = (e.laser ?? (b as unknown as { beams?: { side: number; dead?: boolean; laser?: boolean; ang: number; pitch?: number }[] }).beams?.find((o) => o.side === s.idx && !o.dead && !o.laser)) as { ang: number; pitch?: number } | undefined;
+          if (bm) { const p = bm.pitch ?? 0; this.originDirW.set(Math.cos(bm.ang) * Math.cos(p), Math.sin(p), Math.sin(bm.ang) * Math.cos(p)); }
+          else this.originDirW.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+          C.addScaledVector(this.originDirW, spread * 1.4);
+          this.originN = n; ok = true;
+        }
+      }
+      if (!ok) ok = !!resolveOrigin(mod.root, this.speciesId, mv, this.shot, this.originW);
+    }
+    this.originMove = ok && mv ? mv.id : '';
     // for the sim's 3D hit tests (battle.js bodyV): this body's feet-to-top span and mouth height, in sim px above height 0
     // (the ground it stands on included)
     // where shots leave (sim px): the move's own fire point, else the mouth; the sim fires through the crosshair from here

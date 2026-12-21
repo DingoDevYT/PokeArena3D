@@ -28,35 +28,37 @@ const CORE: RGB = [1.7, 1.7, 1.75];
 
 interface Shard { x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; c: RGB; life: number; age: number; seed: number }
 
-/** the Mega mark: a rainbow ring round a double helix wrapped about a stone, on a soft glow (drawn once) */
+/** The Mega Evolution mark: the games' own symbol (public/assets/ui/mega-symbol.png, Bulbapedia's 56 x 74 copy), blown up
+ *  to 512 with smooth colour and re-sharpened edges (alpha re-thresholded after the upscale), on a white halo and a soft
+ *  glow. The texture fills in once the image has loaded (a fraction of a second, long before any Mega). */
 function emblemTexture() {
   const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const g = cv.getContext('2d')!;
-  g.translate(S / 2, S / 2);
-  const glow = g.createRadialGradient(0, 0, 0, 0, 0, S / 2);
-  glow.addColorStop(0, 'rgba(255,255,255,0.6)'); glow.addColorStop(0.35, 'rgba(210,190,255,0.25)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = glow; g.fillRect(-S / 2, -S / 2, S, S);
-  const cg = g.createConicGradient(-Math.PI / 2, 0, 0);
-  ['#ff4d6d', '#ffa53a', '#ffe45c', '#5cff8a', '#4dd2ff', '#a77bff', '#ff4d6d'].forEach((c, i) => cg.addColorStop(i / 6, c));
-  g.shadowColor = '#ffffff'; g.shadowBlur = 24;
-  g.lineWidth = 20; g.strokeStyle = cg; g.beginPath(); g.arc(0, 0, S * 0.38, 0, TAU); g.stroke();
-  g.lineWidth = 6; g.strokeStyle = 'rgba(255,255,255,0.9)'; g.beginPath(); g.arc(0, 0, S * 0.32, 0, TAU); g.stroke();
-  // the double helix: two strands crossing up the middle, rungs between them
-  const hy = S * 0.27, amp = S * 0.11;
-  for (const ph of [0, Math.PI]) {
-    g.beginPath();
-    for (let i = 0; i <= 60; i++) { const y = -hy + (2 * hy * i) / 60, x = Math.sin((i / 60) * TAU * 1.25 + ph) * amp; if (i) g.lineTo(x, y); else g.moveTo(x, y); }
-    g.lineWidth = 14; g.strokeStyle = cg; g.stroke(); g.lineWidth = 5; g.strokeStyle = '#ffffff'; g.stroke();
-  }
-  g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.85)';
-  for (let i = 1; i < 10; i++) { const y = -hy + (2 * hy * i) / 10, x = Math.sin((i / 10) * TAU * 1.25) * amp; g.beginPath(); g.moveTo(x, y); g.lineTo(-x, y); g.stroke(); }
-  // the stone at its heart
-  g.shadowBlur = 30; g.fillStyle = cg; g.beginPath(); g.moveTo(0, -S * 0.07); g.lineTo(S * 0.05, 0); g.lineTo(0, S * 0.07); g.lineTo(-S * 0.05, 0); g.closePath(); g.fill();
-  g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(0, -S * 0.035); g.lineTo(S * 0.022, 0); g.lineTo(0, S * 0.035); g.lineTo(-S * 0.022, 0); g.closePath(); g.fill();
   const t = new CanvasTexture(cv); t.colorSpace = SRGBColorSpace;
+  const im = new Image();
+  im.onload = () => {
+    const g = cv.getContext('2d')!;
+    const h = S * 0.8, w = (h * im.naturalWidth) / im.naturalHeight, x = (S - w) / 2, y = (S - h) / 2;
+    // the symbol, upscaled smoothly, edges re-sharpened
+    const sc = document.createElement('canvas'); sc.width = sc.height = S;
+    const sg = sc.getContext('2d')!; sg.imageSmoothingEnabled = true; sg.imageSmoothingQuality = 'high';
+    sg.drawImage(im, x, y, w, h);
+    const d = sg.getImageData(0, 0, S, S), p = d.data;
+    for (let i = 3; i < p.length; i += 4) { const a = p[i] / 255, k = Math.min(1, Math.max(0, (a - 0.3) / 0.4)); p[i] = Math.round(k * k * (3 - 2 * k) * 255); }
+    sg.putImageData(d, 0, 0);
+    // a soft glow, a white halo hugging the shape, then the symbol
+    const glow = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    glow.addColorStop(0, 'rgba(255,255,255,0.5)'); glow.addColorStop(0.4, 'rgba(215,195,255,0.2)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = glow; g.fillRect(0, 0, S, S);
+    const halo = document.createElement('canvas'); halo.width = halo.height = S;
+    const hg = halo.getContext('2d')!; hg.drawImage(sc, 0, 0); hg.globalCompositeOperation = 'source-in'; hg.fillStyle = '#ffffff'; hg.fillRect(0, 0, S, S);
+    g.save(); g.filter = 'blur(14px)'; g.drawImage(halo, 0, 0); g.drawImage(halo, 0, 0); g.restore();
+    g.save(); g.filter = 'blur(3px)'; g.drawImage(halo, 0, 0); g.restore();
+    g.drawImage(sc, 0, 0);
+    t.needsUpdate = true;
+  };
+  im.src = `${import.meta.env.BASE_URL}assets/ui/mega-symbol.png`;
   return t;
 }
-
 const premul = (m: MeshBasicNodeMaterial) => { m.blending = CustomBlending; m.blendSrc = OneFactor; m.blendDst = OneMinusSrcAlphaFactor; m.blendSrcAlpha = OneFactor; m.blendDstAlpha = OneMinusSrcAlphaFactor; return m; };
 
 export class MegaCine {
@@ -215,10 +217,9 @@ export class MegaCine {
     this.eu.k.value = k; this.emblem.visible = k > 0.01;
     if (this.emblem.visible) {
       const back = this.tv.copy(F).sub(cam.position).setY(0).normalize();
-      const s = (R * 1.7 + 0.9) * (0.25 + 0.75 * backOut(clamp(tf / 0.32, 0, 1)));
+      const s = (R * 2.1 + 1.0) * (0.25 + 0.75 * backOut(clamp(tf / 0.32, 0, 1)));
       this.emblem.position.set(F.x + back.x * R * 1.8, F.y + H * 0.3, F.z + back.z * R * 1.8);
       this.emblem.quaternion.copy(cam.quaternion);
-      this.emblem.rotateZ(tf * 0.5);
       this.emblem.scale.set(s, s, 1);
     }
     // a lingering prismatic glow and a few rising sparkles

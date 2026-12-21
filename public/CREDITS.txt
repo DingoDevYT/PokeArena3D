@@ -18,3 +18,5 @@ Game rips supplied by the project owner (Pokemon Sword / Shield Wild Area: Pokem
   (c) Nintendo / Creatures Inc. / GAME FREAK inc. Pokemon is a trademark of Nintendo. Fan project, not for sale.
 
 In-game credits screen should list: the four CC BY items above (title + author), then "Also made with CC0 assets by Quaternius, Kay Lousberg, iPoly3D and Voxel_dev".
+
+Mega Evolution symbol (public/assets/ui/mega-symbol.png): (c) Nintendo / Creatures / GAME FREAK; image via Bulbapedia (bulbapedia.bulbagarden.net).

@@ -1,6 +1,6 @@
 {
  "pm0527_00_00-BodyDodo_HairVco": {
-  "tex": "models/home/527/Body_col.png",
+  "tex": "models/home/527/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0527_00_00-BodyVco01": {
-  "tex": "models/home/527/Body_col.png",
+  "tex": "models/home/527/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0527_00_00-BodyVco02": {
-  "tex": "models/home/527/Body_col.png",
+  "tex": "models/home/527/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0527_00_00-BodyVco00": {
-  "tex": "models/home/527/Body_col.png",
+  "tex": "models/home/527/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

@@ -1,6 +1,6 @@
 {
  "pm0378_00_00-BodyBBaivanilla_IceVco": {
-  "tex": "models/home/378/BodyB_col.png",
+  "tex": "models/home/378/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0378_00_00-BodyABaivanilla_IceVco": {
-  "tex": "models/home/378/BodyA_col.png",
+  "tex": "models/home/378/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0378_00_00-BodyCInc": {
-  "tex": "models/home/378/BodyC_col.png",
+  "tex": "models/home/378/BodyC_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -70,7 +70,7 @@
    ],
    "priority": 0,
    "overLerp": 1,
-   "tex": "models/home/378/BodyC_lyc.png"
+   "tex": "models/home/378/BodyC_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null

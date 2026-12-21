@@ -1,6 +1,6 @@
 {
  "pm0556_00_00-BodyVco00": {
-  "tex": "models/home/556/Body_col.png",
+  "tex": "models/home/556/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0556_00_00-Body00": {
-  "tex": "models/home/556/Body_col.png",
+  "tex": "models/home/556/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0556_00_00-Body01": {
-  "tex": "models/home/556/Body_col.png",
+  "tex": "models/home/556/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

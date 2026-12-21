@@ -1,6 +1,6 @@
 {
  "pm0407_00_00-BodyA01": {
-  "tex": "models/home/407/BodyA_col.png",
+  "tex": "models/home/407/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0407_00_00-BodyA00": {
-  "tex": "models/home/407/BodyA_col.png",
+  "tex": "models/home/407/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0407_00_00-BodyAVco01": {
-  "tex": "models/home/407/BodyA_col.png",
+  "tex": "models/home/407/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0407_00_00-Mouth": {
-  "tex": "models/home/407/Mouth_col.png",
+  "tex": "models/home/407/Mouth_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -76,7 +76,7 @@
   "layerColor": null
  },
  "pm0407_00_00-REye": {
-  "tex": "models/home/407/Eye_col.png",
+  "tex": "models/home/407/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -108,13 +108,13 @@
    ],
    "priority": 1,
    "overLerp": 1,
-   "tex": "models/home/407/Iris_lyc.png"
+   "tex": "models/home/407/Iris_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0407_00_00-BodyAVco02": {
-  "tex": "models/home/407/BodyA_col.png",
+  "tex": "models/home/407/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -133,7 +133,7 @@
   "layerColor": null
  },
  "pm0407_00_00-LEye": {
-  "tex": "models/home/407/Eye_col.png",
+  "tex": "models/home/407/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -165,13 +165,13 @@
    ],
    "priority": 1,
    "overLerp": 1,
-   "tex": "models/home/407/Iris_lyc.png"
+   "tex": "models/home/407/Iris_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0407_00_00-BodyB": {
-  "tex": "models/home/407/BodyB_col.png",
+  "tex": "models/home/407/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -190,7 +190,7 @@
   "layerColor": null
  },
  "pm0407_00_00-BodyAVco00": {
-  "tex": "models/home/407/BodyA_col.png",
+  "tex": "models/home/407/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

@@ -1,6 +1,6 @@
 {
  "pm0519_00_00-Body": {
-  "tex": "models/home/519/Body_col.png",
+  "tex": "models/home/519/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0519_00_00-LEye": {
-  "tex": "models/home/519/Eye_col.png",
+  "tex": "models/home/519/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0519_00_00-REye": {
-  "tex": "models/home/519/Eye_col.png",
+  "tex": "models/home/519/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

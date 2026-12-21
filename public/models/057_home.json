@@ -1,6 +1,6 @@
 {
  "pm0057_00_00-BodyDodo_Hair": {
-  "tex": "models/home/057/Body_col.png",
+  "tex": "models/home/057/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0057_00_00-Body": {
-  "tex": "models/home/057/Body_col.png",
+  "tex": "models/home/057/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0057_00_00-Eye": {
-  "tex": "models/home/057/Eye_col.png",
+  "tex": "models/home/057/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0057_00_00-BodyNutreyEnv": {
-  "tex": "models/home/057/Body_col.png",
+  "tex": "models/home/057/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

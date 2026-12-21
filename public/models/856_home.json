@@ -1,6 +1,6 @@
 {
  "pm0856_00_00-Body": {
-  "tex": "models/home/856/Body_col.png",
+  "tex": "models/home/856/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0856_00_00-Mouth": {
-  "tex": "models/home/856/Mouth_col.png",
+  "tex": "models/home/856/Mouth_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

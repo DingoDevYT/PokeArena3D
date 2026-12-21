@@ -787,3 +787,5 @@ tools/*
 /public/models/sv/pm0773_20.glb
 /public/models/sv/pm0773_26.glb
 # --- end generated ---
+!tools/home-webp.mjs
+!tools/webp-glb.mjs

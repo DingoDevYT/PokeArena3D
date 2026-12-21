@@ -1,6 +1,6 @@
 {
  "pm0597_00_00-BodyNutrey_Env00": {
-  "tex": "models/home/597/Body_col.png",
+  "tex": "models/home/597/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0597_00_00-BodyNutrey_Env01": {
-  "tex": "models/home/597/Body_col.png",
+  "tex": "models/home/597/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0597_00_00-Eye": {
-  "tex": "models/home/597/Eye_col.png",
+  "tex": "models/home/597/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

@@ -1,6 +1,6 @@
 {
  "pm0269_00_00-BodyA00": {
-  "tex": "models/home/269/BodyA_col.png",
+  "tex": "models/home/269/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0269_00_00-BodyA01": {
-  "tex": "models/home/269/BodyA_col.png",
+  "tex": "models/home/269/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0269_00_00-Mouth": {
-  "tex": "models/home/269/Mouth_col.png",
+  "tex": "models/home/269/Mouth_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0269_00_00-BodyBKurumiruVco": {
-  "tex": "models/home/269/BodyB_col.png",
+  "tex": "models/home/269/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

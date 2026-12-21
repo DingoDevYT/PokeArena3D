@@ -1,6 +1,6 @@
 {
  "pm0595_00_00-Body": {
-  "tex": "models/home/595/Body_col.png",
+  "tex": "models/home/595/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0595_00_00-Eye": {
-  "tex": "models/home/595/Eye_col.png",
+  "tex": "models/home/595/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

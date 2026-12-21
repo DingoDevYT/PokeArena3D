@@ -1,6 +1,6 @@
 {
  "pm0465_00_00-BodyB": {
-  "tex": "models/home/465/BodyB_col.png",
+  "tex": "models/home/465/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0465_00_00-BodyBVco": {
-  "tex": "models/home/465/BodyB_col.png",
+  "tex": "models/home/465/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0465_00_00-Eye": {
-  "tex": "models/home/465/Eye_col.png",
+  "tex": "models/home/465/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0465_00_00-BodyA00Vco00": {
-  "tex": "models/home/465/BodyA_col.png",
+  "tex": "models/home/465/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -76,7 +76,7 @@
   "layerColor": null
  },
  "pm0465_00_00-BodyA00Vco01": {
-  "tex": "models/home/465/BodyA_col.png",
+  "tex": "models/home/465/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

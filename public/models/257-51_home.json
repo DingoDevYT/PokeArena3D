@@ -1,6 +1,6 @@
 {
  "pm0257_51_00-BodyB": {
-  "tex": "models/home/257-51/BodyB_col.png",
+  "tex": "models/home/257-51/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0257_51_00-Eye": {
-  "tex": "models/home/257-51/Eye_col.png",
+  "tex": "models/home/257-51/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0257_51_00-BodyA": {
-  "tex": "models/home/257-51/BodyA_col.png",
+  "tex": "models/home/257-51/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0257_51_00-BodyBVco": {
-  "tex": "models/home/257-51/BodyB_col.png",
+  "tex": "models/home/257-51/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -76,7 +76,7 @@
   "layerColor": null
  },
  "pm0257_51_00-FireCoreB": {
-  "tex": "models/home/257-51/BodyA_col.png",
+  "tex": "models/home/257-51/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -103,7 +103,7 @@
   ]
  },
  "pm0257_51_00-FireCoreA": {
-  "tex": "models/home/257-51/BodyA_col.png",
+  "tex": "models/home/257-51/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -130,7 +130,7 @@
   ]
  },
  "pm0257_51_00-FireCoreD": {
-  "tex": "models/home/257-51/BodyA_col.png",
+  "tex": "models/home/257-51/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -157,7 +157,7 @@
   ]
  },
  "pm0257_51_00-FireCoreC": {
-  "tex": "models/home/257-51/BodyA_col.png",
+  "tex": "models/home/257-51/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -184,7 +184,7 @@
   ]
  },
  "pm0257_51_00-FireMaskB": {
-  "tex": "models/home/257-51/BodyA_col.png",
+  "tex": "models/home/257-51/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -203,7 +203,7 @@
   "layerColor": null
  },
  "pm0257_51_00-FireMaskA": {
-  "tex": "models/home/257-51/BodyA_col.png",
+  "tex": "models/home/257-51/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -222,7 +222,7 @@
   "layerColor": null
  },
  "pm0257_51_00-FireMaskD": {
-  "tex": "models/home/257-51/BodyA_col.png",
+  "tex": "models/home/257-51/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -241,7 +241,7 @@
   "layerColor": null
  },
  "pm0257_51_00-FireMaskC": {
-  "tex": "models/home/257-51/BodyA_col.png",
+  "tex": "models/home/257-51/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    1,

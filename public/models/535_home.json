@@ -1,6 +1,6 @@
 {
  "pm0535_00_00-Eye": {
-  "tex": "models/home/535/Eye_col.png",
+  "tex": "models/home/535/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0535_00_00-BodyTattu": {
-  "tex": "models/home/535/Body_col.png",
+  "tex": "models/home/535/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0535_00_00-Mouth": {
-  "tex": "models/home/535/Mouth_col.png",
+  "tex": "models/home/535/Mouth_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

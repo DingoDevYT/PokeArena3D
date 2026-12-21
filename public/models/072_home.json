@@ -1,6 +1,6 @@
 {
  "pm0072_00_00-Eye": {
-  "tex": "models/home/072/Eye_col.png",
+  "tex": "models/home/072/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0072_00_00-BodyTattu00": {
-  "tex": "models/home/072/Body_col.png",
+  "tex": "models/home/072/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0072_00_00-Body": {
-  "tex": "models/home/072/Body_col.png",
+  "tex": "models/home/072/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0072_00_00-BodyTattu01": {
-  "tex": "models/home/072/Body_col.png",
+  "tex": "models/home/072/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -76,7 +76,7 @@
   "layerColor": null
  },
  "pm0072_00_00-BodyEnv": {
-  "tex": "models/home/072/Body_col.png",
+  "tex": "models/home/072/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

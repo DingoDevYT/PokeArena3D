@@ -1,6 +1,6 @@
 {
  "pm0784_00_00-BodySpc00": {
-  "tex": "models/home/784/Body_col.png",
+  "tex": "models/home/784/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0784_00_00-Body00": {
-  "tex": "models/home/784/Body_col.png",
+  "tex": "models/home/784/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0784_00_00-Body01": {
-  "tex": "models/home/784/Body_col.png",
+  "tex": "models/home/784/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0784_00_00-REye": {
-  "tex": "models/home/784/Eye_col.png",
+  "tex": "models/home/784/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -89,13 +89,13 @@
    ],
    "priority": 1,
    "overLerp": 1,
-   "tex": "models/home/784/Iris_lyc.png"
+   "tex": "models/home/784/Iris_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0784_00_00-Body02": {
-  "tex": "models/home/784/Body_col.png",
+  "tex": "models/home/784/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -114,7 +114,7 @@
   "layerColor": null
  },
  "pm0784_00_00-LEye": {
-  "tex": "models/home/784/Eye_col.png",
+  "tex": "models/home/784/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -146,13 +146,13 @@
    ],
    "priority": 1,
    "overLerp": 1,
-   "tex": "models/home/784/Iris_lyc.png"
+   "tex": "models/home/784/Iris_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0784_00_00-BodyVco": {
-  "tex": "models/home/784/Body_col.png",
+  "tex": "models/home/784/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -171,7 +171,7 @@
   "layerColor": null
  },
  "pm0784_00_00-BodySpc01": {
-  "tex": "models/home/784/Body_col.png",
+  "tex": "models/home/784/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -190,7 +190,7 @@
   "layerColor": null
  },
  "pm0784_00_00-BodySpcVco00": {
-  "tex": "models/home/784/Body_col.png",
+  "tex": "models/home/784/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -209,7 +209,7 @@
   "layerColor": null
  },
  "pm0784_00_00-BodySpcVco01": {
-  "tex": "models/home/784/Body_col.png",
+  "tex": "models/home/784/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

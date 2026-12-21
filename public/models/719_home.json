@@ -1,6 +1,6 @@
 {
  "pm0719_00_00-BodyAInc01": {
-  "tex": "models/home/719/BodyA_col.png",
+  "tex": "models/home/719/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -32,13 +32,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/719/BodyA_lyc.png"
+   "tex": "models/home/719/BodyA_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0719_00_00-BodyDiaVco": {
-  "tex": "models/home/719/BodyC_col.png",
+  "tex": "models/home/719/BodyC_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -70,13 +70,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/719/BodyC_lyc.png"
+   "tex": "models/home/719/BodyC_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0719_00_00-BodyADesukarn": {
-  "tex": "models/home/719/BodyA_col.png",
+  "tex": "models/home/719/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -95,7 +95,7 @@
   "layerColor": null
  },
  "pm0719_00_00-BodyAInc00": {
-  "tex": "models/home/719/BodyA_col.png",
+  "tex": "models/home/719/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -127,13 +127,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/719/BodyA_lyc.png"
+   "tex": "models/home/719/BodyA_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0719_00_00-Eye": {
-  "tex": "models/home/719/Eye_col.png",
+  "tex": "models/home/719/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -165,13 +165,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/719/Eye_lyc.png"
+   "tex": "models/home/719/Eye_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0719_00_00-Mouth": {
-  "tex": "models/home/719/Mouth_col.png",
+  "tex": "models/home/719/Mouth_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -190,7 +190,7 @@
   "layerColor": null
  },
  "pm0719_00_00-BodyBInc": {
-  "tex": "models/home/719/BodyB_col.png",
+  "tex": "models/home/719/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -222,7 +222,7 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/719/BodyB_lyc.png"
+   "tex": "models/home/719/BodyB_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null

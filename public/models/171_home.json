@@ -1,6 +1,6 @@
 {
  "pm0171_00_00-BodyTattuVco00": {
-  "tex": "models/home/171/Body_col.png",
+  "tex": "models/home/171/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0171_00_00-BodyTattuVco01": {
-  "tex": "models/home/171/Body_col.png",
+  "tex": "models/home/171/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0171_00_00-BodyTattuVco02": {
-  "tex": "models/home/171/Body_col.png",
+  "tex": "models/home/171/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0171_00_00-LEye": {
-  "tex": "models/home/171/Eye_col.png",
+  "tex": "models/home/171/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -89,13 +89,13 @@
    ],
    "priority": 1,
    "overLerp": 1,
-   "tex": "models/home/171/Iris_lyc.png"
+   "tex": "models/home/171/Iris_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0171_00_00-Mouth": {
-  "tex": "models/home/171/Mouth_col.png",
+  "tex": "models/home/171/Mouth_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -114,7 +114,7 @@
   "layerColor": null
  },
  "pm0171_00_00-BodyNeolantInc": {
-  "tex": "models/home/171/Body_col.png",
+  "tex": "models/home/171/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -146,13 +146,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/171/Body_lyc.png"
+   "tex": "models/home/171/Body_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0171_00_00-REye": {
-  "tex": "models/home/171/Eye_col.png",
+  "tex": "models/home/171/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -184,13 +184,13 @@
    ],
    "priority": 1,
    "overLerp": 1,
-   "tex": "models/home/171/Iris_lyc.png"
+   "tex": "models/home/171/Iris_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0171_00_00-BodyChoncheNon": {
-  "tex": "models/home/171/BodyA_col.png",
+  "tex": "models/home/171/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    1,

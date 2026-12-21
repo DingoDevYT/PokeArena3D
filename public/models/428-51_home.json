@@ -1,6 +1,6 @@
 {
  "pm0428_51_00-BodyADodo": {
-  "tex": "models/home/428-51/BodyA_col.png",
+  "tex": "models/home/428-51/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0428_51_00-BodyA00": {
-  "tex": "models/home/428-51/BodyA_col.png",
+  "tex": "models/home/428-51/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0428_51_00-BodyA02": {
-  "tex": "models/home/428-51/BodyA_col.png",
+  "tex": "models/home/428-51/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0428_51_00-Mouth": {
-  "tex": "models/home/428-51/Mouth_col.png",
+  "tex": "models/home/428-51/Mouth_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -76,7 +76,7 @@
   "layerColor": null
  },
  "pm0428_51_00-BodyA01": {
-  "tex": "models/home/428-51/BodyA_col.png",
+  "tex": "models/home/428-51/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -95,7 +95,7 @@
   "layerColor": null
  },
  "pm0428_51_00-REye": {
-  "tex": "models/home/428-51/Eye_col.png",
+  "tex": "models/home/428-51/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -127,13 +127,13 @@
    ],
    "priority": 1,
    "overLerp": 1,
-   "tex": "models/home/428-51/Iris_lyc.png"
+   "tex": "models/home/428-51/Iris_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0428_51_00-BodyB": {
-  "tex": "models/home/428-51/BodyB_col.png",
+  "tex": "models/home/428-51/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -152,7 +152,7 @@
   "layerColor": null
  },
  "pm0428_51_00-BodyBDodo": {
-  "tex": "models/home/428-51/BodyB_col.png",
+  "tex": "models/home/428-51/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -171,7 +171,7 @@
   "layerColor": null
  },
  "pm0428_51_00-BodyBDodoVco": {
-  "tex": "models/home/428-51/BodyB_col.png",
+  "tex": "models/home/428-51/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -190,7 +190,7 @@
   "layerColor": null
  },
  "pm0428_51_00-LEye": {
-  "tex": "models/home/428-51/Eye_col.png",
+  "tex": "models/home/428-51/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -222,7 +222,7 @@
    ],
    "priority": 1,
    "overLerp": 1,
-   "tex": "models/home/428-51/Iris_lyc.png"
+   "tex": "models/home/428-51/Iris_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null

@@ -1,6 +1,6 @@
 {
  "pm0716_00_00-BodyAInc00": {
-  "tex": "models/home/716/BodyA_col.png",
+  "tex": "models/home/716/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -32,13 +32,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/716/BodyA_lyc.png"
+   "tex": "models/home/716/BodyA_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0716_00_00-BodyCInc": {
-  "tex": "models/home/716/BodyC_col.png",
+  "tex": "models/home/716/BodyC_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -70,13 +70,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/716/BodyC_lyc.png"
+   "tex": "models/home/716/BodyC_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0716_00_00-BodyBInc00": {
-  "tex": "models/home/716/BodyB_col.png",
+  "tex": "models/home/716/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -108,13 +108,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/716/BodyB_lyc.png"
+   "tex": "models/home/716/BodyB_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0716_00_00-BodyAInc01": {
-  "tex": "models/home/716/BodyA_col.png",
+  "tex": "models/home/716/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -146,13 +146,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/716/BodyA_lyc.png"
+   "tex": "models/home/716/BodyA_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0716_00_00-Eye": {
-  "tex": "models/home/716/Eye_col.png",
+  "tex": "models/home/716/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -171,7 +171,7 @@
   "layerColor": null
  },
  "pm0716_00_00-BodyA": {
-  "tex": "models/home/716/BodyA_col.png",
+  "tex": "models/home/716/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -190,7 +190,7 @@
   "layerColor": null
  },
  "pm0716_00_00-BodyBInc01": {
-  "tex": "models/home/716/BodyB_col.png",
+  "tex": "models/home/716/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -222,13 +222,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/716/BodyB_lyc.png"
+   "tex": "models/home/716/BodyB_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0716_00_00-BodyD": {
-  "tex": "models/home/716/BodyD_col.png",
+  "tex": "models/home/716/BodyD_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -260,7 +260,7 @@
    ],
    "priority": 0,
    "overLerp": 1,
-   "tex": "models/home/716/BodyC_lyc.png"
+   "tex": "models/home/716/BodyC_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null

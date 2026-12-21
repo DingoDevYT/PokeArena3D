@@ -1,6 +1,6 @@
 {
  "pm0478_00_00-REye": {
-  "tex": "models/home/478/Eye_col.png",
+  "tex": "models/home/478/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -32,13 +32,13 @@
    ],
    "priority": 1,
    "overLerp": 1,
-   "tex": "models/home/478/Iris_lyc.png"
+   "tex": "models/home/478/Iris_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0478_00_00-BodyBaivanilla_CreamVco": {
-  "tex": "models/home/478/Body_col.png",
+  "tex": "models/home/478/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0478_00_00-Body00": {
-  "tex": "models/home/478/Body_col.png",
+  "tex": "models/home/478/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -76,7 +76,7 @@
   "layerColor": null
  },
  "pm0478_00_00-Mouth": {
-  "tex": "models/home/478/Mouth_col.png",
+  "tex": "models/home/478/Mouth_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -95,7 +95,7 @@
   "layerColor": null
  },
  "pm0478_00_00-BodyVco": {
-  "tex": "models/home/478/Body_col.png",
+  "tex": "models/home/478/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -114,7 +114,7 @@
   "layerColor": null
  },
  "pm0478_00_00-BodyBaivanilla_IceVco": {
-  "tex": "models/home/478/Body_col.png",
+  "tex": "models/home/478/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -133,7 +133,7 @@
   "layerColor": null
  },
  "pm0478_00_00-Body01": {
-  "tex": "models/home/478/Body_col.png",
+  "tex": "models/home/478/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -152,7 +152,7 @@
   "layerColor": null
  },
  "pm0478_00_00-BodyBaivanilla_Cream": {
-  "tex": "models/home/478/Body_col.png",
+  "tex": "models/home/478/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -171,7 +171,7 @@
   "layerColor": null
  },
  "pm0478_00_00-LEye": {
-  "tex": "models/home/478/Eye_col.png",
+  "tex": "models/home/478/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -203,7 +203,7 @@
    ],
    "priority": 1,
    "overLerp": 1,
-   "tex": "models/home/478/Iris_lyc.png"
+   "tex": "models/home/478/Iris_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null

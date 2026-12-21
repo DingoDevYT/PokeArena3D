@@ -1,6 +1,6 @@
 {
  "pm0609_00_00-BodyASpc01": {
-  "tex": "models/home/609/BodyAB_col.png",
+  "tex": "models/home/609/BodyAB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0609_00_00-BodyASpcVco": {
-  "tex": "models/home/609/BodyAB_col.png",
+  "tex": "models/home/609/BodyAB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0609_00_00-BodyASpc": {
-  "tex": "models/home/609/BodyAB_col.png",
+  "tex": "models/home/609/BodyAB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0609_00_00-Eye": {
-  "tex": "models/home/609/Eye_col.png",
+  "tex": "models/home/609/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -76,7 +76,7 @@
   "layerColor": null
  },
  "pm0609_00_00-BodyDchandela_Fire01": {
-  "tex": "models/home/609/BodyCDE_col.png",
+  "tex": "models/home/609/BodyCDE_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -95,7 +95,7 @@
   "layerColor": null
  },
  "pm0609_00_00-BodyCchandela_Fire": {
-  "tex": "models/home/609/BodyCDE_col.png",
+  "tex": "models/home/609/BodyCDE_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -114,7 +114,7 @@
   "layerColor": null
  },
  "pm0609_00_00-BodyBUniran_Cell": {
-  "tex": "models/home/609/BodyAB_col.png",
+  "tex": "models/home/609/BodyAB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -133,7 +133,7 @@
   "layerColor": null
  },
  "pm0609_00_00-BodyDchandela_FireBack": {
-  "tex": "models/home/609/BodyCDE_col.png",
+  "tex": "models/home/609/BodyCDE_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -152,7 +152,7 @@
   "layerColor": null
  },
  "pm0609_00_00-BodyEchandela_Fire": {
-  "tex": "models/home/609/BodyCDE_col.png",
+  "tex": "models/home/609/BodyCDE_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -171,7 +171,7 @@
   "layerColor": null
  },
  "pm0609_00_00-BodyDchandela_FireFront": {
-  "tex": "models/home/609/BodyCDE_col.png",
+  "tex": "models/home/609/BodyCDE_col.webp",
   "uvIndex": 0,
   "scale": [
    1,

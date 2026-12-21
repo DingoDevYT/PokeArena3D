@@ -1,6 +1,6 @@
 {
  "pm0990_00_00-BodyA00": {
-  "tex": "models/home/990/BodyA_col.png",
+  "tex": "models/home/990/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0990_00_00-BodyA01": {
-  "tex": "models/home/990/BodyA_col.png",
+  "tex": "models/home/990/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0990_00_00-BodyB00": {
-  "tex": "models/home/990/BodyB_col.png",
+  "tex": "models/home/990/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0990_00_00-BodyA02": {
-  "tex": "models/home/990/BodyA_col.png",
+  "tex": "models/home/990/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -76,7 +76,7 @@
   "layerColor": null
  },
  "pm0990_00_00-BodyBPara": {
-  "tex": "models/home/990/BodyB_col.png",
+  "tex": "models/home/990/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -108,13 +108,13 @@
    ],
    "priority": 0,
    "overLerp": 1,
-   "tex": "models/home/990/BodyB_lyc.png"
+   "tex": "models/home/990/BodyB_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0990_00_00-BodyB01": {
-  "tex": "models/home/990/BodyB_col.png",
+  "tex": "models/home/990/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -133,7 +133,7 @@
   "layerColor": null
  },
  "pm0990_00_00-BodyATra": {
-  "tex": "models/home/990/BodyA_col.png",
+  "tex": "models/home/990/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -152,7 +152,7 @@
   "layerColor": null
  },
  "pm0990_00_00-LEye": {
-  "tex": "models/home/990/Eye_col.png",
+  "tex": "models/home/990/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -184,13 +184,13 @@
    ],
    "priority": 0,
    "overLerp": 1,
-   "tex": "models/home/990/Iris_lyc.png"
+   "tex": "models/home/990/Iris_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0990_00_00-REye": {
-  "tex": "models/home/990/Eye_col.png",
+  "tex": "models/home/990/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -222,7 +222,7 @@
    ],
    "priority": 0,
    "overLerp": 1,
-   "tex": "models/home/990/Iris_lyc.png"
+   "tex": "models/home/990/Iris_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null

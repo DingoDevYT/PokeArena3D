@@ -1,6 +1,6 @@
 {
  "pm0894_00_00-BodyDNon": {
-  "tex": "models/home/894/BodyD_col.png",
+  "tex": "models/home/894/BodyD_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0894_00_00-BodyENon": {
-  "tex": "models/home/894/BodyE_col.png",
+  "tex": "models/home/894/BodyE_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0894_00_00-BodyBIncVco": {
-  "tex": "models/home/894/BodyB_col.png",
+  "tex": "models/home/894/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -70,13 +70,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/894/BodyB_col.png"
+   "tex": "models/home/894/BodyB_col.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0894_00_00-BodyBInc": {
-  "tex": "models/home/894/BodyB_col.png",
+  "tex": "models/home/894/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -108,13 +108,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/894/BodyB_col.png"
+   "tex": "models/home/894/BodyB_col.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0894_00_00-BodyAInc01": {
-  "tex": "models/home/894/BodyA_col.png",
+  "tex": "models/home/894/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -146,13 +146,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/894/BodyA_col.png"
+   "tex": "models/home/894/BodyA_col.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0894_00_00-BodyAEnv": {
-  "tex": "models/home/894/BodyA_col.png",
+  "tex": "models/home/894/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -171,7 +171,7 @@
   "layerColor": null
  },
  "pm0894_00_00-BodyAInc00": {
-  "tex": "models/home/894/BodyA_col.png",
+  "tex": "models/home/894/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -203,13 +203,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/894/BodyA_col.png"
+   "tex": "models/home/894/BodyA_col.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0894_00_00-BodyCInc": {
-  "tex": "models/home/894/BodyC_col.png",
+  "tex": "models/home/894/BodyC_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -241,7 +241,7 @@
    ],
    "priority": 0,
    "overLerp": 1,
-   "tex": "models/home/894/BodyC_lyc.png"
+   "tex": "models/home/894/BodyC_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null

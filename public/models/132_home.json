@@ -1,6 +1,6 @@
 {
  "pm0132_00_00-BodySpc": {
-  "tex": "models/home/132/Body_col.png",
+  "tex": "models/home/132/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0132_00_00-Mouth": {
-  "tex": "models/home/132/Mouth_col.png",
+  "tex": "models/home/132/Mouth_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0132_00_00-Eye": {
-  "tex": "models/home/132/Eye_col.png",
+  "tex": "models/home/132/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    1,

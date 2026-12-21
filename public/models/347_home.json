@@ -1,6 +1,6 @@
 {
  "pm0347_00_00-BodyASpcVco02": {
-  "tex": "models/home/347/BodyA_col.png",
+  "tex": "models/home/347/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0347_00_00-BodyASpcVco01": {
-  "tex": "models/home/347/BodyA_col.png",
+  "tex": "models/home/347/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0347_00_00-BodyASpc00": {
-  "tex": "models/home/347/BodyA_col.png",
+  "tex": "models/home/347/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0347_00_00-BodyASpc01": {
-  "tex": "models/home/347/BodyA_col.png",
+  "tex": "models/home/347/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -76,7 +76,7 @@
   "layerColor": null
  },
  "pm0347_00_00-BodyA": {
-  "tex": "models/home/347/BodyA_col.png",
+  "tex": "models/home/347/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -95,7 +95,7 @@
   "layerColor": null
  },
  "pm0347_00_00-BodyASpcVco00": {
-  "tex": "models/home/347/BodyA_col.png",
+  "tex": "models/home/347/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -114,7 +114,7 @@
   "layerColor": null
  },
  "pm0347_00_00-BodyAParasVco01": {
-  "tex": "models/home/347/BodyA_col.png",
+  "tex": "models/home/347/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -133,7 +133,7 @@
   "layerColor": null
  },
  "pm0347_00_00-BodyAVco": {
-  "tex": "models/home/347/BodyA_col.png",
+  "tex": "models/home/347/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -165,13 +165,13 @@
    ],
    "priority": 0,
    "overLerp": 0,
-   "tex": "models/home/347/BodyA_lyc.png"
+   "tex": "models/home/347/BodyA_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0347_00_00-BodyAParasVco00": {
-  "tex": "models/home/347/BodyA_col.png",
+  "tex": "models/home/347/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -190,7 +190,7 @@
   "layerColor": null
  },
  "pm0347_00_00-BodyBNon": {
-  "tex": "models/home/347/BodyB_col.png",
+  "tex": "models/home/347/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    1,

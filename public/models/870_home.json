@@ -1,6 +1,6 @@
 {
  "pm0870_00_00-BodyB01": {
-  "tex": "models/home/870/BodyB_col.png",
+  "tex": "models/home/870/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0870_00_00-BodyBEnv00": {
-  "tex": "models/home/870/BodyB_col.png",
+  "tex": "models/home/870/BodyB_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0870_00_00-BodyAEnv00": {
-  "tex": "models/home/870/BodyA_col.png",
+  "tex": "models/home/870/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -57,7 +57,7 @@
   "layerColor": null
  },
  "pm0870_00_00-BodyA01": {
-  "tex": "models/home/870/BodyA_col.png",
+  "tex": "models/home/870/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -76,7 +76,7 @@
   "layerColor": null
  },
  "pm0870_00_00-REyeA": {
-  "tex": "models/home/870/EyeA_col.png",
+  "tex": "models/home/870/EyeA_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -108,13 +108,13 @@
    ],
    "priority": 1,
    "overLerp": 1,
-   "tex": "models/home/870/IrisA_lyc.png"
+   "tex": "models/home/870/IrisA_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0870_00_00-LEyeA": {
-  "tex": "models/home/870/EyeA_col.png",
+  "tex": "models/home/870/EyeA_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -146,13 +146,13 @@
    ],
    "priority": 1,
    "overLerp": 1,
-   "tex": "models/home/870/IrisA_lyc.png"
+   "tex": "models/home/870/IrisA_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0870_00_00-REyeB": {
-  "tex": "models/home/870/EyeB_col.png",
+  "tex": "models/home/870/EyeB_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -184,13 +184,13 @@
    ],
    "priority": 1,
    "overLerp": 1,
-   "tex": "models/home/870/IrisB_lyc.png"
+   "tex": "models/home/870/IrisB_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null
  },
  "pm0870_00_00-BodyA02": {
-  "tex": "models/home/870/BodyA_col.png",
+  "tex": "models/home/870/BodyA_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -209,7 +209,7 @@
   "layerColor": null
  },
  "pm0870_00_00-LEyeB": {
-  "tex": "models/home/870/EyeB_col.png",
+  "tex": "models/home/870/EyeB_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -241,7 +241,7 @@
    ],
    "priority": 1,
    "overLerp": 1,
-   "tex": "models/home/870/IrisB_lyc.png"
+   "tex": "models/home/870/IrisB_lyc.webp"
   },
   "baseColor": null,
   "layerColor": null

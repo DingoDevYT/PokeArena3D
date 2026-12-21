@@ -1,6 +1,6 @@
 {
  "pm0524_00_00-BodyVco00": {
-  "tex": "models/home/524/Body_col.png",
+  "tex": "models/home/524/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0524_00_00-BodyVco01": {
-  "tex": "models/home/524/Body_col.png",
+  "tex": "models/home/524/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    1,

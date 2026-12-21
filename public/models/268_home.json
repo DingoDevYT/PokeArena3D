@@ -1,6 +1,6 @@
 {
  "pm0268_00_00-BodyBuffron": {
-  "tex": "models/home/268/Body_col.png",
+  "tex": "models/home/268/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0268_00_00-Eye": {
-  "tex": "models/home/268/Eye_col.png",
+  "tex": "models/home/268/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

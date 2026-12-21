@@ -1,6 +1,6 @@
 {
  "pm0926_00_00-Body": {
-  "tex": "models/home/926/Body_col.png",
+  "tex": "models/home/926/Body_col.webp",
   "uvIndex": 0,
   "scale": [
    1,
@@ -19,7 +19,7 @@
   "layerColor": null
  },
  "pm0926_00_00-Mouth": {
-  "tex": "models/home/926/Mouth_col.png",
+  "tex": "models/home/926/Mouth_col.webp",
   "uvIndex": 0,
   "scale": [
    2,
@@ -38,7 +38,7 @@
   "layerColor": null
  },
  "pm0926_00_00-Eye": {
-  "tex": "models/home/926/Eye_col.png",
+  "tex": "models/home/926/Eye_col.webp",
   "uvIndex": 0,
   "scale": [
    2,

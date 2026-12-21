@@ -1,4 +1,4 @@
-// PokeArena src/battle.js, copied by tools/import-sim.mjs with patches: mega models, 3D body radius, round traps, longer dodge, faster walk, laser speed, laser shoot, shorter hitstop, shorter impact freeze, stuck end, laser reach, laser 3D helpers, laser 3D flow, laser 3D aim, laser 3D hit, laser 3D end, laser 3D clash, terrain tune, terrain core, terrain ent, terrain spawn, terrain move, terrain ground, terrain fainted, terrain settle, terrain bodyV, terrain shot fire, terrain shot home, terrain shot move, terrain shot hit, terrain shot blast, terrain shot end blast, terrain blast, terrain beam fire, terrain beam hit, terrain laser flow, terrain laser reach, terrain laser end, terrain melee, terrain dash, terrain area, terrain gust, terrain trap, terrain hazard, terrain wave fire, terrain wave hit, terrain cpu route, terrain cpu steer, terrain cpu fire, terrain cpu chance. Edit the original or the patch list, not this file.
+// PokeArena src/battle.js, copied by tools/import-sim.mjs with patches: mega models, 3D body radius, round traps, longer dodge, faster walk, laser speed, laser shoot, shorter hitstop, shorter impact freeze, stuck end, laser reach, laser 3D helpers, laser 3D flow, laser 3D aim, laser 3D hit, laser 3D end, laser 3D clash, terrain tune, terrain core, terrain ent, terrain spawn, terrain move, terrain ground, terrain fainted, terrain settle, terrain bodyV, terrain shot fire, terrain shot home, terrain shot move, terrain shot hit, terrain shot blast, terrain shot end blast, terrain blast, terrain beam fire, terrain beam hit, terrain laser flow, terrain laser reach, terrain laser end, terrain melee, terrain dash, terrain area, terrain gust, terrain trap, terrain hazard, terrain wave fire, terrain wave hit, terrain cpu route, terrain cpu steer, terrain cpu fire, terrain cpu chance, aim helpers, aim laser pitch, aim laser yaw, aim laser origin, aim laser lag, aim shot height. Edit the original or the patch list, not this file.
 // Battle simulation: stats, damage, moves, status, field, abilities, items, CPU brain.
 'use strict';
 
@@ -1021,6 +1021,8 @@ function terrainSpawn(e) {
 function shotH(side, ang, spd) {
   const e = side.ent, foe = foeOf(side), fe = foe.ent, v = bodyV(foe), h = bodyV(side).mouth;
   const dx = fe.x - e.x, dy = fe.y - e.y, d = Math.max(40, Math.hypot(dx, dy)), w = clamp(1 - Math.abs(angDiff(Math.atan2(dy, dx), ang)) / 0.6, 0, 1);
+  const at = aimAt(side);
+  if (at) return { h: at.o.h, vh: Math.tan(at.pitch) * spd };
   return { h, vh: clamp(((v.foot + v.top) / 2 - fe.z - h) / d, -1, 1.2) * w * spd };
 }
 // an instant beam (arch 'beam') leaves the mouth pitched like a laser and stops where it meets the ground
@@ -1670,7 +1672,7 @@ function updateProjectiles(dt) {
 const FLOW_SEG = 16;
 function flowPts(b) {
   if (b._ptsT === B.time && b._ptsLen === b.len) return b._pts;
-  const h = b.hist || [], pts = [{ x: b.x, y: b.y, h: b.h0 ?? 0 }], ang = [], n = Math.ceil(b.len / FLOW_SEG), lagK = b.laser.lag / TUNE.LASER.FLOW_SPEED;
+  const h = b.hist || [], pts = [{ x: b.x, y: b.y, h: b.h0 ?? 0 }], ang = [], n = Math.ceil(b.len / FLOW_SEG), lagK = b.laser.lag * (b.lagMul ?? 1) / TUNE.LASER.FLOW_SPEED;
   for (let i = 0; i < n; i++) {
     const want = B.time - (i + 0.5) * FLOW_SEG * lagK; let a = h.length ? h[0].a : b.ang, pt = h.length ? h[0].p : b.pitch;
     for (let j = h.length - 1; j >= 0; j--) if (h[j].t <= want) { a = h[j].a; pt = h[j].p; break; }
@@ -1707,8 +1709,20 @@ function bodyV(side) {
 }
 // the pitch a side aims a laser at: the 3D crosshair's (e.aimPitch, a human with free aim), else level with the foe's
 // body as it stands, so a hop or dodge over the beam still beats it
+function fireOrigin(side) {
+  const v = bodyV(side), e = side.ent;
+  return typeof v.mx === 'number' ? { x: v.mx, y: v.my, h: v.mouth } : { x: e.x, y: e.y, h: v.mouth };
+}
+function aimAt(side) {
+  const t = side.ent.aimT;
+  if (!t || side.cpu || side.remote) return null;
+  const o = fireOrigin(side), dx = t.x - o.x, dy = t.y - o.y, d = Math.hypot(dx, dy);
+  if (d < 6) return null;
+  return { ang: Math.atan2(dy, dx), pitch: clamp(Math.atan2(t.h - o.h, d), -1.3, 1.3), d, o };
+}
 function laserPitch(side, foe) {
   const e = side.ent;
+  const at = aimAt(side); if (at) return at.pitch;
   if (typeof e.aimPitch === 'number') return clamp(e.aimPitch, -1, 1.2);
   const v = bodyV(foe), fe = foe.ent, mid = (v.foot + v.top) / 2 - fe.z;
   return clamp(Math.atan2(mid - bodyV(side).mouth, Math.max(40, Math.hypot(fe.x - e.x, fe.y - e.y))), -1, 1.2);
@@ -1747,12 +1761,15 @@ function updateLaser(b, side, foe, dt) {
   // lasers you can walk with (mv > 0) follow a player's free aim outright; rooted ones (Solar Beam, Hyper Beam, the
   // cannons) and the CPU keep the old sweep rate. Pitch turns at the same rate.
   const turn = L.mv > 0 && !side.cpu ? Math.max(L.turn, 16) : L.turn, pw = laserPitch(side, foe);
-  b.ang += clamp(angDiff(Math.atan2(e.aimY, e.aimX), b.ang), -turn * dt, turn * dt);
+  const at = aimAt(side);
+  b.ang += clamp(angDiff(at ? at.ang : Math.atan2(e.aimY, e.aimX), b.ang), -turn * dt, turn * dt);
+  b.lagMul = at && L.mv > 0 ? 0.25 : 1;
   b.pitch = b.pitch === undefined ? pw : b.pitch + clamp(pw - b.pitch, -turn * dt, turn * dt);
   b.h0 = bodyV(side).mouth;
   (b.hist ||= []).push({ t: B.time, a: b.ang, p: b.pitch }); while (b.hist.length > 2 && b.hist[1].t < B.time - L.histT) b.hist.shift();
   const ax = Math.cos(b.ang), ay = Math.sin(b.ang);
-  b.x = e.x + ax * 10; b.y = e.y - 8 * SS + ay * 6;
+  const fo = bodyV(side);
+  if (typeof fo.mx === 'number') { b.x = fo.mx; b.y = fo.my - 8 * SS; } else { b.x = e.x + ax * 10; b.y = e.y - 8 * SS + ay * 6; }
   let max = rayLen(b.x, b.y, ax, ay, L.len);
   max = Math.min(max, terrainRay(b.x, b.y + 8 * SS, b.h0, ax, ay, Math.tan(b.pitch || 0), max) + 4); // ends where it meets the floor, a ledge or a cliff
   if (!b.clash) b.len = Math.min(max, b.len + TUNE.LASER.SHOOT * dt);

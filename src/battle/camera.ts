@@ -81,19 +81,34 @@ export class TPSCamera {
       this.aimWorld.set(mp.x + Math.sin(a) * 10, 0.9, mp.z + Math.cos(a) * 10);
       if (Math.abs(this.lockOff) < 0.02) this.aimWorld.copy(foe.root.position).setY(0.9);
     } else {
-      this.ray.origin.copy(this.cam.position);
-      this.cam.getWorldDirection(this.ray.direction);
-      this.plane.constant = -(mp.y + 0.9); // body height above the ground I stand on
-      const hit = this.ray.intersectPlane(this.plane, this.tmp);
-      if (!hit || hit.distanceTo(this.cam.position) > 120) this.aimWorld.copy(this.cam.position).addScaledVector(this.ray.direction, 120).setY(0.9);
-      else this.aimWorld.copy(hit);
+      // free aim: the one 3D point under the crosshair (the foe's body, the ground / a ledge / a cliff face, or far off).
+      // Direction and pitch both come from it, so lasers and shots land exactly where the crosshair is (sim-aim.mjs).
+      this.crosshairPoint(foe, foeAlive, this.aimPoint);
+      this.aimWorld.copy(this.aimPoint);
       // too close (looking at my own feet): aim along the view instead
-      if (Math.hypot(this.aimWorld.x - mp.x, this.aimWorld.z - mp.z) < 1.2) this.aimWorld.set(mp.x + Math.sin(this.yaw) * 10, 0.9, mp.z + Math.cos(this.yaw) * 10);
+      if (Math.hypot(this.aimWorld.x - mp.x, this.aimWorld.z - mp.z) < 1.2) { this.aimWorld.set(mp.x + Math.sin(this.yaw) * 10, mp.y + 0.9, mp.z + Math.cos(this.yaw) * 10); this.aimPoint.copy(this.aimWorld); }
     }
     const dx = this.aimWorld.x - mp.x, dz = this.aimWorld.z - mp.z, l = Math.hypot(dx, dz) || 1;
     this.aimDir.x = dx / l; this.aimDir.y = dz / l;
     this.aimPitch = this.locked ? undefined : this.crosshairPitch(me, foe, foeAlive);
+    this.hasAimPoint = !this.locked;
     void half;
+  }
+
+  /** World point under the crosshair while aiming freely (valid when hasAimPoint). */
+  readonly aimPoint = new Vector3();
+  hasAimPoint = false;
+  private crosshairPoint(foe: MonView, foeAlive: boolean, out: Vector3) {
+    const o = this.cam.position, d = this.ray.direction.set(0, 0, -1).applyQuaternion(this.cam.quaternion);
+    let t = -1;
+    if (foeAlive) { // the foe as an upright cylinder
+      const fp = foe.root.position, r = foe.radius, y0 = foe.centre.y - foe.height / 2, y1 = y0 + foe.height;
+      const ox = o.x - fp.x, oz = o.z - fp.z, a = d.x * d.x + d.z * d.z, b2 = ox * d.x + oz * d.z, c = ox * ox + oz * oz - r * r, disc = b2 * b2 - a * c;
+      if (a > 1e-6 && disc >= 0) { const th = (-b2 - Math.sqrt(disc)) / a, y = o.y + d.y * th; if (th > 0 && y >= y0 && y <= y1) t = th; }
+    }
+    if (t < 0) { const tg = rayGround(o, d, 120); if (tg >= 0) t = tg; }
+    if (t < 0) t = 120;
+    return out.copy(o).addScaledVector(d, t);
   }
 
   /** Free aim's pitch for lasers (battle.js laserPitch): from my mouth to what the crosshair is on - the foe's body, the

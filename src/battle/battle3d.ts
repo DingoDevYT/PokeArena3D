@@ -1,7 +1,7 @@
 import { Group, Scene, Vector3 } from 'three/webgpu';
 import type { Renderer, View } from '../engine/renderer';
 import { Input, pollLook, rawSticks } from '../game/input';
-import { PX, wx, wz } from '../game/coords';
+import { PX, sx, sy, wx, wz } from '../game/coords';
 import { buildArena, type ArenaView } from './arena';
 import { TPSCamera } from './camera';
 import { MonView } from './mon';
@@ -147,7 +147,12 @@ export class Battle3D {
       if (human && touchOn()) this.camera.locked = true;
       this.camera.update(dt, me, foe, b, this.arena!.half, Input.pointerLocked || INPUT.usingPad);
       // free aim pitches lasers with the crosshair (battle.js laserPitch); locked on / touch / CPU aim at the foe's body
-      if (human) (human.ent as { aimPitch?: number }).aimPitch = live && !touchOn() ? this.camera.aimPitch : undefined;
+      if (human) {
+        const free = live && !touchOn() && this.camera.hasAimPoint, P = this.camera.aimPoint, he = human.ent as { aimPitch?: number; aimT?: { x: number; y: number; h: number } };
+        he.aimPitch = live && !touchOn() ? this.camera.aimPitch : undefined;
+        // the crosshair's 3D point for the sim (sim-aim.mjs): lasers, beams and shots go straight through it
+        he.aimT = free ? { x: sx(P.x), y: sy(P.z), h: P.y * PX } : undefined;
+      }
     }
     this.camRight.set(-Math.cos(this.camera.yaw), 0, Math.sin(this.camera.yaw));
     if (live) this.feedInput();

@@ -1,7 +1,7 @@
 import { Box3, Color, Group, LoopOnce, LoopRepeat, Vector3, type AnimationAction, type Bone, type Object3D, type SkinnedMesh } from 'three/webgpu';
 import { spawnModel, type Model } from '../engine/models';
 import { setFade } from '../engine/toon';
-import { PX, hex, wx, wz } from '../game/coords';
+import { PX, hex, sx as simX, sy as simY, wx, wz } from '../game/coords';
 import { findBack, findHead, findMouth, type Anchor } from './anchor';
 import type { Expression, Mouth } from '../engine/anim/EyeController';
 
@@ -320,7 +320,9 @@ export class MonView {
     if (ab) this.backW.copy(ab.off).applyMatrix4(ab.bone.matrixWorld);
     // for the sim's 3D hit tests (battle.js bodyV): this body's feet-to-top span and mouth height, in sim px above height 0
     // (the ground it stands on included)
-    ((window as unknown as { BODYV3D?: object[] }).BODYV3D ??= [])[this.side.idx] = { foot: (gy + py) * PX, top: (gy + py + H) * PX, mouth: (am ? Math.max(gy + 0.2, this.mouthW.y) : Math.max(gy + 0.45, this.centre.y + H * 0.12)) * PX };
+    ((window as unknown as { BODYV3D?: object[] }).BODYV3D ??= [])[this.side.idx] = { foot: (gy + py) * PX, top: (gy + py + H) * PX, mouth: (am ? Math.max(gy + 0.2, this.mouthW.y) : Math.max(gy + 0.45, this.centre.y + H * 0.12)) * PX,
+      // where shots leave on the floor plane (sim px): the sim fires through the crosshair point from here (tools/sim-aim.mjs)
+      ...(am ? { mx: simX(this.mouthW.x), my: simY(this.mouthW.z) } : {}) };
   }
 
   /* Mega Evolution. The sim switches m.sp at its white flash (battle.js megaFlash), so this runs on that very frame: the Mega

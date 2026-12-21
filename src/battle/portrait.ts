@@ -172,22 +172,9 @@ export class Portrait {
         this.yaw += angDiff(mon.root.rotation.y, this.yaw) * (1 - Math.exp(-dt * 8));
       }
     }
-    // frame the head and shoulders: about 4.6 head radii tall, kept sane for tiny heads on big bodies and vice versa;
-    // a body that is all head (no head bone) is framed whole
-    const F = (this.F = head.kind === 'body' ? clamp(head.r * 2.3, 0.3 * H, 1.15 * H) : clamp(head.r * 4.6, 0.3 * H, 1.0 * H)), dist = (F * 0.5) / Math.tan((FOV * Math.PI) / 360);
-    // eyes a little above the middle, but low enough that the crown (horns, ears) stays in, within reason
-    this.look.copy(this.rel).add(rootW);
-    this.look.y += Math.max(-F * (head.kind === 'eyes' ? 0.11 : head.kind === 'bone' ? 0.06 : 0), Math.min(F * 0.2, head.top + F * 0.05 - F * 0.5));
-    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), lx = Math.sin(AZ) * Math.cos(EL), lz = Math.cos(AZ) * Math.cos(EL);
-    this.dir.set(lx * cy + lz * sy, Math.sin(EL), -lx * sy + lz * cy);
-    this.cam.position.copy(this.look).addScaledVector(this.dir, dist);
-    this.cam.lookAt(this.look);
     // on a faint, roll part-way with the body so the downed face isn't left lying on its side
     this.roll += ((m.fainted ? 0.4 * mod.body.rotation.z : 0) - this.roll) * (snap ? 1 : 1 - Math.exp(-dt * 6));
-    if (this.roll) this.cam.rotateZ(this.roll);
-    this.cam.near = Math.max(0.02, dist - H * 2); this.cam.far = dist + H * 3;
-    this.cam.aspect = rect.w / rect.h;
-    this.cam.updateProjectionMatrix();
+    this.aim(head, H, rootW, rect);
 
     // ---- status into the composite: hurt flash, low-HP pulse, KO grey
     if (e.flash > 0 && this.lastFlash <= 0) this.hurtK = 1;
@@ -198,6 +185,32 @@ export class Portrait {
     this.u.low.value = !m.fainted && hp < 0.25 ? 0.18 + 0.14 * Math.sin(b.time * 5) : 0;
     this.u.ko.value += ((m.fainted ? clamp(this.faintT / 0.8, 0, 1) : 0) - this.u.ko.value) * (snap ? 1 : 1 - Math.exp(-dt * 8));
 
+    const S = typeof w.zaHudS === 'function' ? w.zaHudS() : rect.w / 92;
+    this.pass(R, mod, rect, 18 * S);
+    w.ZA_PORTRAIT_LIVE = this.live = true;
+    return true;
+  }
+
+  /** Point the camera at the head (this.rel from the body at rootW, facing this.yaw, rolled this.roll) for a tile of rect's shape. */
+  private aim(head: Head, H: number, rootW: Vector3, rect: Rect) {
+    // frame the head and shoulders: about 4.6 head radii tall, kept sane for tiny heads on big bodies and vice versa;
+    // a body that is all head (no head bone) is framed whole
+    const F = (this.F = head.kind === 'body' ? clamp(head.r * 2.3, 0.3 * H, 1.15 * H) : clamp(head.r * 4.6, 0.3 * H, 1.0 * H)), dist = (F * 0.5) / Math.tan((FOV * Math.PI) / 360);
+    // eyes a little above the middle, but low enough that the crown (horns, ears) stays in, within reason
+    this.look.copy(this.rel).add(rootW);
+    this.look.y += Math.max(-F * (head.kind === 'eyes' ? 0.11 : head.kind === 'bone' ? 0.06 : 0), Math.min(F * 0.2, head.top + F * 0.05 - F * 0.5));
+    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), lx = Math.sin(AZ) * Math.cos(EL), lz = Math.cos(AZ) * Math.cos(EL);
+    this.dir.set(lx * cy + lz * sy, Math.sin(EL), -lx * sy + lz * cy);
+    this.cam.position.copy(this.look).addScaledVector(this.dir, dist);
+    this.cam.lookAt(this.look);
+    if (this.roll) this.cam.rotateZ(this.roll);
+    this.cam.near = Math.max(0.02, dist - H * 2); this.cam.far = dist + H * 3;
+    this.cam.aspect = rect.w / rect.h;
+    this.cam.updateProjectionMatrix();
+  }
+
+  /** The two draws: the body alone into the target, then the target onto the canvas inside rect (rounded by radius CSS px). */
+  private pass(R: Renderer['renderer'], mod: Model, rect: Rect, radius: number) {
     // ---- 1: the Pokemon into the tile-sized target
     const pr = R.getPixelRatio(), cw = Math.round(rect.w * pr), ch = Math.round(rect.h * pr);
     this.thick.value = 3.0 / rect.h; // ~1.5 CSS px of ink, a touch heavier than the main view's: the tile is small
@@ -223,8 +236,7 @@ export class Portrait {
 
     // ---- 2: onto the canvas, inside the tile only
     this.u.show.value = this.draws > 0 ? 1 : 0;
-    const S = typeof w.zaHudS === 'function' ? w.zaHudS() : rect.w / 92;
-    this.u.size.value.set(cw, ch); this.u.radius.value = 18 * S * pr;
+    this.u.size.value.set(cw, ch); this.u.radius.value = radius * pr;
     R.getViewport(this.vp); R.getScissor(this.sc);
     const scTest = R.getScissorTest(), autoClear = R.autoClear, tm = R.toneMapping, cs = R.outputColorSpace;
     R.autoClear = false; R.toneMapping = NoToneMapping; R.outputColorSpace = ColorManagement.workingColorSpace;
@@ -235,8 +247,26 @@ export class Portrait {
       R.setViewport(this.vp.x, this.vp.y, this.vp.z, this.vp.w); R.setScissor(this.sc.x, this.sc.y, this.sc.z, this.sc.w); R.setScissorTest(scTest);
       R.autoClear = autoClear; R.toneMapping = tm; R.outputColorSpace = cs;
     }
-    w.ZA_PORTRAIT_LIVE = this.live = true;
-    return true;
+  }
+
+  /** A Pokemon outside any battle (the battle setup's team tiles): the same head-and-shoulders shot of its idling body, front
+   *  3/4, on its type's pastel. The caller animates the model; dt eases the head's bob out of the framing. Returns whether it drew. */
+  still(Rn: Renderer, mod: Model, rect: Rect, type: string, radius: number, dt: number): boolean {
+    if (rect.w < 8 || rect.h < 8) return false;
+    const R = (this.R = Rn.renderer);
+    if (!mod.root.userData.portrait) { mod.root.userData.portrait = true; mod.root.traverse((o: Object3D) => o.layers.enable(PORTRAIT_LAYER)); }
+    const head = (mod.root.userData.head as Head | undefined) ?? (mod.root.userData.head = findHead(mod.root, mod.spin, mod.height));
+    if (type !== this.type) { this.type = type; this.tint(type); }
+    mod.root.updateMatrixWorld(true);
+    const rootW = this.tmpA.setFromMatrixPosition(mod.root.matrixWorld);
+    const rel = this.tmpB.copy(head.off).applyMatrix4(head.node.matrixWorld).sub(rootW);
+    const ud = mod.root.userData as { stillRel?: Vector3 };
+    if (!ud.stillRel) ud.stillRel = rel.clone(); else ud.stillRel.lerp(rel, 1 - Math.exp(-dt * 6));
+    this.rel.copy(ud.stillRel); this.yaw = mod.root.rotation.y; this.roll = 0;
+    this.aim(head, mod.height, rootW, rect);
+    this.u.hurt.value = 0; this.u.low.value = 0; this.u.ko.value = 0;
+    this.pass(R, mod, rect, radius);
+    return this.draws > 0;
   }
 
   /** Z-A's pastel tile (sky blue over rose), pulled toward the Pokemon's type colour. Stored linear. */

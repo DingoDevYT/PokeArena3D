@@ -259,6 +259,9 @@ portraitTile = function (id, x, y, sz, ring) {
 // ---------- generic vertical menu: dark rounded buttons; the selected one scales up and glows ----------
 // compact = a phone held sideways (or any small window): real-pixel layouts, 12px+ text, 40px+ tap targets, no key hints
 const zaC = () => VH < 500 || VW < 720;
+// counts screen changes: menus replay their entrance animation once per visit (drawMenu, MenuScene.draw)
+ZA.sceneN = 0;
+{ const set0 = setScene; setScene = function (s) { ZA.sceneN++; return set0(s); }; }
 const zaTouch = () => !!(window.TOUCH && TOUCH.on);
 drawMenu = function (items, state, x, y, w, rowH = 54) {
   const C = zaC(), s = S(), sel = state.sel, now = performance.now(), x0 = x - w / 2;
@@ -269,8 +272,10 @@ drawMenu = function (items, state, x, y, w, rowH = 54) {
     state.off = clamp(state.off | 0, 0, items.length - vis);
     if (sel < state.off) state.off = sel; if (sel >= state.off + vis) state.off = sel - vis + 1; off = state.off;
   }
-  if (!state._seen || now - state._seen > 400) state._born = now;
-  state._seen = now; state._sc = state._sc || {};
+  // the rows slide in once per visit to a screen (setScene bumps ZA.sceneN); a slow frame must never restart it, or a
+  // stuttering page (shaders compiling, a weak GPU) keeps every row at alpha 0 and the menu vanishes
+  if (state._n !== ZA.sceneN) { state._n = ZA.sceneN; state._born = now; }
+  state._sc = state._sc || {};
   state.geo = { x0, w, y0: y, pitch, rh, off, vis };
   const wheelAll = d => { if (C && items.length > vis) state.off = clamp((state.off | 0) + d, 0, items.length - vis); };
   items.forEach((it, i) => {
@@ -376,7 +381,7 @@ MenuScene.update = function () {
 };
 MenuScene.draw = function () {
   bgFill(); zaHeader('MAIN MENU'); const L = this.layout(), items = this.items(), st = this.st, s = L.s, now = performance.now();
-  if (!st._seen || now - st._seen > 400) st._born = now; st._seen = now;
+  if (st._n !== ZA.sceneN) { st._n = ZA.sceneN; st._born = now; }
   const cards = [['BATTLE', 'VS A CPU TRAINER', ['#6a4be0', '#2a2c9a'], profileAvatar(), 'charizard', 'pikachu'], ['ONLINE', 'PLAY OTHER PLAYERS', ['#17a6c8', '#0d4f9c'], 'blue', 'lapras', 'gyarados']];
   cards.forEach((c, i) => {
     const x = L.mx + i * (L.cw + L.gap), a = ZA.ease((now - st._born - i * 80) / 300);
@@ -469,32 +474,70 @@ function zaArenaPreview(ar, x, y, w, h) {
   const gg = ctx.createLinearGradient(0, y + h * 0.5, 0, y + h); gg.addColorStop(0, 'rgba(0,10,40,0)'); gg.addColorStop(1, 'rgba(0,10,40,0.8)'); ctx.fillStyle = gg; ctx.fillRect(x, y, w, h);
   ctx.restore(); zaRR(x, y, w, h, 20); ctx.lineWidth = 1.8; ctx.strokeStyle = ZA.line; ctx.stroke();
 }
+// battle setup's teams, fighting-game style: you on the left (your trainer, then your six from the lead outward), the opponent
+// mirrored on the right. Each tile is a live head-cam of the Pokemon (R3D.headcam, portrait.ts's HUD shot: idling, blinking, on
+// its type's pastel) with its name, level and types under it; the 2D HOME art stands in while the model loads.
+function zaLineup(x0, y0, pw, yEnd, s, mine, lead, tr) {
+  const gap = Math.max(5, 10 * s), head = Math.max(22, 30 * s), info = Math.max(24, 44 * s), half = (yEnd - y0) / 2;
+  const ps = Math.max(34, Math.min(half - head - info - 6 * s, (pw - gap * 8) / 7, 144 * s)), big = ps >= 72;
+  const rowH = Math.min(half, head + ps + info + 40 * s);   // the two rows sit together, not split by a gulf on tall screens
+  const live = window.R3D && typeof R3D.headcam === 'function';
+  const tile = (m, x, y, on, i) => {
+    const id = toId(m.species), sp = DEX.species[id], types = sp?.types || [], r = Math.max(5, ps * 0.16);
+    if (live && R3D.headcam(id, types[0] || 'Normal', x, y, ps, ps, r)) {
+      ctx.save(); zaRR(x, y, ps, ps, r); ctx.clip(); ctx.clearRect(x - 1, y - 1, ps + 2, ps + 2); ctx.restore();   // the 3D tile shows through
+      zaRR(x, y, ps, ps, r); ctx.lineWidth = on ? 3 : 1.6; ctx.strokeStyle = on ? ZA.cyan : 'rgba(255,255,255,0.55)'; ctx.stroke();
+    } else portraitTile(id, x, y, ps, on ? ZA.cyan : 'rgba(255,255,255,0.3)');
+    if (on) { const bw = 38 * s + 10; zaRR(x + 4, y + ps - 18 * s, bw, 15 * s, 7 * s); ctx.fillStyle = ZA.cyan; ctx.fill(); text('LEAD', x + 4 + bw / 2, y + ps - 10.5 * s + 1, Math.max(8, 9 * s), '#04304a', 'center', null, 'Silkscreen'); }
+    const it = DEX.items[toId(m.item || '')];
+    if (it && it.megaStone && typeof ITEM_WORKS === 'function' && ITEM_WORKS(toId(m.item))) {   // holds its Mega Stone: a rainbow-rimmed badge in the corner
+      const bx = x + ps - 13 * s, by = y + 13 * s, br = Math.max(7, 11 * s), g = ctx.createConicGradient(0, bx, by);
+      ['#ff5a5a', '#ffe36b', '#6bff8a', '#6bd8ff', '#b98bff', '#ff5a5a'].forEach((c, k) => g.addColorStop(k / 5, c));
+      ctx.beginPath(); ctx.arc(bx, by, br, 0, 6.283); ctx.fillStyle = 'rgba(4,28,72,0.85)'; ctx.fill(); ctx.lineWidth = Math.max(2, 2.6 * s); ctx.strokeStyle = g; ctx.stroke();
+      if (typeof itemIcon === 'function') itemIcon(m.item, bx, by, br * 1.5);
+    }
+    const nm = sp?.name || m.species, fs = Math.max(9, 14 * s);
+    text(nm.length > 11 ? nm.slice(0, 10) + '.' : nm, x + ps / 2, y + ps + fs * 0.95, fs, on ? '#a8fbff' : '#fff', 'center', '#000', 'Silkscreen');
+    if (big) {   // level and type badges
+      const by = y + ps + fs * 1.1 + 14 * s, d = Math.max(14, 21 * s), lv = `Lv.${m.level || 50}`;
+      ctx.font = `${Math.max(9, 13 * s)}px Bungee, sans-serif`; const lw = ctx.measureText(lv).width + 4;
+      const tot = lw + types.length * (d + 3); let bx = x + ps / 2 - tot / 2;
+      text(lv, bx, by, Math.max(9, 13 * s), '#cfe6ff', 'left', null); bx += lw + 2;
+      for (const ty of types) { zaTypeBadge(ty, bx + d / 2, by, d); bx += d + 3; }
+    }
+  };
+  const trainer = (x, y, sz, src, avatarId, col) => {
+    if (avatarId) { avatarTile(avatarId, x, y, sz, col); return; }
+    const r = Math.max(5, sz * 0.16), im = img(src);
+    zaRR(x, y, sz, sz, r); const g = ctx.createLinearGradient(0, y, 0, y + sz); g.addColorStop(0, '#2a6cc0'); g.addColorStop(1, '#12407a'); ctx.fillStyle = g; ctx.fill();
+    if (im) { ctx.save(); zaRR(x + 1.5, y + 1.5, sz - 3, sz - 3, r); ctx.clip(); const k = Math.max(sz / im.naturalWidth, sz / im.naturalHeight) * 1.02; ctx.drawImage(im, x + (sz - im.naturalWidth * k) / 2, y + sz - im.naturalHeight * k, im.naturalWidth * k, im.naturalHeight * k); ctx.restore(); }
+    zaRR(x, y, sz, sz, r); ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.stroke();
+  };
+  const row = (y, mons, leadI, right, label, sub, col, avatarId, src) => {
+    const fsL = Math.max(12, 17 * s), ty = y + head * 0.45;
+    ctx.fillStyle = col;
+    if (!right) { zaRR(x0, ty - 10 * s, 6, Math.max(16, 20 * s), 3); ctx.fill(); text(label, x0 + 16 * s, ty, fsL, '#fff', 'left', '#000'); ctx.font = `${fsL}px Bungee, sans-serif`; text(sub, x0 + 16 * s + ctx.measureText(label).width + 12 * s, ty + 1, Math.max(10, 13 * s), ZA.mute, 'left', null, 'Silkscreen'); }
+    else { zaRR(x0 + pw - 6, ty - 10 * s, 6, Math.max(16, 20 * s), 3); ctx.fill(); text(label, x0 + pw - 16 * s, ty, fsL, '#fff', 'right', '#000'); ctx.font = `${fsL}px Bungee, sans-serif`; text(sub, x0 + pw - 16 * s - ctx.measureText(label).width - 12 * s, ty + 1, Math.max(10, 13 * s), ZA.mute, 'right', null, 'Silkscreen'); }
+    const yy = y + head, step = ps + gap;
+    // the trainer on the outside edge, then the team from the lead outward toward the middle
+    trainer(right ? x0 + pw - ps : x0, yy, ps, src, avatarId, col);
+    mons.slice(0, 6).forEach((m, i) => tile(m, right ? x0 + pw - ps - gap * 2 - step * (i + 1) + gap : x0 + ps + gap * 2 + step * i, yy, i === leadI, i));
+  };
+  row(y0, mine, lead, false, 'YOU', profileName().toUpperCase(), '#7cf0a4', profileAvatar(), null);
+  row(y0 + rowH, tr.team, -1, true, tr.name.toUpperCase(), tr.title.toUpperCase(), ZA.pink, null, tr.sprite);
+}
 SetupScene.draw = function () {
   bgFill(); const s = S(); zaHeader('BATTLE SETUP');
   profileChip(VW - 220 * s - 26, Math.max(14, 18 * s), 204 * s, Math.max(36, 42 * s), SetupScene);
   const lw = Math.min(560 * s, VW * 0.44), lx = Math.max(26, VW * 0.04) + lw / 2;
   drawMenu(this.items(), this.st, lx, Math.max(100, 120 * s), lw, 62);
   const x0 = lx + lw / 2 + 36 * s, pw = VW - x0 - Math.max(26, VW * 0.04), tr = TRAINERS[this.st.opp], mine = savedTeams()[this.st.team], lead = clamp(this.st.lead | 0, 0, mine.mons.length - 1);
-  const ar = this.st.arena < 0 ? null : ARENAS[this.st.arena], top = Math.max(100, 120 * s), availH = VH - top - 90 * s, ah = Math.min(pw * 0.32, availH * 0.3);
+  const ar = this.st.arena < 0 ? null : ARENAS[this.st.arena], top = Math.max(100, 120 * s), availH = VH - top - 90 * s, ah = Math.min(pw * 0.3, availH * 0.27);
   zaArenaPreview(ar, x0, top, pw, ah);
   text((ar ? ar.name : 'RANDOM ARENA').toUpperCase(), x0 + 22 * s, top + ah - 22 * s - (ar && ar.desc ? 20 * s : 0), Math.max(13, 24 * s), '#fff', 'left', '#000');
   if (ar && ar.desc) text(ar.desc, x0 + 22 * s, top + ah - 22 * s, Math.max(10, 14 * s), '#d8f4ff', 'left', '#000');
   ZA.track = 2; text('ARENA', x0 + 22 * s, top + 22 * s, Math.max(10, 13 * s), '#a8fbff', 'left', '#000'); ZA.track = 0;
-  const rowY0 = top + ah + 14 * s, rowH = (VH - rowY0 - 80 * s) / 2, ps = Math.max(28, Math.min(rowH - 40 * s, (pw - 20) / 6 - 8 * s, 96 * s));
-  const row = (label, name, col, mons, y, leadI) => {
-    ctx.fillStyle = col; zaRR(x0, y + 2, 6, Math.max(16, 20 * s), 3); ctx.fill();
-    text(label, x0 + 18 * s, y + Math.max(10, 12 * s), Math.max(12, 17 * s), '#fff', 'left', '#000');
-    text(name, x0 + pw, y + Math.max(10, 12 * s), Math.max(10, 13 * s), ZA.mute, 'right', null, 'Silkscreen');
-    const step = Math.min(ps + 8 * s, pw / 6);
-    mons.forEach((m, i) => {
-      const x = x0 + i * step, yy = y + Math.max(22, 28 * s), on = i === leadI;
-      portraitTile(toId(m.species), x, yy, ps, on ? ZA.cyan : 'rgba(255,255,255,0.3)');
-      if (on) { const bw = 38 * s + 10; zaRR(x + 3, yy + ps - 16 * s, bw, 14 * s, 7 * s); ctx.fillStyle = ZA.cyan; ctx.fill(); text('LEAD', x + 3 + bw / 2, yy + ps - 9 * s + 1, Math.max(8, 9 * s), '#04304a', 'center', null, 'Silkscreen'); }
-      const nm = DEX.species[toId(m.species)]?.name || m.species; text(nm.length > 10 ? nm.slice(0, 9) + '.' : nm, x + ps / 2, yy + ps + 11 * s, Math.max(9, 10 * s), on ? '#a8fbff' : '#e8f4ff', 'center', null, 'Silkscreen');
-    });
-  };
-  row('YOU', profileName().toUpperCase(), '#7cf0a4', mine.mons, rowY0, lead);
-  row(tr.name.toUpperCase(), tr.title.toUpperCase(), ZA.pink, tr.team, rowY0 + rowH, -1);
+  zaLineup(x0, top + ah + 16 * s, pw, VH - 70 * s, s, mine.mons, lead, tr);
   hint(INPUT.usingPad ? 'left/right change   A fight   B back' : 'Click a row to change it (left side -, right side +)   scroll also changes'); backButton(() => setScene(MenuScene));
 };
 profileChip = function (x, y, w, h, from) {

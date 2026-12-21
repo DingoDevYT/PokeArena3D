@@ -6,6 +6,7 @@ import { procClips } from './anim/procRig';
 import { autoRig, hasSkeleton, hideEffectMeshes, type Arch } from './anim/autoRig';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { loadGameFreakClips } from './anim/gameFreakClips';
+import { borrowClips } from './anim/borrow';
 import { AnimationController } from './anim/AnimationController';
 import { EyeController } from './anim/EyeController';
 import { materials, toonifyCharacter, type ToonFx } from './toon';
@@ -49,9 +50,10 @@ export const SPECIES: Species[] = (roster as { id: string; dex: string; height: 
 SPECIES.push({ id: 'flowery', dex: 'flowery', height: 1.8, arch: 'biped' });
 // Mega Evolutions with a Pokemon HOME model (tools/mega-map.mjs, baked by tools/fetch-home.mjs <dex>:<form>): their own files
 // public/models/006-51_home.*, drawn at the base's height x the official Mega / base height ratio
+const MEGA_BASE: Record<string, string> = {};
 for (const [id, [dex, ratio]] of Object.entries(megas as unknown as Record<string, [string, number]>)) {
   const base = SPECIES.find((s) => s.dex === dex.slice(0, 3));
-  if (base) SPECIES.push({ ...base, id, dex, height: +(base.height * ratio).toFixed(2), home: true, textures: undefined, hide: undefined });
+  if (base) { SPECIES.push({ ...base, id, dex, height: +(base.height * ratio).toFixed(2), home: true, textures: undefined, hide: undefined }); MEGA_BASE[id] = base.id; }
 }
 export const speciesById = (id: string) => SPECIES.find((s) => s.id === id);
 
@@ -259,6 +261,24 @@ function canHover(sp: Species) {
   return sp.arch === 'floater' || sp.arch === 'buzz' || sp.arch === 'flyer';
 }
 
+/* A Mega's HOME rip has Idle, Roar and the two attacks only: it borrows the rest (walk, run, hurt, faint, sleep...) from
+   its base form's model, retargeted onto its own skeleton (anim/borrow.ts). Once per Mega, shared by every copy. */
+const BORROW = /^(Walk_Loop|Run_Loop|Hurt|Faint|Down_Loop|Sleep|Stun|Special_Start|Special_Loop|Special_End|Happy|Wait)$/;
+const borrowed = new Map<string, Promise<AnimationClip[]>>();
+function megaClips(id: string, own: AnimationClip[]): Promise<AnimationClip[]> {
+  const base = MEGA_BASE[id], name = (c: AnimationClip) => c.name.split('|').pop()!;
+  const have = new Set(own.map(name));
+  if (!base || (have.has('Walk_Loop') && have.has('Run_Loop'))) return Promise.resolve([]);
+  let p = borrowed.get(id);
+  if (!p) {
+    p = Promise.all([loadSpecies(id), loadSpecies(base)])
+      .then(([m, b]) => borrowClips(b.gltf.scene, b.clips.filter((c) => BORROW.test(name(c)) && !have.has(name(c))), m.gltf.scene))
+      .catch((e) => { console.warn('mega clips', id, e); return [] as AnimationClip[]; });
+    borrowed.set(id, p);
+  }
+  return p;
+}
+
 export async function spawnModel(id: string, height?: number): Promise<Model> {
   if (!speciesById(id)) return dollModel(id, height ?? 1.1);
   const { sp, gltf, clips } = await loadSpecies(id);
@@ -268,7 +288,8 @@ export async function spawnModel(id: string, height?: number): Promise<Model> {
   const own = (m: Material) => copies.get(m) ?? copies.set(m, cloneMat(m)).get(m)!;
   model.traverse((o) => { const mesh = o as Mesh; if (mesh.isMesh) mesh.material = Array.isArray(mesh.material) ? mesh.material.map(own) : own(mesh.material); });
   const fx = toonifyCharacter(model);
-  const anim = new AnimationController(model, clips);
+  const extra = await megaClips(id, clips);
+  const anim = new AnimationController(model, extra.length ? [...clips, ...extra] : clips);
   if (anim.idleName) { anim.play(anim.idleName); anim.mixer.update(0); }
   model.updateMatrixWorld(true);
   const H = height ?? sp.height;

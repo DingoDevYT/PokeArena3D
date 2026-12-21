@@ -13,7 +13,7 @@ const touchOn = () => !!(window as unknown as { TOUCH?: { on: boolean } }).TOUCH
 
 /* The 3D view of PokeArena's battle. The original game still runs everything else: its scenes call updateBattle and
    draw the HUD on the overlay canvas; this draws B underneath (src/r3d.ts wires the two together).
-   load(cfg)  - arena (built once) + every model both teams can field, before the fight starts
+   load(cfg)  - the arena cfg.arena names (rebuilt when it changes) + every model both teams can field, before the fight starts
    attach()   - after startBattle: one view per side
    preUpdate  - before the sim reads INPUT: camera, and the player's input made camera-relative
    draw       - views follow B, then render */
@@ -30,6 +30,7 @@ export class Battle3D {
   /** frames since the battle was last drawn: the battle is on screen only while a scene draws it */
   idle = 99;
   private arenaP?: Promise<ArenaView>;
+  private arenaId = '';
   private gen = 0;
   private camRight = new Vector3();
   private tmp = new Vector3();
@@ -58,13 +59,20 @@ export class Battle3D {
     const ids = [...new Set([...cfg.player.team, ...cfg.cpu.team].map((s: { species: string }) => toId(s.species)))];
     let done = 0;
     const tick = () => onProgress?.(++done / (ids.length + 1));
-    this.arenaP ??= buildArena(this.scene, cfg.arena);
-    await Promise.all([this.arenaP.then((a) => { this.arena = a; tick(); }), ...ids.map((id) => loadSpecies(id).catch(() => null).then(tick))]);
+    // a different arena replaces the old scenery once the new one is built (the title demo keeps drawing meanwhile)
+    const arenaId = cfg.arena?.id ?? 'grove', arenaChanged = arenaId !== this.arenaId;
+    if (arenaChanged) {
+      const old = this.arenaP; this.arenaId = arenaId;
+      this.arenaP = buildArena(this.scene, cfg.arena);
+      void Promise.all([old, this.arenaP]).then(([o, n]) => { if (o && o !== n) o.dispose(); }, () => {});
+    }
+    const mine = this.arenaP!;
+    await Promise.all([mine.then((a) => { if (mine === this.arenaP) this.arena = a; tick(); }), ...ids.map((id) => loadSpecies(id).catch(() => null).then(tick))]);
     this.vfx ??= new Vfx(this.scene, this.mons, this.view);
     // warm the shader pipelines for the arena, the effects and one body of every species now, behind the loading bar
     // (each copy's materials compile to the same pipelines), so attach() and the first frames have nothing left to build
     const fresh = ids.filter((id) => !this.warmed.has(id));
-    if (fresh.length || !this.warmed.size) {
+    if (fresh.length || !this.warmed.size || arenaChanged) {
       const tmp = new Group(); this.scene.add(tmp);
       const models = await Promise.all(fresh.map((id) => spawnModel(id).catch(() => null)));
       models.forEach((m, i) => { if (m) { m.root.position.set(i * 3, 0, 0); tmp.add(m.root); } });
@@ -123,6 +131,8 @@ export class Battle3D {
       // touch (ui/touch.js): no aim input, so the camera stays locked on the foe and moves aim at it (the sim faces it too)
       if (human && touchOn()) this.camera.locked = true;
       this.camera.update(dt, me, foe, b, this.arena!.half, Input.pointerLocked || INPUT.usingPad);
+      // free aim pitches lasers with the crosshair (battle.js laserPitch); locked on / touch / CPU aim at the foe's body
+      if (human) (human.ent as { aimPitch?: number }).aimPitch = live && !touchOn() ? this.camera.aimPitch : undefined;
     }
     this.camRight.set(-Math.cos(this.camera.yaw), 0, Math.sin(this.camera.yaw));
     if (live) this.feedInput();
@@ -194,21 +204,32 @@ export class Battle3D {
     const foe = this.mons[1 - this.me], c = ctx;
     if (this.camera.locked && foe.model) {
       const p = this.project(this.tmp.copy(foe.root.position).setY(foe.height * 0.55)), r = 26 + 10 * Math.sin(performance.now() / 160);
-      c.save(); c.strokeStyle = '#ff5a4a'; c.lineWidth = 3; c.shadowColor = '#000'; c.shadowBlur = 4;
-      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + performance.now() / 900; c.beginPath(); c.arc(p.x, p.y, r, a + 0.25, a + 1.3); c.stroke(); }
+      // Z-A style lock-on: a ring on the target, and a red chevron target bar with an eye at the top of the screen
+      c.save(); c.translate(p.x, p.y); c.shadowColor = 'rgba(0,0,0,0.5)'; c.shadowBlur = 4; c.lineWidth = 3.5; c.strokeStyle = '#ff4f78';
+      c.beginPath(); c.arc(0, 0, r * 1.1, 0, Math.PI * 2); c.stroke(); c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke();
+      c.fillStyle = '#ff4f78'; c.beginPath(); c.moveTo(-7, -r * 1.1 - 16); c.lineTo(7, -r * 1.1 - 16); c.lineTo(0, -r * 1.1 - 6); c.closePath(); c.fill();
       c.restore();
+      const bw = Math.min(VW * 0.34, 440), bh = 28, bx = VW / 2 - bw / 2, by = 16;
+      c.save(); c.beginPath(); c.roundRect(bx, by, bw, bh, 10); c.fillStyle = '#e8456b'; c.fill(); c.lineWidth = 2; c.strokeStyle = 'rgba(255,255,255,0.9)'; c.stroke(); c.clip();
+      const sh = (performance.now() / 60) % 22; c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 3;
+      for (let i = 0; i < 7; i++) for (const sd of [-1, 1]) { const x = VW / 2 + sd * (46 + i * 22 + sh * 0.5); c.beginPath(); c.moveTo(x - sd * 6, by + 5); c.lineTo(x + sd * 4, by + bh / 2); c.lineTo(x - sd * 6, by + bh - 5); c.stroke(); }
+      c.restore();
+      c.save(); c.translate(VW / 2, by + bh / 2); c.fillStyle = '#fff'; c.beginPath(); c.ellipse(0, 0, 15, 8, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#e8456b'; c.beginPath(); c.arc(0, 0, 5, 0, Math.PI * 2); c.fill(); c.restore();
     }
     // crosshair at screen centre (the camera aims through it), hidden while locked on
     if (!this.camera.locked && Input.pointerLocked || (!this.camera.locked && INPUT.usingPad)) {
       const x = VW / 2, y = VH / 2;
-      c.save(); c.lineWidth = 2; c.strokeStyle = '#000a';
-      const tick = (col: string, w: number) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(x - 11, y); c.lineTo(x - 4, y); c.moveTo(x + 4, y); c.lineTo(x + 11, y); c.moveTo(x, y - 11); c.lineTo(x, y - 4); c.moveTo(x, y + 4); c.lineTo(x, y + 11); c.stroke(); };
-      tick('#000b', 4); tick('#fff', 2);
-      c.fillStyle = '#fff'; c.fillRect(x - 1, y - 1, 2, 2);
+      // thin ring in four arcs, a gap at each axis, and a dot
+      c.save(); c.translate(x, y);
+      const ring = (col: string, w: number) => { c.strokeStyle = col; c.lineWidth = w; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; c.beginPath(); c.arc(0, 0, 13, a - 0.5, a + 0.5); c.stroke(); } };
+      ring('rgba(4,8,22,0.7)', 4); ring('#fff', 1.8);
+      c.fillStyle = '#35e6d6'; c.beginPath(); c.arc(0, 0, 2.2, 0, Math.PI * 2); c.fill();
       c.restore();
     } else if (!this.camera.locked && !touchOn()) {
       const t = 'CLICK TO AIM';
-      text(t, VW / 2, VH / 2 + 40, 16, '#fff', 'center', '#000');
+      c.save(); c.beginPath(); c.roundRect(VW / 2 - 82, VH / 2 + 28, 164, 24, 12); c.fillStyle = 'rgba(6,32,80,0.75)'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#7ff6ff'; c.stroke(); c.restore();
+      text(t, VW / 2, VH / 2 + 41, 14, '#fff', 'center', null);
     }
   }
 }

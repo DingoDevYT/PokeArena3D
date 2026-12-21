@@ -1,0 +1,340 @@
+import {
+  AdditiveBlending, AmbientLight, BackSide, BufferAttribute, BufferGeometry, CircleGeometry, Color, DataTexture, DirectionalLight, DoubleSide, Euler, Float32BufferAttribute,
+  Fog, Group, HemisphereLight, InstancedMesh, LinearFilter, Matrix4, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, Object3D, PlaneGeometry, Quaternion,
+  RGBAFormat, Scene, SphereGeometry, SpriteNodeMaterial, UnsignedByteType, Vector3, type Material, type Node,
+} from 'three/webgpu';
+import {
+  attribute, color, float, fract, mix, mx_noise_float, positionGeometry, positionLocal, positionWorld, sin, smoothstep,
+  texture, time, uniform, vec2, vec3, vec4,
+} from 'three/tsl';
+import { PX, setArenaOrigin, wx, wz } from '../../game/coords';
+import { propObject, type Prop } from '../../world/props';
+import { setPushers, swayNode, withWind } from '../../world/wind';
+import { fbm, rng, type Rng } from '../../world/noise';
+
+/* Shared parts for every arena theme (src/battle/arenas/<id>.ts): the sim-side lists, light rig, sky dome, masked terrain,
+   pools, solid cover (with the fade / hit-flash / break behaviour), tall grass and ambient particles. A theme supplies the
+   look; this keeps the gameplay contract identical across arenas: obstacles come from the sim's arena, drawn where they are. */
+
+export const hex = (h: string) => color(new Color(h));
+
+// Source props come at wildly different sizes: Ultimate Pokemon's BASE scale table brings each to a sensible size.
+export const BASE: Record<string, number> = {
+  Tree_1: 0.8, Tree_2: 0.9, Tree_3: 0.85, Tree_4: 0.85, Tree_5: 0.95, Pine_1: 0.95, Pine_2: 0.8, Pine_3: 0.75, Pine_4: 0.95, Pine_5: 0.95,
+  Rock_Medium_1: 0.42, Rock_Medium_2: 0.4, Rock_Medium_3: 0.38,
+  Fern_1: 0.17, Plant_Big_1: 0.9, Plant_Big_2: 0.4, Plant_1: 0.8, Plant_2: 0.9, Bush_1: 0.75, Bush_with_Flowers_1: 0.7,
+  Clover_1: 0.45, Clover_2: 0.45, Grass_1: 0.42, Grass_Wispy_1: 0.45, Grass_Wispy_2: 0.4, Tall_Grass_1: 0.38,
+  Flower_Group_1: 0.38, Flower_Group_2: 0.32, Flower_Single_1: 0.32, Flower_Single_2: 0.3,
+  Dead_Tree_1: 0.8, Dead_Tree_2: 0.8, Dead_Tree_3: 0.8, Dead_Tree_4: 0.8, Dead_Tree_5: 0.8,
+  Twisted_Tree_1: 0.7, Twisted_Tree_2: 0.7, Twisted_Tree_3: 0.7,
+};
+export const sc = (name: string, s = 1) => s * (BASE[name] ?? 1);
+
+export interface ArenaView {
+  root: Group;
+  sun: DirectionalLight;
+  half: { x: number; z: number };
+  soak: { value: number };
+  update(dt: number, b: Battle, camPos: Vector3, focus: Vector3): void;
+  /** removes the arena from its scene and frees its GPU resources */
+  dispose(): void;
+}
+
+export const smooth = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+export const sdBox = (x: number, z: number, hx: number, hz: number) => { const qx = Math.abs(x) - hx, qz = Math.abs(z) - hz; return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0); };
+export const sdCircle = (x: number, z: number, cx: number, cz: number, r: number) => Math.hypot(x - cx, z - cz) - r;
+
+/** Distance from point (px, py, pz) to the segment camera -> (bx, by, bz). */
+export function segDist3(px: number, py: number, pz: number, a: Vector3, bx: number, by: number, bz: number) {
+  const dx = bx - a.x, dy = by - a.y, dz = bz - a.z, l2 = dx * dx + dy * dy + dz * dz || 1;
+  const t = Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy + (pz - a.z) * dz) / l2));
+  return Math.hypot(px - (a.x + dx * t), py - (a.y + dy * t), pz - (a.z + dz * t));
+}
+
+export interface Circle { x: number; z: number; r: number }
+export interface World {
+  scene: Scene; root: Group; ar: any;
+  HX: number; HZ: number;
+  obs: any[];
+  ponds: Circle[]; grassP: (Circle & { src: any })[]; solid: Circle[];
+  soak: { value: number };
+  R: Rng;
+  heightAt: (x: number, z: number) => number;
+  /** called by the host every frame; themes push their animation hooks here */
+  tick: ((dt: number, b: Battle, camPos: Vector3, focus: Vector3) => void)[];
+}
+
+export function world(scene: Scene, ar: any, seed: number): World {
+  setArenaOrigin(ar);
+  const root = new Group(); root.name = `arena-${ar.id}`;
+  scene.add(root);
+  const obs = ar.obstacles as any[];
+  return {
+    scene, root, ar, obs,
+    HX: (ar.w / 2 - ar.wall) / PX, HZ: (ar.h / 2 - ar.wall) / PX,
+    ponds: obs.filter((o) => o.kind === 'puddle').map((o) => ({ x: wx(o.x), z: wz(o.y), r: o.r / PX })),
+    grassP: obs.filter((o) => o.kind === 'grass').map((o) => ({ x: wx(o.x), z: wz(o.y), r: o.r / PX, src: o })),
+    solid: obs.filter((o) => o.kind === 'rock').map((o) => ({ x: wx(o.x), z: wz(o.y), r: o.r / PX })),
+    soak: uniform(0), R: rng(seed), heightAt: () => 0, tick: [],
+  };
+}
+
+export function lights(w: World, o: { sky: string; ground: string; hemi: number; sun: string; sunI: number; dir: [number, number, number]; ambient?: number; shadowFar?: number; mapSize?: number }) {
+  const sun = new DirectionalLight(o.sun, o.sunI);
+  const dir = new Vector3(...o.dir).normalize();
+  sun.position.copy(dir).multiplyScalar(80); sun.target.position.set(0, 0, 0);
+  sun.castShadow = true; sun.shadow.mapSize.set(o.mapSize ?? 2048, o.mapSize ?? 2048);
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035;
+  Object.assign(sun.shadow.camera, { left: -w.HX - 10, right: w.HX + 10, top: w.HZ + 14, bottom: -w.HZ - 14, near: 1, far: o.shadowFar ?? 180 });
+  sun.shadow.camera.updateProjectionMatrix();
+  w.root.add(new HemisphereLight(o.sky, o.ground, o.hemi), new AmbientLight('#ffffff', o.ambient ?? 0.08), sun, sun.target);
+  return sun;
+}
+
+export function fog(w: World, c: string, near: number, far: number) {
+  const col = new Color(c);
+  w.scene.fog = new Fog(col, near, far);
+  w.scene.background = col;
+  return col;
+}
+
+/** Inside-out sphere painted by `shade(direction, elevation)`; elevation is dir.y (-1..1). */
+export function skyDome(w: World, shade: (dir: Node<'vec3'>, elev: Node<'float'>) => Node<'vec3'>) {
+  const dir = positionLocal.normalize();
+  const m = new MeshBasicNodeMaterial({ side: BackSide, depthWrite: false, fog: false });
+  m.colorNode = vec4(shade(dir, dir.y), 1);
+  const sky = new Mesh(new SphereGeometry(500, 48, 24), m);
+  sky.renderOrder = -10; sky.frustumCulled = false; sky.name = 'sky';
+  w.root.add(sky);
+  return sky;
+}
+
+export interface TerrainShade { xz: Node<'vec2'>; a: Node<'float'>; b: Node<'float'>; c: Node<'float'>; fine: Node<'float'>; soak: Node<'float'> }
+/** Warped grid (fine in the court, coarse on the hills) shaded from three baked signed-distance masks (metres, +-range). */
+export function terrain(w: World, o: {
+  size?: number; res?: number; grid?: number; range?: number;
+  height: (x: number, z: number) => number;
+  masks: (x: number, z: number) => [number, number, number];
+  shade: (t: TerrainShade) => Node<'vec3'>;
+  roughness?: (soak: Node<'float'>) => Node<'float'>;
+  emissive?: (t: TerrainShade) => Node<'vec3'>;
+  metalness?: number;
+}) {
+  const SIZE = o.size ?? 260, RES = o.res ?? 512, RANGE = o.range ?? 3, GRID = o.grid ?? 200, data = new Uint8Array(RES * RES * 4);
+  const enc = (d: number) => Math.round(Math.min(1, Math.max(0, (d + RANGE) / (RANGE * 2))) * 255);
+  for (let j = 0; j < RES; j++) for (let i = 0; i < RES; i++) {
+    const x = ((i + 0.5) / RES - 0.5) * SIZE, z = ((j + 0.5) / RES - 0.5) * SIZE, k = (j * RES + i) * 4, [a, b, c] = o.masks(x, z);
+    data[k] = enc(a); data[k + 1] = enc(b); data[k + 2] = enc(c); data[k + 3] = 255;
+  }
+  const mask = new DataTexture(data, RES, RES, RGBAFormat, UnsignedByteType);
+  mask.magFilter = mask.minFilter = LinearFilter; mask.flipY = false; mask.needsUpdate = true;
+  const geo = new PlaneGeometry(2, 2, GRID, GRID); geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position, warp = (u: number) => (SIZE / 2) * (0.3 * u + 0.7 * u * u * u);
+  for (let i = 0; i < pos.count; i++) { const x = warp(pos.getX(i)), z = warp(pos.getZ(i)); pos.setXYZ(i, x, o.height(x, z), z); }
+  geo.computeBoundingSphere(); geo.computeVertexNormals();
+  const mat = new MeshStandardNodeMaterial({ roughness: 1, metalness: o.metalness ?? 0 });
+  const xz = positionWorld.xz, m = texture(mask, xz.div(SIZE).add(0.5));
+  const dec = (c: Node<'float'>) => c.mul(RANGE * 2).sub(RANGE);
+  const fine = mx_noise_float(vec3(xz.mul(2.6), 0)).mul(0.16).add(mx_noise_float(vec3(xz.mul(8), 1)).mul(0.06));
+  const t: TerrainShade = { xz, a: dec(m.r), b: dec(m.g), c: dec(m.b), fine, soak: w.soak as unknown as Node<'float'> };
+  mat.colorNode = o.shade(t);
+  if (o.emissive) mat.emissiveNode = o.emissive(t);
+  mat.roughnessNode = o.roughness ? o.roughness(w.soak as unknown as Node<'float'>) : mix(float(1), float(0.4), w.soak as unknown as Node<'float'>);
+  const ground = new Mesh(geo, mat); ground.receiveShadow = true; ground.name = 'terrain'; ground.userData.mask = mask;
+  w.root.add(ground);
+  return ground;
+}
+
+/** A disc of water over each puddle; `shade(q, d)`: q = world xz relative to the centre, d = 0 at the centre .. 1 at the rim. */
+export function pools(w: World, shade: (q: Node<'vec2'>, d: Node<'float'>, p: Circle) => Node<'vec3'>, o: { rough?: number; y?: number; extra?: number; opacity?: number } = {}) {
+  for (const p of w.ponds) {
+    const geo = new CircleGeometry(p.r + (o.extra ?? 0.6), 64); geo.rotateX(-Math.PI / 2);
+    const mat = new MeshStandardNodeMaterial({ roughness: o.rough ?? 0.18, metalness: 0 });
+    const q = positionWorld.xz.sub(vec2(p.x, p.z)), d = q.length().div(p.r + 0.2);
+    mat.colorNode = shade(q, d, p);
+    if (o.opacity !== undefined) { mat.transparent = true; mat.opacityNode = smoothstep(1.02, 0.9, d).mul(o.opacity); mat.depthWrite = false; }
+    const mesh = new Mesh(geo, mat); mesh.position.set(p.x, o.y ?? -0.08, p.z); mesh.receiveShadow = true; mesh.name = 'pool';
+    w.root.add(mesh);
+  }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Solid cover
+// ------------------------------------------------------------------------------------------------
+export interface Made { obj: Object3D; /** trees: canopy radius + height so the crown dissolves when it hides the fighter */ fade?: { r: number; top: number } }
+
+/** A prop copy with its own materials (fades and hit flashes stay per object). */
+export function ownCopy(prop: Prop, s: number) {
+  const o = propObject(prop);
+  const phase = Math.random() * 40;
+  o.traverse((c) => {
+    const m = c as Mesh; if (!m.isMesh) return;
+    m.material = (m.material as Material).clone(); m.castShadow = m.receiveShadow = true;
+    // swaying foliage reads a per-root 'wind' (x, base y, z, height); instanced props get it per instance, a lone copy per vertex
+    if (m.material.userData.wind) {
+      const g = m.geometry.clone(), n = g.attributes.position.count, wd = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) wd.set([phase, 0, phase * 0.7, prop.box.max.y], i * 4);
+      g.setAttribute('wind', new BufferAttribute(wd, 4)); m.geometry = g;
+    }
+  });
+  o.scale.setScalar(s);
+  return o;
+}
+
+/** Places every unbreakable / breakable `rock` obstacle (logs excluded: themes chain those) via `make`, and returns the per-frame behaviour:
+    rocks flash when hit and sink away when broken; tree crowns dissolve while the camera is inside or behind them. */
+export function solids(w: World, make: (o: any, x: number, z: number, r: number, R: Rng) => Made | null) {
+  const fades: { x: number; z: number; r: number; top: number; mats: Material[]; k: number }[] = [];
+  const rocks: { src: any; o: Object3D; mats: MeshStandardNodeMaterial[]; dead?: number }[] = [];
+  for (const o of w.obs) {
+    if (o.kind !== 'rock' || o.log) continue;
+    const x = wx(o.x), z = wz(o.y), r = o.r / PX, made = make(o, x, z, r, w.R);
+    if (!made) continue;
+    const { obj, fade } = made;
+    obj.position.set(x, w.heightAt(x, z), z);
+    const mats: MeshStandardNodeMaterial[] = [];
+    obj.traverse((c) => {
+      const mesh = c as Mesh; if (!mesh.isMesh) return;
+      mesh.castShadow = mesh.receiveShadow = true;
+      if (!fade && (mesh.material as Material).userData.own !== true) { mesh.material = (mesh.material as Material).clone(); (mesh.material as Material).userData.own = true; }
+      if (!fade) mats.push(mesh.material as MeshStandardNodeMaterial);
+    });
+    if (fade) {
+      const fm: Material[] = []; obj.traverse((c) => { const m = (c as Mesh).material as Material | undefined; if (m && m.alphaTest > 0) fm.push(m); });
+      fades.push({ x, z, r: fade.r, top: fade.top, mats: fm, k: 1 });
+    } else rocks.push({ src: o, o: obj, mats });
+    w.root.add(obj);
+  }
+  w.tick.push((dt, b, camPos, focus) => {
+    for (const r of rocks) {
+      const live = b.rocks.find((q: any) => q.x === r.src.x && q.y === r.src.y);
+      const f = live && live.flash > 0 ? 0.9 : 0;
+      for (const m of r.mats) if (m.emissive) m.emissive.setScalar(f);
+      if (!live && r.dead === undefined) r.dead = 0;
+      if (r.dead !== undefined && r.o.visible) { r.dead += dt; const k = Math.min(1, r.dead / 0.35); r.o.scale.multiplyScalar(1 - dt * 4); r.o.position.y = -k * 0.5; if (k >= 1) r.o.visible = false; }
+      else if (live && live.hp < 3 && live.hp > 0) r.o.position.y = -(3 - live.hp) * 0.06;
+    }
+    for (const f of fades) {
+      const cy = f.top * 0.62, cr = f.r * 0.85;
+      const inside = Math.hypot(camPos.x - f.x, camPos.y - cy, camPos.z - f.z) < cr;
+      const between = segDist3(f.x, cy, f.z, camPos, focus.x, focus.y + 1.2, focus.z) < cr * 0.8;
+      f.k += ((inside || between ? 0.12 : 1) - f.k) * Math.min(1, dt * 6);
+      for (const m of f.mats) m.opacity = f.k;
+    }
+  });
+}
+
+/** Chains of log colliders (one mesh per chain) drawn as `geo` stretched to the chain length; `prop` picks which chain. */
+export function chains(w: World, prop: string, geo: BufferGeometry, mat: Material | Material[], y: (x: number, z: number) => number, lift = 0.4) {
+  const byLog = new Map<string, any[]>();
+  for (const o of w.obs) if (o.prop === prop) (byLog.get(o.log) ?? byLog.set(o.log, []).get(o.log)!).push(o);
+  const list = [...byLog.values()].map((c) => {
+    const x = c.reduce((s, o) => s + wx(o.x), 0) / c.length, z = c.reduce((s, o) => s + wz(o.y), 0) / c.length;
+    return { x, z, rot: -c[0].ang, len: c[0].len + 0.4 };
+  });
+  if (!list.length) return null;
+  const im = new InstancedMesh(geo, mat, list.length), m4 = new Matrix4(), q4 = new Quaternion(), e4 = new Euler();
+  list.forEach((l, i) => im.setMatrixAt(i, m4.compose(new Vector3(l.x, y(l.x, l.z) + lift, l.z), q4.setFromEuler(e4.set(0, l.rot, 0.03)), new Vector3(l.len, 1, 1))));
+  im.castShadow = im.receiveShadow = true; im.computeBoundingSphere();
+  w.root.add(im);
+  return im;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Tall grass
+// ------------------------------------------------------------------------------------------------
+/** Tall-grass clumps: 9 tapered blades each, normals up so a patch shades as one soft mass (Ultimate Pokemon grass.ts). */
+export function tallGrass(w: World, o: { lo: string; mid: string; hi: string; height?: number; K?: number } = { lo: '#24592a', mid: '#4f9a35', hi: '#a5d45c' }) {
+  const patches = w.grassP, heightAt = w.heightAt;
+  const R = rng(17), spots: [number, number, number][] = [];
+  const sdPatch = (p: Circle, x: number, z: number) => Math.hypot(x - p.x, z - p.z) - p.r - fbm(x * 0.7 + p.x, z * 0.7) * 0.6;
+  for (const p of patches) for (let x = p.x - p.r - 1; x < p.x + p.r + 1; x += 0.32) for (let z = p.z - p.r - 1; z < p.z + p.r + 1; z += 0.32) {
+    const jx = x + R.range(-0.14, 0.14), jz = z + R.range(-0.14, 0.14), d = sdPatch(p, jx, jz);
+    if (d < 0) spots.push([jx, jz, d < -0.5 ? 1 : 0.65 + 0.7 * (0.5 + d)]);
+  }
+  if (!spots.length) return null;
+  const pos: number[] = [], nrm: number[] = [], HH = o.height ?? 1;
+  for (let b = 0; b < 9; b++) {
+    const a = R() * Math.PI * 2, h = R.range(0.55, 0.85) * HH, wd = R.range(0.05, 0.08), lean = R.range(0.12, 0.3);
+    const ox = Math.cos(a) * R.range(0, 0.12), oz = Math.sin(a) * R.range(0, 0.12), dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+    const at = (t: number, side: number) => [ox + dx * lean * t * t + px * wd * (1 - t) * side, h * t, oz + dz * lean * t * t + pz * wd * (1 - t) * side];
+    const v = [at(0, -1), at(0, 1), at(0.55, -1), at(0.55, 1), at(1, 0)];
+    for (const i of [0, 1, 2, 1, 3, 2, 2, 3, 4]) { pos.push(...v[i]); nrm.push(0, 1, 0); }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3));
+  const mat = new MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: DoubleSide });
+  const h = positionGeometry.y.div(0.85 * HH);
+  mat.colorNode = mix(hex(o.lo), mix(hex(o.mid), hex(o.hi), smoothstep(0.55, 1, h)), smoothstep(0, 0.6, h));
+  mat.positionNode = swayNode(1.6, true);
+  const K = o.K ?? 1.9; // fighters are taller than farm Pokemon: so is the grass that hides them
+  const sizes = spots.map(([, , k]) => k * R.range(0.85, 1.15) * K), ys = spots.map(([x, z]) => heightAt(x, z) - 0.02);
+  const mesh = new InstancedMesh(withWind(g, spots.map(([x, z], i) => [x, ys[i], z, 0.85 * HH * sizes[i]])), mat, spots.length);
+  const m = new Matrix4(), q = new Quaternion(), e = new Euler();
+  spots.forEach(([x, z], i) => mesh.setMatrixAt(i, m.compose(new Vector3(x, ys[i], z), q.setFromEuler(e.set(0, R() * 6.28, 0)), new Vector3(sizes[i], sizes[i], sizes[i]))));
+  mesh.receiveShadow = true; mesh.castShadow = false; mesh.computeBoundingSphere(); mesh.name = 'tall-grass'; // too many clumps for the shadow pass
+  w.root.add(mesh);
+  w.tick.push((_dt, b) => setPushers(b.sides.filter((s: any) => !activeMon(s).fainted).map((s: any) => ({ x: wx(s.ent.x), z: wz(s.ent.y), radius: 1.3 }))));
+  return mesh;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Ambient particles: one draw call, all motion in the vertex shader (no per-frame CPU work).
+// ------------------------------------------------------------------------------------------------
+export interface ParticleOpts {
+  count: number; area: [number, number, number]; /** half-extents x, z and full height */
+  mode: 'rise' | 'fall' | 'drift'; speed: number; size: [number, number];
+  color: string; color2?: string; opacity?: number; additive?: boolean; sway?: number; y0?: number; origin?: [number, number];
+  /** which part of the life cycle is visible: fades in and out */
+}
+export function particles(w: World, o: ParticleOpts) {
+  const n = o.count, R = rng(o.count * 7 + 3), pos = new Float32Array(n * 4 * 3), seed = new Float32Array(n * 4 * 4), idx: number[] = [];
+  const corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+  for (let i = 0; i < n; i++) {
+    const s = [R(), R(), R(), R()];
+    for (let k = 0; k < 4; k++) { pos.set([corners[k][0], corners[k][1], 0], (i * 4 + k) * 3); seed.set(s, (i * 4 + k) * 4); }
+    idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3)); g.setAttribute('seed', new Float32BufferAttribute(seed, 4)); g.setIndex(idx);
+  const m = new SpriteNodeMaterial({ transparent: true, depthWrite: false, fog: true });
+  const s = attribute<'vec4'>('seed', 'vec4');
+  const life = fract(s.w.add(time.mul(o.speed).mul(s.z.mul(0.6).add(0.7))));
+  const [ax, az, H] = o.area, y0 = o.y0 ?? 0, sw = o.sway ?? 0.6;
+  const px = s.x.mul(2).sub(1).mul(ax), pz = s.y.mul(2).sub(1).mul(az);
+  const wob = sin(time.mul(0.7).add(s.x.mul(40))).mul(sw), wob2 = sin(time.mul(0.55).add(s.y.mul(37))).mul(sw);
+  const yy = o.mode === 'fall' ? life.oneMinus().mul(H) : life.mul(H);
+  const [ox, oz] = o.origin ?? [0, 0];
+  const center = vec3(px.add(wob.mul(life.add(0.3))).add(ox), yy.add(y0), pz.add(wob2.mul(life.add(0.3))).add(oz));
+  m.positionNode = center;
+  m.scaleNode = vec2(mix(float(o.size[0]), float(o.size[1]), s.z));
+  const d = positionGeometry.xy.mul(2).length();
+  const fade = smoothstep(0, 0.12, life).mul(smoothstep(1, o.mode === 'rise' ? 0.45 : 0.85, life));
+  m.colorNode = o.color2 ? mix(hex(o.color), hex(o.color2), s.x) : hex(o.color);
+  m.opacityNode = smoothstep(1, 0.15, d).mul(fade).mul(o.opacity ?? 1);
+  if (o.additive) m.blending = AdditiveBlending;
+  const mesh = new Mesh(g, m); mesh.frustumCulled = false; mesh.name = 'particles'; mesh.renderOrder = 4;
+  w.root.add(mesh);
+  return mesh;
+}
+
+export function done(w: World, sun: DirectionalLight): ArenaView {
+  const dispose = () => {
+    w.root.removeFromParent();
+    const seen = new Set<unknown>();
+    w.root.traverse((o) => {
+      const m = o as Mesh;
+      (m.userData?.mask as { dispose(): void } | undefined)?.dispose();
+      if (m.geometry && !seen.has(m.geometry)) { seen.add(m.geometry); m.geometry.dispose(); }
+      const mats = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : [];
+      for (const x of mats) if (!seen.has(x)) { seen.add(x); (x as Material).dispose(); }
+    });
+  };
+  return {
+    root: w.root, sun, half: { x: w.HX, z: w.HZ }, soak: w.soak, dispose,
+    update(dt, b, camPos, focus) {
+      w.soak.value += ((b.soakT > 0 ? Math.min(1, b.soakT / 1.5) : 0) - w.soak.value) * Math.min(1, dt * 3);
+      for (const f of w.tick) f(dt, b, camPos, focus);
+    },
+  };
+}

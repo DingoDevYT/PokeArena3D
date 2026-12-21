@@ -1,6 +1,9 @@
 {
  "id": "grove",
  "name": "Sunlit Grove",
+ "desc": "A late-morning clearing ringed by autumn woods. Trunks and boulders for cover, ponds that soak, tall grass to hide in.",
+ "preview": "assets/arenas/grove.jpg",
+ "music": "",
  "w": 2720,
  "h": 2080,
  "wall": 160,
@@ -290,6 +293,5 @@
    "r": 120
   }
  ],
- "weather": "",
- "music": ""
+ "weather": ""
 }

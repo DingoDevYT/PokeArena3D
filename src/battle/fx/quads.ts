@@ -1,5 +1,5 @@
 import { BufferGeometry, CustomBlending, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, Mesh, MeshBasicNodeMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry} from 'three/webgpu';
-import { Fn, If, abs, atan, attribute, clamp, cos, dot, float, floor, fract, fwidth, length, max, min, mix, positionLocal, pow, sin, smoothstep, sqrt, step, time, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, If, abs, atan, attribute, cameraFar, cameraNear, clamp, cos, dot, float, floor, fract, fwidth, length, linearDepth, max, min, mix, positionLocal, pow, sin, smoothstep, sqrt, step, time, uv, vec2, vec3, vec4, viewportLinearDepth } from 'three/tsl';
 
 /* Every flat effect is a quad in one of two instanced batches (one draw call each): the GROUND layer (decals,
    telegraphs, shockwaves on the floor, traps) draws before everything else, the AIR layer (particles, slashes,
@@ -38,10 +38,11 @@ const seg = (p: F, ax: number, ay: number, bx: number, by: number) => {
 const gate = (f: F, m: F) => min(f, m.mul(20).sub(10));
 const easeOut = (x: F) => float(1).sub(pow(float(1).sub(x.clamp(0, 1)), 3));
 
-let shared: MeshBasicNodeMaterial | undefined;
-/** The one quad material (shared by both layers: per-instance data lives on each layer's geometry). */
-export function quadMaterial() {
-  if (shared) return shared;
+const shared: (MeshBasicNodeMaterial | undefined)[] = [];
+/** The quad material for a layer (per-instance data lives on each layer's geometry). The air layer is soft: glow, smoke,
+   flame and light shafts fade out where they would cut into the floor or a body, instead of a hard line. */
+export function quadMaterial(soft = false) {
+  const had = shared[+soft]; if (had) return had;
   const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide, fog: false });
   m.blending = CustomBlending; m.blendSrc = OneFactor; m.blendDst = OneMinusSrcAlphaFactor; m.blendSrcAlpha = OneFactor; m.blendDstAlpha = OneMinusSrcAlphaFactor;
   const aP = attribute('aP', 'vec4'), aU = attribute('aU', 'vec4'), aV = attribute('aV', 'vec4'), aC = attribute('aC', 'vec4'), aD = attribute('aD', 'vec4');
@@ -56,9 +57,12 @@ export function quadMaterial() {
       .ElseIf(is(SH.ring), () => { const w = mix(float(0.24), float(0.05), t); f.assign(float(1).sub(abs(r.sub(float(1).sub(w))).div(w))); })
       .ElseIf(is(SH.spark), () => { const q = sqrt(abs(p)); f.assign(max(float(1).sub(q.x.add(q.y)), float(1).sub(r.mul(3.2)))); g.assign(f.mul(1.5)); })
       .ElseIf(is(SH.smoke), () => {
-        const n = vnoise(p.mul(1.7).add(seed.mul(37)).add(vec2(0, t.mul(-1.2))));
-        f.assign(float(0.92).sub(r).sub(n.mul(0.22)).sub(t.mul(t).mul(0.55)));
-        g.assign(y.mul(0.32).add(0.5).add(n.mul(0.12)));
+        // domain-warped two-octave billow: puffs that churn and thin out as they rise, lit from above (a flipbook's look, no sheet)
+        const q = p.mul(1.5).add(seed.mul(37)).add(vec2(0, t.mul(-0.9)));
+        const w = vnoise(q.mul(0.8).add(vec2(5.2, 1.3)));
+        const n = vnoise(q.add(w.mul(0.9))).mul(0.65).add(vnoise(q.mul(2.3).sub(w.mul(0.6))).mul(0.35));
+        f.assign(float(0.95).sub(r).sub(n.mul(0.3)).sub(t.mul(t).mul(0.5)));
+        g.assign(y.mul(0.3).add(0.5).add(n.mul(0.2))); hard.assign(0.4);
       })
       .ElseIf(is(SH.shard), () => { f.assign(float(1).sub(abs(x).mul(1.8).add(abs(y)))); g.assign(f.mul(1.3).add(0.15)); })
       .ElseIf(is(SH.streak), () => {
@@ -70,8 +74,10 @@ export function quadMaterial() {
         const wob = vnoise(vec2(y.mul(2.2).sub(time.mul(7)), seed.mul(50))).mul(0.22).mul(y.add(1).mul(0.5));
         const qx = x.add(wob), qy = y;
         const d = length(vec2(qx.mul(max(qy, 0).mul(1.7).add(1)), qy.mul(0.82).add(0.16)));
-        f.assign(float(1).sub(d).sub(t.mul(0.15)));
-        g.assign(f.mul(1.35).add(float(1).sub(y).mul(0.08)));
+        // licks eat the tongue's edge as it ages
+        const lick = vnoise(vec2(x.mul(2.6).add(seed.mul(31)), y.mul(2.6).sub(time.mul(9)))).mul(0.16).mul(t.add(0.35));
+        f.assign(float(1).sub(d).sub(t.mul(0.15)).sub(lick.max(0)));
+        g.assign(f.mul(1.35).add(float(1).sub(y).mul(0.08))); hard.assign(0.6);
       })
       .ElseIf(is(SH.drop), () => {
         const d = length(vec2(x.mul(max(y, 0).mul(1.4).add(1)), y));
@@ -267,10 +273,16 @@ export function quadMaterial() {
     // additive colour bands stay below the tone mapper's shoulder so they read saturated; only the core blooms white
     const s1 = mix(c1, c1.mul(min(float(1), float(0.7).div(peak.max(0.001)))), add), s2 = mix(c2, c2.mul(min(float(1), float(0.62).div(peak2.max(0.001)))), add);
     const col = mix(mix(s2, s1, b1), core, b2.mul(add.mul(0.85).add(0.15)));
-    const A = cover.mul(aD.w).mul(k);
+    let A = cover.mul(aD.w).mul(k);
+    if (soft) {
+      // distance (m) between this fragment and the opaque scene behind it
+      const gap = viewportLinearDepth.sub(linearDepth()).mul(cameraFar.sub(cameraNear));
+      const isSoft = sh.lessThan(SH.glow + 0.5).or(sh.equal(SH.smoke)).or(sh.equal(SH.flame)).or(sh.equal(SH.powder)).or(sh.equal(SH.band)).or(sh.equal(SH.pillar)).or(sh.equal(SH.swirl));
+      A = A.mul(mix(float(1), smoothstep(0, 0.3, gap), isSoft.select(float(1), float(0))));
+    }
     return vec4(col.mul(A), A.mul(float(1).sub(add)));
   })();
-  shared = m;
+  shared[+soft] = m;
   return m;
 }
 
@@ -281,13 +293,13 @@ export class QuadBatch {
   private P: Float32Array; private U: Float32Array; private V: Float32Array; private C: Float32Array; private D: Float32Array;
   private attrs: InstancedBufferAttribute[];
 
-  constructor(readonly cap: number, renderOrder: number) {
+  constructor(readonly cap: number, renderOrder: number, soft = false) {
     const geo = new BufferGeometry().copy(new PlaneGeometry(2, 2));
     const mk = () => new InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(DynamicDrawUsage);
     const a = this.attrs = [mk(), mk(), mk(), mk(), mk()];
     ['aP', 'aU', 'aV', 'aC', 'aD'].forEach((n, i) => geo.setAttribute(n, a[i]));
     [this.P, this.U, this.V, this.C, this.D] = a.map((x) => x.array as Float32Array);
-    this.mesh = new Mesh(geo, quadMaterial());
+    this.mesh = new Mesh(geo, quadMaterial(soft));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = renderOrder;
     (this.mesh as Mesh & { count: number }).count = 0;

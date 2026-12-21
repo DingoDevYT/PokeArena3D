@@ -377,7 +377,7 @@ function LoadingScene(cfg) {
   const sendP = () => { const p = Math.floor((got / total + r3) / 2 * 20) / 20; if (NET.role && p !== sentP) { sentP = p; NETSYNC.send({ t: 'load', p }); } };
   Promise.all([preload(assetSrcs(cfg), (d, n) => { got = d; total = n; sendP(); }), window.R3D && R3D.load(cfg, f => { r3 = f; sendP(); })]).then(() => done = true);
   return {
-    t: 0,
+    t: 0, get frac() { return (got / total + r3) / 2; },
     update(dt) {
       this.t += dt;
       if (NET.role && backHit()) return netLeave('');

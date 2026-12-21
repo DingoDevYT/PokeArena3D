@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>PokeArena 3D</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<link rel="preload" href="/assets/ui/fonts/mplus-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/ui/za-theme.css">
 </head>
 <body>
 <canvas id="view3d"></canvas>
@@ -30,6 +30,8 @@
 <script src="/ui/teambuilder.js"></script>
 <script src="/ui/ui.js"></script>
 <script src="/ui/online.js"></script>
+<!-- Legends Z-A look: redefines the drawing helpers and scene draws above (hand-written; the importer never overwrites it) -->
+<script src="/ui/za-theme.js"></script>
 <!-- the 3D view under it all -->
 <script type="module" src="/src/main.ts"></script>
 </body>

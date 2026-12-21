@@ -3,7 +3,7 @@ import {
   Object3D, Quaternion, Vector3, type Material, type Node, type Texture,
 } from 'three/webgpu';
 import {
-  attribute, color, float, fract, luminance, mix, mx_noise_float, normalViewGeometry, normalWorld, positionWorld, step, saturation, smoothstep,
+  attribute, color, float, fract, luminance, mix, mx_noise_float, mx_worley_noise_float, normalViewGeometry, normalWorld, positionWorld, step, saturation, smoothstep,
   texture, vec3, vec4,
 } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -17,7 +17,10 @@ export interface Prop { name: string; parts: Part[]; box: Box3 }
 
 /* props.glb (art/quaternius/bake-world.mjs): one root node per prop, named after its source file.
    Each prop is flattened to (geometry baked in prop space, art-directed material) parts, ready to instance. */
-export async function loadProps(url: string) {
+/** Art-direction variants of the same kit: each arena grades the shared materials toward its own palette. */
+export type Variant = 'grove' | 'shore' | 'ember' | 'snow' | 'plaza';
+
+export async function loadProps(url: string, variant: Variant = 'grove') {
   const gltf = await new GLTFLoader().loadAsync(url);
   const shared = new Map<Material, Material>();
   const props = new Map<string, Prop>();
@@ -35,7 +38,7 @@ export async function loadProps(url: string) {
       heightAttribute(geometry);
       // Flat-coloured building materials are re-art-directed per prop; textured nature materials are shared.
       const key = src.map ? src : undefined;
-      const material = (key && shared.get(key)) ?? artMaterial(src, name);
+      const material = (key && shared.get(key)) ?? artMaterial(src, name, variant);
       if (key) shared.set(key, material);
       parts.push({ geometry, material });
     });
@@ -117,7 +120,7 @@ function sphericalNormals(g: BufferGeometry) {
 // ------------------------------------------------------------------------------------------------
 // Art direction: every source material is rebuilt as a node material in the warm, saturated palette.
 // ------------------------------------------------------------------------------------------------
-function artMaterial(src: MeshStandardMaterial, prop: string): Material {
+function artMaterial(src: MeshStandardMaterial, prop: string, variant: Variant): Material {
   const m = new MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
   m.name = `${src.name}@art`;
   const map = src.map as Texture | null;
@@ -132,7 +135,7 @@ function artMaterial(src: MeshStandardMaterial, prop: string): Material {
       cutout();
       const l = luminance(tex!.rgb);
       const t = smoothstep(0.1, 0.95, h01.mul(0.75).add(l.mul(0.6)).sub(0.15));
-      const c = mix(mix(hex('#b0532c'), hex('#e3873d'), smoothstep(0, 0.55, t)), hex('#f8c46f'), smoothstep(0.55, 1, t));
+      const c = variant === 'plaza' ? mix(mix(hex('#2f6f34'), hex('#5fa645'), smoothstep(0, 0.55, t)), hex('#b5dc6a'), smoothstep(0.55, 1, t)) : mix(mix(hex('#b0532c'), hex('#e3873d'), smoothstep(0, 0.55, t)), hex('#f8c46f'), smoothstep(0.55, 1, t));
       m.colorNode = vec4(c, tex!.a);
       m.normalNode = normalViewGeometry; // keep the spherical normals on both faces
       m.roughness = 1;
@@ -143,7 +146,10 @@ function artMaterial(src: MeshStandardMaterial, prop: string): Material {
       cutout();
       const l = luminance(tex!.rgb);
       const t = smoothstep(0.0, 1.0, h01.mul(0.55).add(l.mul(0.9)).sub(0.1));
-      m.colorNode = vec4(mix(hex('#24603f'), hex('#79b85c'), t), tex!.a);
+      let pc: Node<'vec3'> = mix(hex('#24603f'), hex('#79b85c'), t);
+      if (variant === 'snow') pc = mix(mix(hex('#1f4a4a'), hex('#4f8a78'), t), hex('#eef6ff'), smoothstep(-0.15, 0.4, h01.mul(0.6).add(l.mul(0.8)).sub(0.2)).mul(0.96));
+      else if (variant === 'ember') pc = mix(hex('#3a3020'), hex('#8c6a2c'), t);
+      m.colorNode = vec4(pc, tex!.a);
       m.normalNode = normalViewGeometry;
       m.roughness = 1;
       sway(0.8);
@@ -151,7 +157,8 @@ function artMaterial(src: MeshStandardMaterial, prop: string): Material {
     }
     case 'Leaves_TwistedTree': { // bushes: lush green blobs
       cutout();
-      m.colorNode = vec4(mix(hex('#2f7a2c'), hex('#8ccc48'), smoothstep(0.05, 0.95, h01)), tex!.a);
+      const bt = smoothstep(0.05, 0.95, h01);
+      m.colorNode = vec4(variant === 'shore' ? mix(hex('#5f8a3a'), hex('#c3c764'), bt) : variant === 'snow' ? mix(hex('#4d6e68'), hex('#dfeef5'), bt.mul(0.9)) : variant === 'ember' ? mix(hex('#4a3a24'), hex('#b0702c'), bt) : mix(hex('#2f7a2c'), hex('#8ccc48'), bt), tex!.a);
       m.normalNode = normalViewGeometry;
       sway(1);
       break;
@@ -161,14 +168,20 @@ function artMaterial(src: MeshStandardMaterial, prop: string): Material {
     case 'Flowers': {
       cutout();
       const warm = vec3(1.04, 1.06, 0.82);
-      const base = saturation(tex!.rgb, src.name === 'Flowers' ? 1.1 : 1.05).mul(warm);
+      let base: Node<'vec3'> = saturation(tex!.rgb, src.name === 'Flowers' ? 1.1 : 1.05).mul(warm);
+      if (variant === 'shore') base = base.mul(vec3(1.25, 1.08, 0.62));
+      else if (variant === 'snow') base = mix(base, vec3(0.86, 0.93, 0.97).mul(luminance(base).add(0.5)), 0.55);
+      else if (variant === 'ember') base = base.mul(vec3(1.2, 0.75, 0.4));
       const lift = src.name === 'Flowers' ? float(1) : mix(float(0.78), float(1.12), h01);
       m.colorNode = vec4(base.mul(lift), tex!.a);
       sway(src.name === 'Grass' ? 1.3 : 1);
       break;
     }
+    case 'Bark_DeadTree':
+    case 'Bark_TwistedTree':
     case 'Bark_NormalTree': { // warm grey-brown bark: keep the painted grain, drop the source's red cast
-      m.colorNode = mix(hex('#4a3226'), hex('#a27b5c'), smoothstep(0.08, 0.5, luminance(tex!.rgb)));
+      const bl = smoothstep(0.08, 0.5, luminance(tex!.rgb));
+      m.colorNode = variant === 'shore' ? mix(hex('#8f7f6c'), hex('#e6d9c2'), bl) : variant === 'snow' ? mix(hex('#4a4a56'), hex('#a9a9b6'), bl) : variant === 'ember' ? mix(hex('#17110f'), hex('#4d3a30'), bl) : mix(hex('#4a3226'), hex('#a27b5c'), bl);
       m.userData.bark = { map, normalMap: src.normalMap }; // reused by procedural logs and stumps
       m.normalMap = src.normalMap; m.normalScale.set(0.6, 0.6);
       break;
@@ -177,7 +190,14 @@ function artMaterial(src: MeshStandardMaterial, prop: string): Material {
     case 'PathRocks': { // clean painterly stone, no moss: cool lavender-grey underneath to warm pale-grey tops
       const l = luminance(tex!.rgb);
       const t = smoothstep(0.1, 0.8, l.mul(0.7).add(h01.mul(0.5)));
-      m.colorNode = src.name === 'Rocks' ? mix(hex('#5d5a6b'), hex('#bab3ab'), t) : mix(hex('#6a6170'), hex('#a39890'), t);
+      let rc: Node<'vec3'> = src.name === 'Rocks' ? mix(hex('#5d5a6b'), hex('#bab3ab'), t) : mix(hex('#6a6170'), hex('#a39890'), t);
+      if (variant === 'shore') rc = mix(mix(hex('#6b5a52'), hex('#d9c3a0'), t), hex('#3f4a44'), smoothstep(0.22, 0.0, h01).mul(0.55));
+      else if (variant === 'snow') rc = mix(mix(hex('#4c5666'), hex('#aab6c6'), t), hex('#f4f9ff'), smoothstep(0.5, 0.82, normalWorld.y).mul(0.95));
+      else if (variant === 'ember') {
+        const crack = smoothstep(0.1, 0.0, mx_worley_noise_float(positionWorld.mul(1.7)).sub(0.04));
+        rc = mix(mix(hex('#17151c'), hex('#4b4350'), t), hex('#ff6a1c'), crack.mul(smoothstep(0.65, 0.1, h01)).mul(0.9));
+      }
+      m.colorNode = rc;
       m.roughness = 0.85;
       break;
     }
@@ -185,7 +205,7 @@ function artMaterial(src: MeshStandardMaterial, prop: string): Material {
       m.map = map;
       break;
     default:
-      return flatMaterial(src, prop, m);
+      return flatMaterial(src, prop, m, variant);
   }
   return m;
 }
@@ -199,7 +219,7 @@ export const plank = (base: string, dark: string, board = 0.22, along: Node<'flo
 };
 
 /* Flat-shaded Quaternius buildings: recoloured per prop, with procedural wood siding so the farmhouse reads as timber. */
-function flatMaterial(src: MeshStandardMaterial, prop: string, m: MeshStandardNodeMaterial): Material {
+function flatMaterial(src: MeshStandardMaterial, prop: string, m: MeshStandardNodeMaterial, variant: Variant = 'grove'): Material {
   const name = src.name;
   if (prop.startsWith('House')) {
     if (name === 'Grey') {
@@ -220,7 +240,7 @@ function flatMaterial(src: MeshStandardMaterial, prop: string, m: MeshStandardNo
     else m.color = src.color;
     return m;
   }
-  if (prop.startsWith('Fence')) { m.colorNode = plank('#a8754c', '#74492e', 0.18); return m; }
+  if (prop.startsWith('Fence')) { m.colorNode = variant === 'shore' ? plank('#e0cfae', '#9d8862', 0.18) : variant === 'snow' ? plank('#b7c0cc', '#6a7686', 0.18) : variant === 'ember' ? plank('#3a2f2c', '#1c1514', 0.18) : plank('#a8754c', '#74492e', 0.18); return m; }
   const recolor: Record<string, string> = {
     White: '#f1e6d2', LightRed: '#d0573a', DarkRed: '#a23d2b', RoofBlack: '#2f8796', Brown: '#9a6038', Grey: '#9c9aa3', DarkGrey: '#545460', Black: '#2a2a30',
   };

@@ -5,7 +5,7 @@ export {};
 declare global {
   type Ent = {
     x: number; y: number; z: number; vx: number; vy: number; kx: number; ky: number; px?: number; py?: number;
-    face: number; aimX: number; aimY: number; aimIdle: number; anim: string; animT: number; animOnce: boolean;
+    face: number; aimX: number; aimY: number; aimPitch?: number; aimIdle: number; anim: string; animT: number; animOnce: boolean;
     act: any; lock: number; stun: number; iframes: number; flash: number; dodge: any; dash: any; hidden: number; protect: number;
     hurtT: number; enterT: number; laser: any; flying?: boolean; flyT0?: number; landT?: number; hopT?: number;
   };
@@ -39,7 +39,9 @@ declare global {
   function hurtRadius(s: Side): number;
   function archetype(move: any): string;
   function behaviour(move: any): any;
-  function flowPts(b: any): { pts: { x: number; y: number }[]; ang: number[] };
+  function flowPts(b: any): { pts: { x: number; y: number; h?: number }[]; ang: number[] };
+  /** battle.js 3D lasers: distance along the beam to where it passes through the foe's body, or -1 */
+  function laserTouch(b: any, foe: Side): number;
   function confirmChoose(): void;
   function doSwap(side: Side, idx: number, free?: boolean): boolean;
   function canUse(side: Side, slot: number): boolean;

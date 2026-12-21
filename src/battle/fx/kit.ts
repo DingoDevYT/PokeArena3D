@@ -57,8 +57,10 @@ export class Kit {
   }
   /** big white-hot impact flash: star + flare */
   flash(x: number, y: number, z: number, size: number, c: RGB, life = 0.14, k = 2.6) {
-    const a = this.pt(SH.burst, x, y, z, life, size, size * 1.25, WHITE, c, k); if (a) { a.rot = Math.random() * 6.28; a.fadePow = 1; }
-    const b = this.pt(SH.flare, x, y, z, life * 1.3, size * 1.6, size * 0.5, WHITE, c, k * 0.8); if (b) { b.rot = Math.random() * 0.6 - 0.3; b.fadePow = 1.2; }
+    // a hot core that blooms out fast, a soft halo, then only a faint star and streak: reads as light, not a comic burst
+    const h = this.pt(SH.glow, x, y, z, life * 1.5, size * 0.9, size * 1.9, WHITE, c, k * 0.7); if (h) { h.fadePow = 1.6; h.a = 0.8; }
+    const a = this.pt(SH.burst, x, y, z, life, size * 0.8, size, WHITE, c, k); if (a) { a.rot = Math.random() * 6.28; a.fadePow = 1; a.a = 0.5; }
+    const b = this.pt(SH.flare, x, y, z, life * 1.3, size * 1.5, size * 0.5, WHITE, c, k * 0.8); if (b) { b.rot = Math.random() * 0.6 - 0.3; b.fadePow = 1.2; b.a = 0.5; }
   }
   glow(x: number, y: number, z: number, size: number, c: RGB, life: number, k = 1.6, grow = 1.4) {
     const p = this.pt(SH.glow, x, y, z, life, size, size * grow, c, c, k); if (p) p.fadePow = 1.5;

@@ -2,6 +2,7 @@ import { Box3, Color, Group, LoopOnce, LoopRepeat, Vector3, type AnimationAction
 import { spawnModel, type Model } from '../engine/models';
 import { setFade } from '../engine/toon';
 import { PX, hex, wx, wz } from '../game/coords';
+import { findBack, findMouth, type Anchor } from './anchor';
 import type { Expression } from '../engine/anim/EyeController';
 
 const CLIP = { idle: 'Idle', walk: 'Walk_Loop', run: 'Run_Loop', phys: 'Attack_Physical', spec: 'Attack_Special', roar: 'Roar', sleep: 'Sleep' };
@@ -40,6 +41,11 @@ export class MonView {
   private hidePhase = 0; // 0 visible .. 1 gone (fly / dig)
   private ghost?: { m: Model; t: number };
   private chest = new Vector3();
+  /** world point of the mouth / back, from the model's skeleton (see anchor.ts); mouthKind is '' when only a guess is left */
+  readonly mouthW = new Vector3();
+  readonly backW = new Vector3();
+  mouthKind = '';
+  hasBack = false;
   wade = 0;
   height = 1;
   speciesId = '';
@@ -74,6 +80,7 @@ export class MonView {
       this.root.add(mod.root);
       this.models.set(i, mod);
       measureSpecies(mod);
+      try { mod.root.userData.mouth = findMouth(mod.root); mod.root.userData.back = findBack(mod.root); } catch { /* guess */ }
     }
     return mod;
   }
@@ -273,6 +280,13 @@ export class MonView {
     this.centre.set(this.root.position.x, py + H * 0.5, this.root.position.z);
     this.head.set(this.root.position.x, py + H * 1.02, this.root.position.z);
     this.chest.copy(this.centre);
+    const am = mod.root.userData.mouth as Anchor | null | undefined, ab = mod.root.userData.back as Anchor | null | undefined;
+    this.mouthKind = am ? am.kind : '';
+    if (am) this.mouthW.copy(am.off).applyMatrix4(am.bone.matrixWorld); else this.mouthW.set(0, 0, 0);
+    this.hasBack = !!ab;
+    if (ab) this.backW.copy(ab.off).applyMatrix4(ab.bone.matrixWorld);
+    // for the sim's 3D lasers (battle.js bodyV): this body's floor-to-top span and mouth height, in sim px
+    ((window as unknown as { BODYV3D?: object[] }).BODYV3D ??= [])[this.side.idx] = { foot: py * PX, top: (py + H) * PX, mouth: (am ? Math.max(0.2, this.mouthW.y) : Math.max(0.45, this.centre.y + H * 0.12)) * PX };
   }
 
   private clipName(a: AnimationAction) { return a.getClip().name.split('|').pop()!; }

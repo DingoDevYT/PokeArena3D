@@ -26,8 +26,9 @@ interface St {
   f: number; fresh: boolean; t: number; seed: number; h: number; h1: number; d0: number; w: number;
   e: number; e2: number; e3: number; x: number; y: number; z: number; r: number; kind: number; type: string;
   rig: LaserRig | WaveRig | SweepRig | null; q: Quaternion | null; built: boolean;
+  tr: Float32Array | null; trn: number; trt: number;
 }
-const mkSt = (): St => ({ f: 0, fresh: true, t: 0, seed: Math.random(), h: 1, h1: 1, d0: 1, w: 0, e: 0, e2: 0, e3: 0, x: 0, y: 0, z: 0, r: 0.2, kind: 0, type: 'Normal', rig: null, q: null, built: false });
+const mkSt = (): St => ({ f: 0, fresh: true, t: 0, seed: Math.random(), h: 1, h1: 1, d0: 1, w: 0, e: 0, e2: 0, e3: 0, x: 0, y: 0, z: 0, r: 0.2, kind: 0, type: 'Normal', rig: null, q: null, built: false, tr: null, trn: 0, trt: 0 });
 
 // ---------------------------------------------------------------- beam styles (after the 2D game's beamfx.js)
 interface BeamStyle { style: number; core: RGB; main: RGB; edge: RGB; alt: RGB; kMain: number; kCore: number; spill: string; stream: boolean; type: string; mainK: RGB; coreK: RGB }
@@ -137,6 +138,7 @@ export class Vfx {
     for (const o of b.sweeps) this.sweep(this.st(o, f), o, fdt, b);
     for (const o of b.decals) this.decal(this.st(o, f), o);
     for (const o of b.gusts ?? []) this.gust(this.st(o, f), o, fdt, b);
+    this.status(fdt, b);
     for (const [k, v] of this.views) if (v.f !== f) { this.ended(k, v, b); this.views.delete(k); }
     const mute = this.mute; mute.clear();
     for (const w of b.waves) { const a = w.move.fx?.anims?.[0]; if (a) mute.add(a); mute.add('Puff_' + simFxColor(w.move.type)); }
@@ -144,7 +146,6 @@ export class Vfx {
     if (b.sweeps.length) for (const n of SWEEP_CUES) mute.add(n);
     if (b.gusts?.length || b.marks.some((k: any) => k.fly)) for (const n of GUST_CUES) mute.add(n);
     for (const c of b.fx) if (!this.seen.has(c)) { this.seen.add(c); if (!(c.name && mute.has(c.name))) this.cue(c, b); }
-    this.status(fdt, b);
     this.weather(dt, b);
     if (this.warm > 0) this.warmUp();
     this.K.update(fdt);
@@ -181,9 +182,14 @@ export class Vfx {
   private monOf(side: number) { return this.mons[side]; }
   private chestOf(side: number) { const m = this.mons[side]; return m ? m.centre.y : 0.8; }
   /** a mouth-ish point: front of the body, three fifths up (MonView has no mouth anchor) */
-  private mouth(side: number, ax: number, ay: number, out: Vector3) {
+  private mouth(side: number, ax: number, ay: number, out: Vector3, moveId = '') {
     const m = this.mons[side];
     if (!m) return out.set(0, 1, 0);
+    const l0 = Math.hypot(ax, ay) || 1;
+    // some moves leave from elsewhere: Solar Beam off the back flower / bulb, lightning off the body
+    if (m.hasBack && (moveId === 'solarbeam' || moveId === 'solarblade' || moveId === 'frenzyplant')) return out.copy(m.backW);
+    if (moveId === 'thunderbolt' || moveId === 'discharge' || moveId === 'thunder' || moveId === 'voltswitch') return out.set(m.centre.x + (ax / l0) * m.radius * 0.5, m.centre.y + m.height * 0.1, m.centre.z + (ay / l0) * m.radius * 0.5);
+    if (m.mouthKind) return out.set(m.mouthW.x + (ax / l0) * 0.05, Math.max(0.2, m.mouthW.y), m.mouthW.z + (ay / l0) * 0.05);
     const l = Math.hypot(ax, ay) || 1, r = m.radius * 0.75;
     return out.set(m.root.position.x + (ax / l) * r, Math.max(0.45, m.centre.y + m.height * 0.12), m.root.position.z + (ay / l) * r);
   }
@@ -194,12 +200,27 @@ export class Vfx {
   }
   private alive(m?: MonView) { return !!m && !activeMon(m.side).fainted && m.side.ent.hidden <= 0; }
 
+  /** A tapering ribbon of light behind a moving point: the last RN positions as overlapping soft strips (immediate quads, no draw call). */
+  private ribbon(s: St, x: number, y: number, z: number, w: number, c: RGB, c2: RGB, dt: number, k = 1.5, a = 0.55) {
+    const RN = 14, P = this.P;
+    if (!s.tr) s.tr = new Float32Array(RN * 3);
+    const T = s.tr;
+    s.trt -= dt;
+    if (s.trn === 0) { for (let i = 0; i < RN; i++) { T[i * 3] = x; T[i * 3 + 1] = y; T[i * 3 + 2] = z; } s.trn = 1; s.trt = 0; }
+    if (s.trt <= 0) { s.trt = 0.016; T.copyWithin(0, 3); T[(RN - 1) * 3] = x; T[(RN - 1) * 3 + 1] = y; T[(RN - 1) * 3 + 2] = z; } else { T[(RN - 1) * 3] = x; T[(RN - 1) * 3 + 1] = y; T[(RN - 1) * 3 + 2] = z; }
+    for (let i = 1; i < RN; i++) {
+      const f = i / (RN - 1), dx = T[i * 3] - T[(i - 1) * 3], dy = T[i * 3 + 1] - T[(i - 1) * 3 + 1], dz = T[i * 3 + 2] - T[(i - 1) * 3 + 2];
+      if (dx * dx + dy * dy + dz * dz < 1e-8) continue;
+      P.line(1, T[(i - 1) * 3], T[(i - 1) * 3 + 1], T[(i - 1) * 3 + 2], T[i * 3], T[i * 3 + 1], T[i * 3 + 2], w * f * f, SH.band, 0, c, k, 1, c2, k * 0.8, a * f);
+    }
+  }
+
   // ================================================================ projectiles
   private projectile(s: St, p: any, dt: number) {
     const type: string = p.orange ? 'Fire' : p.move.type, S = palOf(type), K = this.K, P = this.P;
     const speed = Math.hypot(p.vx, p.vy) || 1;
     if (s.fresh) {
-      const v = this.tv; this.mouth(p.side, p.vx, p.vy, v);
+      const v = this.tv; this.mouth(p.side, p.vx, p.vy, v, p.move.id);
       s.h = v.y; s.type = type; s.kind = p.orange ? PK.orb : projKind(p.move);
       const fm = this.monOf(1 - p.side);
       if (fm) {
@@ -207,7 +228,7 @@ export class Vfx {
         s.h1 = fm.centre.y; s.d0 = Math.max(30, Math.hypot(fe.x - p.x, fe.y - p.y)); s.w = clamp(1 - Math.abs(angDiff(a, Math.atan2(p.vy, p.vx))) / 0.6, 0, 1);
       } else { s.h1 = s.h; s.d0 = 100; s.w = 0; }
       if (s.kind === PK.rock) s.q = new Quaternion().setFromAxisAngle(this.tv.set(Math.random(), Math.random(), Math.random()).normalize(), Math.random() * 6);
-      this.glowMuzzle(p.side, p.vx, p.vy, S, 0.35 + (p.r / PX) * 0.8);
+      this.glowMuzzle(p.side, p.vx, p.vy, S, 0.35 + (p.r / PX) * 0.8, p.move.id);
     }
     s.t += dt;
     const prog = clamp((s.t * speed) / s.d0, 0, 1);
@@ -257,6 +278,7 @@ export class Vfx {
         if (type === 'Electric') for (let i = 0; i < 2; i++) { const a = Math.random() * 6.28, e = rnd(-1, 1), L = r * rnd(1.4, 2.2); P.line(1, x, y, z, x + Math.cos(a) * L, y + e * L * 0.6, z + Math.sin(a) * L, r * 0.35, SH.bolt, 0, S.main, 2.6, 1, S.edge, 1.6, 1, Math.random() * 0.9); }
       }
     }
+    if (s.kind === PK.orb || s.kind === PK.shard || s.kind === PK.blade || s.kind === PK.star) this.ribbon(s, x, y, z, r * 0.9, S.main, S.edge, dt);
     // trail
     s.e -= dt;
     if (s.e <= 0) {
@@ -328,8 +350,8 @@ export class Vfx {
   }
 
   /** a flash at the shooter's mouth when a shot leaves */
-  private glowMuzzle(side: number, ax: number, ay: number, S: Pal, size: number) {
-    const v = this.mouth(side, ax, ay, this.tv), K = this.K;
+  private glowMuzzle(side: number, ax: number, ay: number, S: Pal, size: number, moveId = '') {
+    const v = this.mouth(side, ax, ay, this.tv, moveId), K = this.K;
     K.flash(v.x, v.y, v.z, size * 0.8, S.main, 0.1, 2);
     K.ringDir(v.x, v.y, v.z, ax, 0, ay, size * 0.3, size * 1.4, 0.18, S.main, 1.8);
   }
@@ -349,30 +371,21 @@ export class Vfx {
     if (n < 2) { rig.mesh.visible = false; return; }
     const mv = this.monOf(x.side), fm = this.monOf(1 - x.side);
     const ax = Math.cos(x.ang), ay = Math.sin(x.ang);
-    const M = this.mouth(x.side, ax, ay, this.tv), mx = M.x, my = M.y, mz = M.z;
-    // aim the beam's height at the foe's body when it points at them
-    let fy = my, dFoe = 1e9, w = 0, contact = -1;
-    if (fm && mv) {
-      const fe = fm.side.ent;
-      fy = fm.centre.y;
-      const dxs = fe.x - x.x, dys = fe.y - x.y;
-      dFoe = Math.hypot(dxs, dys) / PX;
-      w = clamp(1 - Math.abs(angDiff(Math.atan2(dys, dxs), x.ang)) / 0.7, 0, 1);
-      if (this.alive(fm) && !x.clash) {
-        const hy = fe.y - 10 * SS - fe.z, rad = x.w / 2 + hurtRadius(fm.side);
-        for (let i = 0; i < n; i++) if (Math.hypot(pts[i].x - fe.x, pts[i].y - hy) < rad) { contact = i; break; }
-      }
-    }
+    const M = this.mouth(x.side, ax, ay, this.tv, x.move.id), mx = M.x, my = M.y, mz = M.z;
+    // where it touches the foe: the sim's own 3D test (battle.js laserTouch: in reach and at their height)
+    let contact = -1;
+    if (fm && mv && this.alive(fm) && !x.clash) { const d = laserTouch(x, fm.side); if (d >= 0) contact = Math.min(n - 1, Math.round(d / 16)); }
     const X = this.X, Y = this.Y, Z = this.Z, D = this.D, R = this.Rr;
-    const x0 = wx(pts[0].x), z0 = wz(pts[0].y + BEAM_LIFT);
+    // heights come from the sim (pts[i].h, px above the floor: the beam's pitch), eased from the mouth at the start
+    const x0 = wx(pts[0].x), z0 = wz(pts[0].y + BEAM_LIFT), y0 = (pts[0].h ?? my * PX) / PX;
     let L = 0;
     for (let i = 0; i < n; i++) {
-      let px = wx(pts[i].x), pz = wz(pts[i].y + BEAM_LIFT);
-      if (i > 0) L += Math.hypot(px - wx(pts[i - 1].x), pz - wz(pts[i - 1].y + BEAM_LIFT));
+      let px = wx(pts[i].x), pz = wz(pts[i].y + BEAM_LIFT), py = (pts[i].h ?? my * PX) / PX;
+      if (i > 0) L += Math.hypot(px - X[i - 1], py - Y[i - 1], pz - Z[i - 1]);
       D[i] = L;
       const m = Math.max(0, 1 - L / 1.4);
-      px += (mx - x0) * m; pz += (mz - z0) * m;
-      X[i] = px; Z[i] = pz; Y[i] = my + (fy - my) * w * sstep(0, dFoe, L);
+      px += (mx - x0) * m; pz += (mz - z0) * m; py += (my - y0) * m;
+      X[i] = px; Z[i] = pz; Y[i] = py;
     }
     // width: start-up surge, end fade, pulse; streams flare out toward the end and wobble
     const t = x.t, left = x.dur - t;
@@ -395,12 +408,16 @@ export class Vfx {
     for (let d = 0; d < L; d += step * 0.5) {
       const i0 = this.idxAt(d, n), i1 = this.idxAt(Math.min(L, d + step), n);
       if (i1 <= i0) continue;
-      P.line(1, X[i0], Y[i0], Z[i0], X[i1], Y[i1], Z[i1], R0 * 1.8, SH.band, 0, B.main, 0.35 * fade, 1, B.edge, 0.35, 0.28 * fade);
+      // seen end-on (the usual chase view) a strip collapses into a flat horizontal bar: a round glow there instead
+      const sdx = X[i1] - X[i0], sdy = Y[i1] - Y[i0], sdz = Z[i1] - Z[i0], sl = Math.hypot(sdx, sdy, sdz) || 1;
+      const endOn = Math.abs((sdx * P.camF.x + sdy * P.camF.y + sdz * P.camF.z) / sl);
+      if (endOn > 0.55) { const gk = 1 - (endOn - 0.55) / 0.45 * 0.35, sz = R0 * 2.1; P.bill(1, (X[i0] + X[i1]) * 0.5, (Y[i0] + Y[i1]) * 0.5, (Z[i0] + Z[i1]) * 0.5, sz, sz, 0, SH.glow, 0, 0, B.main, 0.5, 1, B.edge, 0.5, 0.18 * fade * gk); }
+      else P.line(1, X[i0], Y[i0], Z[i0], X[i1], Y[i1], Z[i1], R0 * 1.8, SH.band, 0, B.main, 0.35 * fade, 1, B.edge, 0.35, 0.28 * fade);
     }
     // muzzle flare
     const pul = 1 + 0.14 * Math.sin(tm * 52);
     K.orbs.push(mx, my, mz, R0 * 0.62 * pul, 1, ax, 0, ay, OV.energy, 0, s.seed, 0, B.main, B.kMain, 1, B.edge, 1, fade);
-    P.bill(1, mx, my, mz, R0 * 2.4 * pul, R0 * 2.4 * pul, tm * 0.7, SH.flare, 0, 0, WHITE, 1.3, 1, B.main, 1.2, 0.6 * fade);
+    P.bill(1, mx, my, mz, R0 * 1.9 * pul, R0 * 1.9 * pul, 0, SH.flare, 0, 0, WHITE, 1.1, 1, B.main, 1.1, 0.22 * fade); // a faint lens streak, not a spinning star
     P.bill(1, mx, my, mz, R0 * 1.8, R0 * 1.8, 0, SH.glow, 0, 0, B.main, 0.9, 1, B.edge, 1, 0.45 * fade);
     // where it ends: on the foe, a wall / rock, or just its reach
     const ie = contact >= 0 ? contact : n - 1;
@@ -409,13 +426,23 @@ export class Vfx {
     const bx = tdx / tl, bz = tdz / tl; // pointing back up the beam
     if (L > 0.5 && !x.clash) {
       const sp = R0 * (contact >= 0 ? 1.15 : 1.45) * (1 + 0.15 * Math.sin(tm * 45));
-      K.orbs.push(ex, ey, ez, sp, 1, 0, 0, 0, OV.energy, 0, s.seed, 0, B.main, B.kMain, 1, B.edge, 1, 0.6 * fade);
-      P.bill(1, ex, ey, ez, sp * 1.8, sp * 1.8, tm * 2.5, SH.burst, 0, 0, B.core, 1.3, 1, B.main, 1.3, 0.55 * fade, s.seed * 0.9);
+      // matter beams (fire / water / ice) end in spray and heat, not a glowing ball: a faint core only
+      const matter = B.spill === 'fire' || B.spill === 'dragon' || B.spill === 'water' || B.spill === 'bubble' || B.spill === 'ice' || B.spill === 'aurora';
+      K.orbs.push(ex, ey, ez, sp * (matter ? 0.6 : 1), 1, 0, 0, 0, OV.energy, 0, s.seed, 0, B.main, B.kMain, 1, B.edge, 1, (matter ? 0.22 : 0.6) * fade);
+      if (!matter) P.bill(1, ex, ey, ez, sp * 1.5, sp * 1.5, s.seed * 6, SH.burst, 0, 0, B.core, 1.2, 1, B.main, 1.2, 0.3 * fade, s.seed * 0.9);
       P.bill(1, ex, ey, ez, sp * 2.1, sp * 2.1, 0, SH.glow, 0, 0, B.main, 0.8, 1, B.edge, 1, 0.35 * fade);
       s.e -= dt;
-      if (s.e <= 0 && fade > 0.3) { s.e = 0.1; K.ringDir(ex + bx * 0.1, ey, ez + bz * 0.1, bx, 0, bz, sp * 0.5, sp * 1.9, 0.28, B.main, 1.9); }
+      if (s.e <= 0 && fade > 0.3) { s.e = matter ? 0.22 : 0.1; K.ringDir(ex + bx * 0.1, ey, ez + bz * 0.1, bx, 0, bz, sp * 0.5, sp * (matter ? 1.5 : 1.9), 0.28, B.main, matter ? 1.1 : 1.9); }
       s.e2 -= dt;
       if (s.e2 <= 0 && fade > 0.3) { s.e2 = 0.025 / P.density; this.beamSplash(B, ex, ey, ez, bx, bz, R0); }
+      // where the beam meets the floor it leaves a mark that lingers: scorch for heat, a wet patch for water, frost for ice
+      s.trt -= dt;
+      if (s.trt <= 0 && fade > 0.3 && ey < 0.5 && B.spill !== 'drain' && B.spill !== 'none') {
+        s.trt = 0.16;
+        const wet = B.spill === 'water' || B.spill === 'bubble', frost = B.spill === 'ice' || B.spill === 'aurora';
+        const m = K.pt(wet ? SH.wet : SH.scorch, ex, 0.036, ez, wet ? 2.2 : 4.5, R0 * 1.5, R0 * 1.9, wet ? rgb('#2a4a7a') : frost ? rgb('#cfeaf4') : rgb('#2a2018'), BLACK, 1, 0, 0);
+        if (m) { m.mode = MODE.ground; m.fadePow = 3; m.a = frost ? 0.35 : 0.5; m.rot = Math.random() * 6.28; }
+      }
     }
     // the clash point: a starburst in both beams' colours (drawn once, by side 0's beam)
     if (x.clash && (x.side === 0 || !b.beams.some((o: any) => o !== x && o.laser && o.clash === x.clash))) {
@@ -540,7 +567,7 @@ export class Vfx {
     const B = beamStyle(x.move), P = this.P, K = this.K;
     s.t += dt;
     const ax = Math.cos(x.ang), ay = Math.sin(x.ang);
-    const M = this.mouth(x.side, ax, ay, this.tv), mx = M.x, my = M.y, mz = M.z;
+    const M = this.mouth(x.side, ax, ay, this.tv, x.move?.id), mx = M.x, my = M.y, mz = M.z;
     const fm = this.monOf(1 - x.side);
     const L = x.len / PX, ex = wx(x.x + ax * x.len), ez = wz(x.y + BEAM_LIFT + ay * x.len);
     const ey = fm ? my + (fm.centre.y - my) * 0.8 : my;
@@ -932,7 +959,7 @@ export class Vfx {
     if (v.rig) {
       if (v.rig instanceof LaserRig) {
         v.rig.mesh.visible = false;
-        if (k.laser) { const m = this.mouth(k.side, Math.cos(k.ang), Math.sin(k.ang), this.tv); K.glow(m.x, m.y, m.z, 0.4, beamStyle(k.move).main, 0.25, 1.4, 2); K.puff(m.x, m.y, m.z, 2, GREY, SMOKE_DARK, 0.3, 0.8, 0.5, 0.8); }
+        if (k.laser) { const m = this.mouth(k.side, Math.cos(k.ang), Math.sin(k.ang), this.tv, k.move.id); K.glow(m.x, m.y, m.z, 0.4, beamStyle(k.move).main, 0.25, 1.4, 2); K.puff(m.x, m.y, m.z, 2, GREY, SMOKE_DARK, 0.3, 0.8, 0.5, 0.8); }
       } else if (v.rig instanceof WaveRig) v.rig.mesh.visible = false;
       else if (v.rig instanceof SweepRig) v.rig.release();
       v.rig.busy = null;
@@ -1121,6 +1148,7 @@ export class Vfx {
         const d = e.dash, T = d.move.type as string, S = palOf(T);
         const dl = Math.hypot(d.dx, d.dy) || 1, ddx = d.dx / dl, ddz = d.dy / dl;
         const fast = d.fast || d.move.priority > 0;
+        this.ribbon(this.st(d, this.frame), c.x, c.y, c.z, Math.min(H * 0.28, rad * 0.55), fast && T === 'Normal' ? WHITE : S.main, S.edge, dt, 1.3, 0.5);
         K.orbs.push(c.x, c.y, c.z, Math.min(H * 0.5, rad * 0.95 + 0.15), 1.35, ddx, 0, ddz, OV.aura, 0, i * 0.3, 0, fast && T === 'Normal' ? WHITE : S.main, 1.5, 1, S.edge, 1.2, 0.7);
         if (tick) {
           for (let k = 0; k < 3; k++) { const p = K.pt(SH.streak, c.x + rnd(-0.5, 0.5) * rad, c.y + rnd(-0.5, 0.5) * H * 0.6, c.z + rnd(-0.5, 0.5) * rad, 0.22, 0.12, 0.05, WHITE, S.main, 2); if (!p) break; p.vx = -ddx * 12; p.vz = -ddz * 12; p.mode = MODE.vel; p.stretch = 0.09; p.asp = 0.35; }
@@ -1134,7 +1162,7 @@ export class Vfx {
       if (act && !act.fired) {
         const T = act.move.type as string, S = palOf(T);
         const L = LASERS[act.move.id];
-        const M = this.mouth(i, e.aimX, e.aimY, this.tv);
+        const M = this.mouth(i, e.aimX, e.aimY, this.tv, act.move.id);
         const wind = clamp(act.t / Math.max(0.05, act.wind), 0, 1);
         if (L) {
           // laser wind-up: the lane it will fire along, flickering, and power gathering at the mouth
@@ -1185,7 +1213,11 @@ export class Vfx {
         const p = K.pt(SH.ring, x, 0.04, z, 0.3, 0.03, 0.22, WHITE, rgb('#c8dcff'), 1, 1, 0); if (!p) break;
         p.mode = MODE.ground; p.a = 0.5; p.ease = 1;
       }
-    } else if (w === 'sand' && dt > 0 && Math.random() < dt * 4) K.puff(P.camPos.x + rnd(-8, 8), rnd(0.3, 2), P.camPos.z + rnd(-8, 8), 1, rgb('#e0c088'), rgb('#a8844a'), 1.2, 0.5, 1.4, 0.1);
+    } else if (w === 'sand' && dt > 0 && Math.random() < dt * 3) K.puff(P.camPos.x + rnd(-9, 9), rnd(0.3, 1.6), P.camPos.z + rnd(-9, 9), 1, rgb('#dcc08e'), rgb('#a8844a'), 0.7, 3.5, 1.1, 0.1);
+    else if (w === 'sun' && dt > 0) {
+      // heat shimmer: warm motes drifting up through the light, and a soft glare high in the sky
+      if (Math.random() < dt * 14) { const p = K.pt(SH.glow, P.camPos.x + rnd(-9, 9), rnd(0.2, 3), P.camPos.z + rnd(-9, 9), rnd(1.2, 2.2), rnd(0.03, 0.07), 0.01, rgb('#fff1c0'), rgb('#ffc860'), 1.6, 1); if (p) { p.vy = rnd(0.3, 0.8); p.vx = rnd(-0.2, 0.2); p.fadeIn = 0.4; p.a = 0.8; } }
+    }
     const T = b.field.terrain;
     const tc = ({ electric: '#ffe23a', grassy: '#6ad94a', psychic: '#ff5aa8', misty: '#ffb0e0' } as Record<string, string>)[T];
     const u = this.terrainU;

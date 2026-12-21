@@ -56,7 +56,7 @@ export class TPSCamera {
         this.pitch += (wantPitch - this.pitch) * (1 - Math.exp(-dt * 3));
       } else {
         this.yaw -= L.dx + L.sx * dt;
-        this.pitch = clamp(this.pitch + L.dy + L.sy * dt, -0.25, 1.05);
+        this.pitch = clamp(this.pitch + L.dy + L.sy * dt, -0.45, 1.05); // low enough to aim a beam up at a flier
       }
     }
     this.place(me, dt, this.zoom);
@@ -90,7 +90,26 @@ export class TPSCamera {
     }
     const dx = this.aimWorld.x - mp.x, dz = this.aimWorld.z - mp.z, l = Math.hypot(dx, dz) || 1;
     this.aimDir.x = dx / l; this.aimDir.y = dz / l;
+    this.aimPitch = this.locked ? undefined : this.crosshairPitch(me, foe, foeAlive);
     void half;
+  }
+
+  /** Free aim's pitch for lasers (battle.js laserPitch): from my mouth to what the crosshair is on - the foe's body, the
+   *  floor, or far off along the view - so a beam can be aimed up at a flier or down into the ground. */
+  aimPitch: number | undefined;
+  private crosshairPitch(me: MonView, foe: MonView, foeAlive: boolean) {
+    const o = this.cam.position, d = this.ray.direction.set(0, 0, -1).applyQuaternion(this.cam.quaternion);
+    let t = -1;
+    if (foeAlive) { // the foe as an upright cylinder
+      const fp = foe.root.position, r = foe.radius, y0 = foe.centre.y - foe.height / 2, y1 = y0 + foe.height;
+      const ox = o.x - fp.x, oz = o.z - fp.z, a = d.x * d.x + d.z * d.z, b2 = ox * d.x + oz * d.z, c = ox * ox + oz * oz - r * r, disc = b2 * b2 - a * c;
+      if (a > 1e-6 && disc >= 0) { const th = (-b2 - Math.sqrt(disc)) / a, y = o.y + d.y * th; if (th > 0 && y >= y0 && y <= y1) t = th; }
+    }
+    if (t < 0 && d.y < -1e-3) { const tg = -o.y / d.y; if (tg < 120) t = tg; }
+    if (t < 0) t = 120;
+    const px = o.x + d.x * t, py = o.y + d.y * t, pz = o.z + d.z * t, mp = me.root.position;
+    const mouth = Math.max(0.45, me.centre.y + me.height * 0.12);
+    return Math.atan2(py - mouth, Math.max(0.5, Math.hypot(px - mp.x, pz - mp.z)));
   }
 
   /** Title-screen demo: a slow side-on orbit framing both fighters. */

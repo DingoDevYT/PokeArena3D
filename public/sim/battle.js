@@ -1,4 +1,4 @@
-// PokeArena src/battle.js, copied by tools/import-sim.mjs with patches: no megas, 3D body radius, round traps, longer dodge, faster walk, laser speed, laser shoot, shorter hitstop, shorter impact freeze, stuck end, laser reach. Edit the original or the patch list, not this file.
+// PokeArena src/battle.js, copied by tools/import-sim.mjs with patches: no megas, 3D body radius, round traps, longer dodge, faster walk, laser speed, laser shoot, shorter hitstop, shorter impact freeze, stuck end, laser reach, laser 3D helpers, laser 3D flow, laser 3D aim, laser 3D hit, laser 3D end, laser 3D clash. Edit the original or the patch list, not this file.
 // Battle simulation: stats, damage, moves, status, field, abilities, items, CPU brain.
 'use strict';
 
@@ -120,7 +120,13 @@ function speedStat(m, side) {
   return s;
 }
 // ~1.5x the old pace, and Speed matters much more: base 40 Spe walks ~120 px/s, base 190 ~260 px/s.
-const moveSpeed = (m, side) => clamp((80 + speedStat(m, side) * 0.95) * 1.15, 105, 440);
+function levelEase(m) {
+  const L = m.level || 50, b = m.sp && m.sp.baseStats && m.sp.baseStats.spe;
+  if (L === 50 || !b || m.sp.fixedStats) return 1;
+  const at = l => Math.floor((2 * b + 31) * l / 100) + 5;
+  return Math.pow(at(50) / at(L), 0.45);
+}
+const moveSpeed = (m, side) => clamp((80 + speedStat(m, side) * levelEase(m) * 0.95) * 1.15 * 1.25, 130, 550);
 const speedFactor = (m, side) => clamp(0.75 + speedStat(m, side) / 400, 0.8, 1.45);
 const projSpeed = move => clamp((move.fx?.speed || 10) * 50, 400, 860);
 
@@ -1422,12 +1428,15 @@ function updateProjectiles(dt) {
 const FLOW_SEG = 16;
 function flowPts(b) {
   if (b._ptsT === B.time && b._ptsLen === b.len) return b._pts;
-  const h = b.hist || [], pts = [{ x: b.x, y: b.y }], ang = [], n = Math.ceil(b.len / FLOW_SEG), lagK = b.laser.lag / TUNE.LASER.FLOW_SPEED;
+  const h = b.hist || [], pts = [{ x: b.x, y: b.y, h: b.h0 ?? 0 }], ang = [], n = Math.ceil(b.len / FLOW_SEG), lagK = b.laser.lag / TUNE.LASER.FLOW_SPEED;
   for (let i = 0; i < n; i++) {
-    const want = B.time - (i + 0.5) * FLOW_SEG * lagK; let a = h.length ? h[0].a : b.ang;
-    for (let j = h.length - 1; j >= 0; j--) if (h[j].t <= want) { a = h[j].a; break; }
-    const sl = Math.min(FLOW_SEG, b.len - i * FLOW_SEG); // last piece stops exactly at the beam's end
-    ang.push(a); const p = pts[i]; pts.push({ x: p.x + Math.cos(a) * sl, y: p.y + Math.sin(a) * sl });
+    const want = B.time - (i + 0.5) * FLOW_SEG * lagK; let a = h.length ? h[0].a : b.ang, pt = h.length ? h[0].p : b.pitch;
+    for (let j = h.length - 1; j >= 0; j--) if (h[j].t <= want) { a = h[j].a; pt = h[j].p; break; }
+    let sl = Math.min(FLOW_SEG, b.len - i * FLOW_SEG); // last piece stops exactly at the beam's end
+    // 3D: each part also keeps the pitch it left at (h = px above the floor); a stream aimed down ends on the floor
+    const p = pts[i], dh = Math.tan(pt || 0) * sl;
+    if (dh < 0 && p.h + dh < 0) { sl *= p.h / -dh; ang.push(a); pts.push({ x: p.x + Math.cos(a) * sl, y: p.y + Math.sin(a) * sl, h: 0 }); break; }
+    ang.push(a); pts.push({ x: p.x + Math.cos(a) * sl, y: p.y + Math.sin(a) * sl, h: p.h + dh });
   }
   b._pts = { pts, ang }; b._ptsT = B.time; b._ptsLen = b.len; return b._pts;
 }
@@ -1443,6 +1452,35 @@ function flowHit(b, px, py, rad) {
 function segDist(px, py, x, y, ang, len) {
   const dx = Math.cos(ang), dy = Math.sin(ang), t = clamp((px - x) * dx + (py - y) * dy, 0, len);
   return Math.hypot(px - (x + dx * t), py - (y + dy * t));
+}
+// bodyV: a side's body in px above the floor { foot, top, mouth }, from the 3D view (BODYV3D, written by
+// src/battle/mon.ts every frame), else a guess from the hurt radius and the hop height.
+function bodyV(side) {
+  const v = window.BODYV3D && BODYV3D[side.idx];
+  if (v) return v;
+  const e = side.ent, r = hurtRadius(side);
+  return { foot: e.z, top: e.z + r * 2.2, mouth: e.z + r * 1.4 };
+}
+// the pitch a side aims a laser at: the 3D crosshair's (e.aimPitch, a human with free aim), else level with the foe's
+// body as it stands, so a hop or dodge over the beam still beats it
+function laserPitch(side, foe) {
+  const e = side.ent;
+  if (typeof e.aimPitch === 'number') return clamp(e.aimPitch, -1, 1.2);
+  const v = bodyV(foe), fe = foe.ent, mid = (v.foot + v.top) / 2 - fe.z;
+  return clamp(Math.atan2(mid - bodyV(side).mouth, Math.max(40, Math.hypot(fe.x - e.x, fe.y - e.y))), -1, 1.2);
+}
+// distance along a laser to where it first passes through the foe's body (in reach on the floor AND at their height), or -1
+function laserTouch(b, foe) {
+  const fe = foe.ent, rad = b.w / 2 + hurtRadius(foe), px = fe.x, py = fe.y - 8 * SS;
+  if (b.h0 === undefined) return flowHit(b, fe.x, fe.y - 10 * SS - fe.z, rad);
+  const v = bodyV(foe), r = b.w / 2, { pts } = flowPts(b);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], c = pts[i + 1], dx = c.x - a.x, dy = c.y - a.y, t = clamp(((px - a.x) * dx + (py - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    if (Math.hypot(px - (a.x + dx * t), py - (a.y + dy * t)) >= rad) continue;
+    const hh = a.h + (c.h - a.h) * t;
+    if (hh > v.foot - r && hh < v.top + r) return (i + t) * FLOW_SEG;
+  }
+  return -1;
 }
 function updateBeams(dt) {
   for (const b of B.beams) {
@@ -1462,19 +1500,26 @@ function updateLaser(b, side, foe, dt) {
   if (b.mon === undefined) b.mon = m;
   if (activeMon(side) !== b.mon || m.fainted || m.status === 'slp' || m.status === 'frz' || !e.act || e.act.move !== b.move) { b.dead = true; return; }
   e.laser = b;
-  b.ang += clamp(angDiff(Math.atan2(e.aimY, e.aimX), b.ang), -L.turn * dt, L.turn * dt);
-  (b.hist ||= []).push({ t: B.time, a: b.ang }); while (b.hist.length > 2 && b.hist[1].t < B.time - L.histT) b.hist.shift();
+  // lasers you can walk with (mv > 0) follow a player's free aim outright; rooted ones (Solar Beam, Hyper Beam, the
+  // cannons) and the CPU keep the old sweep rate. Pitch turns at the same rate.
+  const turn = L.mv > 0 && !side.cpu ? Math.max(L.turn, 16) : L.turn, pw = laserPitch(side, foe);
+  b.ang += clamp(angDiff(Math.atan2(e.aimY, e.aimX), b.ang), -turn * dt, turn * dt);
+  b.pitch = b.pitch === undefined ? pw : b.pitch + clamp(pw - b.pitch, -turn * dt, turn * dt);
+  b.h0 = bodyV(side).mouth;
+  (b.hist ||= []).push({ t: B.time, a: b.ang, p: b.pitch }); while (b.hist.length > 2 && b.hist[1].t < B.time - L.histT) b.hist.shift();
   const ax = Math.cos(b.ang), ay = Math.sin(b.ang);
   b.x = e.x + ax * 10; b.y = e.y - 8 * SS + ay * 6;
-  const max = rayLen(b.x, b.y, ax, ay, L.len);
+  let max = rayLen(b.x, b.y, ax, ay, L.len);
+  if (b.pitch < -0.01) max = Math.min(max, b.h0 / Math.tan(-b.pitch) + 4); // aimed down: it ends on the floor
   if (!b.clash) b.len = Math.min(max, b.len + TUNE.LASER.SHOOT * dt);
   if ((b.tickT -= dt) > 0) return;
   b.tickT = TUNE.LASER_TICK;
-  const ex = b.x + ax * b.len, ey = b.y + ay * b.len;
-  for (const rk of B.rocks) if (Math.hypot(rk.x - ex, rk.y - ey) < rk.r + 10 && b.ticks % 3 === 0) hitRock(rk, b.move);
-  burnGrass(b.move, ex, ey, 16);
+  const ex = b.x + ax * b.len, ey = b.y + ay * b.len, eh = (b.h0 ?? 0) + Math.tan(b.pitch || 0) * b.len;
+  // a beam aimed over a rock or up into the sky neither breaks it nor scorches the grass
+  if (eh < 70) for (const rk of B.rocks) if (Math.hypot(rk.x - ex, rk.y - ey) < rk.r + 10 && b.ticks % 3 === 0) hitRock(rk, b.move);
+  if (eh < 28) burnGrass(b.move, ex, ey, 16);
   if (b.clash) return;
-  const touching = L.flow ? flowHit(b, fe.x, fe.y - 10 * SS - fe.z, b.w / 2 + hurtRadius(foe)) >= 0 : segDist(fe.x, fe.y - 10 * SS - fe.z, b.x, b.y, b.ang, b.len) < b.w / 2 + hurtRadius(foe);
+  const touching = laserTouch(b, foe) >= 0;
   if (touching && canHit(foe)) {
     b.ticks++;
     hitFoe(side, b.move, { x: fe.x, y: fe.y, ox: b.x, oy: b.y }, { mul: L.total * TUNE.LASER_TICK / L.dur, tick: b.ticks, multi: b.ticks > 1, kb: 130 });
@@ -1496,7 +1541,9 @@ function updateClash(dt) {
   if (!a.clash) {
     const ha = head(a), hc = head(c), touch = (a.w + c.w) / 2 + 4;
     const hit = segDist(ha.x, ha.y, c.x, c.y, c.ang, c.len) < touch ? ha : segDist(hc.x, hc.y, a.x, a.y, a.ang, a.len) < touch ? hc : null;
-    if (!hit) return;
+    // 3D: only beams that actually meet at the same height clash
+    const hAt = (o, p) => (o.h0 ?? 0) + Math.tan(o.pitch || 0) * Math.hypot(p.x - o.x, p.y - o.y);
+    if (!hit || Math.abs(hAt(a, hit) - hAt(c, hit)) > touch + 10) return;
     a.clash = c.clash = { x: hit.x, y: hit.y, fxT: 0 };
     // the moment of impact: freeze-frame, colour flash, shockwave rings and a spray of sparks in both beams' colours
     const ca = TYPE_COLOR[a.move.type], cc = TYPE_COLOR[c.move.type];

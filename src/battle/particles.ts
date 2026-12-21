@@ -54,7 +54,7 @@ export class Particles {
   constructor(parent: Object3D, cap = 2600) {
     this.cap = cap;
     this.ground = new QuadBatch(700, 4);
-    this.air = new QuadBatch(cap + 600, 40);
+    this.air = new QuadBatch(cap + 600, 40, true);
     parent.add(this.ground.mesh, this.air.mesh);
   }
 

@@ -10,6 +10,7 @@ import { AnimationController } from './anim/AnimationController';
 import { EyeController } from './anim/EyeController';
 import { materials, toonifyCharacter, type ToonFx } from './toon';
 import roster from '../data/roster.json';
+import megas from '../data/megas.json';
 
 /* Species manifest for the 12-mon roster. Models are the official HOME rigs (below) except Pikachu, which is Ultimate
    Pokemon's. Clips: `_gf.json` = HOME Idle/Roar/Attack_Physical/Attack_Special, `_custom` = Walk_Loop/Run_Loop (+ Sleep
@@ -46,15 +47,29 @@ export const SPECIES: Species[] = (roster as { id: string; dex: string; height: 
 // PokeArena's joke fighter: Flowery (DELTARUNE), a Garry's Mod playermodel (tools/flowery-convert.py, textures by
 // tools/vtf2png.mjs) with hand-keyed clips from tools/flowery-anims.py
 SPECIES.push({ id: 'flowery', dex: 'flowery', height: 1.8, arch: 'biped' });
+// Mega Evolutions with a Pokemon HOME model (tools/mega-map.mjs, baked by tools/fetch-home.mjs <dex>:<form>): their own files
+// public/models/006-51_home.*, drawn at the base's height x the official Mega / base height ratio
+for (const [id, [dex, ratio]] of Object.entries(megas as unknown as Record<string, [string, number]>)) {
+  const base = SPECIES.find((s) => s.dex === dex.slice(0, 3));
+  if (base) SPECIES.push({ ...base, id, dex, height: +(base.height * ratio).toFixed(2), home: true, textures: undefined, hide: undefined });
+}
 export const speciesById = (id: string) => SPECIES.find((s) => s.id === id);
 
 /* Scarlet/Violet models (tools/sv-convert.py, from the user's rip packs; tools/sv-watch.mjs keeps models/sv/index.json
    current). Where one exists it replaces the HOME / Ultimate Pokemon model: SV ships the full field set (walk, run, idle,
    attacks, special start/loop/end, hurt, faint, sleep), already named for the game. Call once before any model loads. */
+const SV_USE_HOME = new Set([
+  'paras', 'parasect', 'venonat', 'golduck', 'primeape', 'poliwag', 'machoke', 'machamp', 'tentacool', 'tentacruel',
+  'magnemite', 'magneton', 'grimer', 'muk', 'shellder', 'cloyster', 'krabby', 'kingler', 'voltorb', 'electrode',
+  'lickitung', 'rhyhorn', 'rhydon', 'tangela', 'horsea', 'seadra', 'scyther', 'jynx', 'magmar', 'magikarp', 'vaporeon',
+  'articuno', 'aerodactyl', 'dragonair', 'mew', 'golisopod', 'nihilego', 'ditto',
+]);
 export async function loadSvIndex() {
   try {
     const j = (await (await fetch(`${BASE}models/sv/index.json`, { cache: 'no-store' })).json()) as { base: Record<string, string> };
-    for (const s of SPECIES) { const f = j.base[String(+s.dex)]; if (f && !/[?&]nosv/.test(location.search)) s.sv = f; }
+    // SV conversions whose baked colours came out wrong (lost Trinity layer tints: Krabby tan, Voltorb orange, Grimer grey...)
+    // use the HOME rip instead, checked side by side against the official renders (lab.html?compare, 2026-12-21)
+    for (const s of SPECIES) { const f = j.base[String(+s.dex)]; if (f && !/[?&]nosv/.test(location.search) && !SV_USE_HOME.has(s.id)) s.sv = f; }
   } catch { /* no SV models yet */ }
   // fallback for species the SV packs don't cover: Pokemon-3D-api models that ship a full Trinity clip set (models/p3d)
   let p3d: Record<string, { clips?: number }> = {};
@@ -66,6 +81,8 @@ export async function loadSvIndex() {
   // Attack_Physical, Attack_Special) for every species without its own full clip set. `?nohome`: off.
   try {
     const h = (await (await fetch(`${BASE}models/home/index.json`, { cache: 'no-store' })).json()) as string[];
+    // the sim only offers Mega Evolution to Megas whose model is baked (import-sim patch 'mega models')
+    (window as unknown as { MEGA_MODELS: Set<string> }).MEGA_MODELS = new Set(Object.entries(megas as unknown as Record<string, [string, number]>).filter(([, [d]]) => h.includes(d)).map(([id]) => id));
     if (!/[?&]nohome/.test(location.search)) for (const s of SPECIES) {
       if (!s.sv && h.includes(s.dex) && !((p3d[String(+s.dex)]?.clips ?? 0) >= 5)) { s.home = true; s.p3d = undefined; s.textures = undefined; s.hide = undefined; }
     }
@@ -134,6 +151,12 @@ export function loadSpecies(id: string): Promise<SpeciesAsset> {
     if (!sp) throw new Error('no 3D model for ' + id);
     if (sp.sv) {
       const g = await loadGltf(`${BASE}models/sv/${sp.sv}.glb`);
+      // the SV conversions flag many body materials BLEND at 50% opacity (Krabby, Cubone, Lickitung read as ghosts):
+      // bodies are opaque; real alpha (wing membranes, fur tips) becomes a cutout instead
+      if (!g.userData.opaque) {
+        g.userData.opaque = true;
+        g.scene.traverse((o) => { if ((o as Mesh).isMesh) for (const m of materials(o as Mesh) as MeshStandardMaterial[]) if ((m.transparent || m.opacity < 1) && !/smoke|gas|mist|aura|fire|flame|glass|bubble|water|light|eff/i.test(m.name)) { m.transparent = false; m.opacity = 1; m.alphaTest = Math.max(m.alphaTest, 0.5); m.needsUpdate = true; } });
+      }
       pinLoops(g.animations); liftLoops(g.scene, g.animations);
       return { sp, gltf: g, clips: g.animations };
     }
@@ -208,6 +231,15 @@ export interface Model {
 }
 
 /** An independent, toon-shaded copy at game height with its own skeleton, mixer and battle uniforms. */
+/** May this species hover off the floor? Mirrors battle.js grounded(): Flying type or Levitate; plus the roster's true
+ *  floaters (no legs to stand on: Gastly, Koffing, Magnemite...) and Flowery. */
+function canHover(sp: Species) {
+  if (sp.id === 'flowery') return true;
+  const d = (globalThis as { DEX?: { species: Record<string, { types?: string[]; abilities?: Record<string, string> | string[] }> } }).DEX?.species?.[sp.id];
+  if (d && (d.types?.includes('Flying') || Object.values(d.abilities ?? {}).includes('Levitate'))) return true;
+  return sp.arch === 'floater' || sp.arch === 'buzz' || sp.arch === 'flyer';
+}
+
 export async function spawnModel(id: string, height?: number): Promise<Model> {
   if (!speciesById(id)) return dollModel(id, height ?? 1.1);
   const { sp, gltf, clips } = await loadSpecies(id);
@@ -231,8 +263,11 @@ export async function spawnModel(id: string, height?: number): Promise<Model> {
   // (SV flyers / floaters whose idle keeps their feet on Game Freak's origin get the same lift)
   const lift = { flyer: 0.35, buzz: 0.32, floater: 0.25, fish: 0.24 } as Record<string, number>;
   // Flowery floats through his whole fight: his clips carry their own hover, like the HOME / SV flyers
-  let hover = sp.home || sp.sv || sp.id === 'flowery' ? Math.min(Math.max(0, b2.min.y), 0.2 * H) : sp.p3d && sp.float ? (lift[sp.arch ?? ''] ?? 0.16) * H : anim.current?.getClip().userData.flying ? 0.12 * H : 0;
-  if (sp.sv && sp.float && hover < 0.05 * H && lift[sp.arch ?? '']) hover = lift[sp.arch!] * 0.8 * H;
+  // Only what the sim lets fly may hover (battle.js grounded(): Flying type or Levitate), plus true floaters (Gastly,
+  // Koffing...) and Flowery. HOME swimmers idle in a water bob (Lapras, Magikarp) and stand on the floor on land.
+  const air = canHover(sp);
+  let hover = !air ? 0 : sp.home || sp.sv || sp.id === 'flowery' ? Math.min(Math.max(0, b2.min.y), 0.2 * H) : sp.p3d && sp.float ? (lift[sp.arch ?? ''] ?? 0.16) * H : anim.current?.getClip().userData.flying ? 0.12 * H : 0;
+  if (air && sp.sv && sp.float && hover < 0.05 * H && lift[sp.arch ?? '']) hover = lift[sp.arch!] * 0.8 * H;
   const flying = hover > 0.05 * H;
   model.position.y = -b2.min.y + hover;
   // some Pokemon-3D-api files put the mesh far from their origin (Tinkatink 4 body heights to the side, Hattrem nearly 10):
@@ -318,6 +353,19 @@ interface HomeBind {
 /* HOME rig materials from their Unity .mat (PokeSolo's binder): which sheet, UV scale [2,1] with MIRRORED U (one half
    of the sheet serves both sides of the body), the eye atlas column offset, cull mode, opaque vs cutout (opaque
    ignores alpha: Game Freak keeps other masks there), and the iris layer composited over the sclera. */
+const blackCache = new WeakMap<object, boolean>();
+/** Is a texture image (nearly) all black? Sampled once per image at 8x8. */
+function isBlack(img: CanvasImageSource) {
+  const hit = blackCache.get(img as object); if (hit !== undefined) return hit;
+  const c = document.createElement('canvas'); c.width = c.height = 8;
+  const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(img, 0, 0, 8, 8);
+  const d = x.getImageData(0, 0, 8, 8).data; let s = 0;
+  for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2];
+  const black = s / (64 * 3) < 10;
+  blackCache.set(img as object, black);
+  return black;
+}
+
 async function applyHomeBinding(root: Object3D, bind: Record<string, HomeBind>) {
   const imgs = new Map<string, Promise<Texture>>();
   const load = (p: string) => imgs.get(p) ?? imgs.set(p, texLoader.loadAsync(`${BASE}${p}`)).get(p)!;
@@ -331,7 +379,11 @@ async function applyHomeBinding(root: Object3D, bind: Record<string, HomeBind>) 
       if (!b?.tex || m.userData.home) continue;
       m.userData.home = true;
       jobs.push((async () => {
-        const t = prep((await load(b.tex!)).clone(), b.uvIndex | 0);
+        const src = await load(b.tex!);
+        // HOME lights (Chinchou / Lanturn lures, glow orbs) are blended parts with an all-black colour map: their colour
+        // comes from shader emission the bake doesn't carry. Draw them as a warm glow the bloom picks up, not black.
+        if (b.blend >= 2 && isBlack(src.image as CanvasImageSource)) { m.map = null; m.color.setRGB(1.5, 1.35, 0.7); m.metalness = 0; m.roughness = 1; m.transparent = false; m.needsUpdate = true; return; }
+        const t = prep(src.clone(), b.uvIndex | 0);
         t.repeat.set(b.scale[0], b.scale[1]); t.offset.set(b.offset[0], b.offset[1]);
         t.userData.baseOffset = [b.offset[0], b.offset[1]];
         t.userData.eye = /Eye/i.test(m.name) && /Eye[A-C]?_col/.test(b.tex!);

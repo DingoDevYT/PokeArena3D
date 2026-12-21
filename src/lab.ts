@@ -104,6 +104,87 @@ if (q.get('glb')) {
   };
   (window as unknown as { svLabels: unknown }).svLabels = labels;
   (window as unknown as { svDone: boolean }).svDone = true;
+} else if (q.get('compare') !== null) {
+  // Texture audit: every species rendered at about the HOME render angle beside its official HOME render
+  // (public/assets/hd/pokemon/<dex>.webp). A hue/saturation histogram distance flags wrong or missing textures.
+  //   window.comparePage(page, n) -> saves qa/compare/<page>.png (pairs: official | ours) and returns the scores
+  //   ?compare&auto=0&end=33: every page in batches, each page's scores saved as qa/compare/<page>.json
+  scene.background = new Color(0xff00ff);
+  document.getElementById('ui')!.style.display = 'none';
+  const { loadSvIndex } = await import('./engine/models');
+  await loadSvIndex();
+  const S = 256, C = 6, PER = 30;
+  R.renderer.setPixelRatio(1); R.renderer.setSize(S, S, false);
+  camera.fov = 30; camera.aspect = 1; camera.updateProjectionMatrix();
+  // 12 hues x 2 saturations for colours, 4 grey levels for the rest; key colour (magenta) and transparency left out
+  const hist = (d: Uint8ClampedArray, key: boolean) => {
+    const h = new Float32Array(28); let n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 128) continue;
+      const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+      if (key && r > 0.8 && b > 0.8 && g < 0.25) continue;
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), c = mx - mn;
+      if (mx < 0.12) continue; // outlines / deep shadow
+      if (c < 0.12 || c / mx < 0.18) { h[24 + Math.min(3, Math.floor(mx * 4))]++; n++; continue; }
+      let hue = mx === r ? ((g - b) / c) % 6 : mx === g ? (b - r) / c + 2 : (r - g) / c + 4; if (hue < 0) hue += 6;
+      h[Math.floor(hue * 2) % 12 + (c / mx > 0.55 ? 12 : 0)]++; n++;
+    }
+    if (n) for (let i = 0; i < 28; i++) h[i] /= n;
+    return h;
+  };
+  const dist = (a: Float32Array, b: Float32Array) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / 2; };
+  const comparePage = async (p: number | string, n = PER, tweak?: (m: Model) => void, ids?: string[]) => {
+    const list = ids ? ids.map((id) => SPECIES.find((s) => s.id === id)!).filter(Boolean) : SPECIES.slice(+p * n, +p * n + n), rows = Math.ceil(list.length / C);
+    const sheet = document.createElement('canvas'); sheet.width = C * 2 * 160; sheet.height = rows * 180;
+    const sx = sheet.getContext('2d')!; sx.fillStyle = '#e8ecf0'; sx.fillRect(0, 0, sheet.width, sheet.height);
+    const tmp = document.createElement('canvas'); tmp.width = S; tmp.height = S; const tx = tmp.getContext('2d', { willReadFrequently: true })!;
+    const out: { id: string; dex: string; src: string; d: number; err?: string }[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i], cx = (i % C) * 320, cy = Math.floor(i / C) * 180;
+      let d = -1, err: string | undefined;
+      try {
+        const img = new Image(); img.src = `assets/hd/pokemon/${s.dex}.webp`; await img.decode();
+        tx.clearRect(0, 0, S, S); tx.drawImage(img, 0, 0, S, S);
+        const ho = hist(tx.getImageData(0, 0, S, S).data, false);
+        sx.drawImage(img, cx + 4, cy + 20, 150, 150);
+        const m = await spawnModel(s.id);
+        tweak?.(m);
+        m.root.rotation.y = -0.45; scene.add(m.root);
+        m.anim.update(0.4); m.root.updateMatrixWorld(true);
+        const bb = new Box3().setFromObject(m.root, true), c = bb.getCenter(new Vector3()), sz = bb.getSize(new Vector3());
+        const fit = Math.max(sz.x, sz.y, sz.z) * 1.3, dd = fit / (2 * Math.tan((camera.fov * Math.PI) / 360));
+        camera.position.set(c.x, c.y + dd * 0.18, c.z + dd); camera.lookAt(c); camera.updateMatrixWorld();
+        // WebGPU builds new pipelines asynchronously, and the canvas only shows a frame once presented: compile, render,
+        // wait a frame, render, then read back
+        await R.renderer.compileAsync(scene, camera);
+        frame.pipeline.render();
+        await new Promise((r) => requestAnimationFrame(() => r(0)));
+        frame.pipeline.render();
+        tx.clearRect(0, 0, S, S); tx.drawImage(canvas, 0, 0, S, S);
+        const ours = hist(tx.getImageData(0, 0, S, S).data, true);
+        d = dist(ho, ours);
+        sx.drawImage(tmp, cx + 158, cy + 20, 150, 150);
+        m.root.removeFromParent(); m.anim.dispose();
+      } catch (e) { err = String((e as Error).message ?? e); }
+      sx.font = '600 13px ui-sans-serif,system-ui'; sx.fillStyle = d > 0.35 || err ? '#c00' : '#123';
+      sx.fillText(`#${+s.dex} ${s.id}  ${err ? 'ERROR' : d.toFixed(2)}  ${s.sv ? 'sv' : s.home ? 'home' : s.p3d ? 'p3d' : 'orig'}`, cx + 6, cy + 14);
+      out.push({ id: s.id, dex: s.dex, src: s.sv ? 'sv' : s.home ? 'home' : s.p3d ? 'p3d' : 'orig', d: +d.toFixed(3), err });
+    }
+    const b = await new Promise<Blob>((r) => sheet.toBlob((bl) => r(bl!), 'image/png'));
+    await fetch(`/__bake?path=qa/compare/${typeof p === 'number' ? String(p).padStart(3, '0') : p}.png`, { method: 'POST', body: b });
+    return out;
+  };
+  (window as unknown as { comparePage: typeof comparePage }).comparePage = comparePage;
+  if (q.get('auto') !== null) {
+    const total = Math.ceil(SPECIES.length / PER), a = +q.get('auto')!, e = Math.min(total, +(q.get('end') ?? a + 4));
+    for (let p = a; p < e; p++) {
+      let res: unknown;
+      try { res = await comparePage(p); } catch (err) { res = { error: String(err) }; }
+      await fetch(`/__save?name=compare/${String(p).padStart(3, '0')}.json`, { method: 'POST', body: JSON.stringify(res) });
+    }
+    if (e < total) location.href = `?compare&auto=${e}&end=${e + (e - a)}`;
+    else (window as unknown as { compareDone: boolean }).compareDone = true;
+  }
 } else if (q.get('strip') !== null) {
   // Animation review strips: per species, 7 clips (rows) x 5 moments (columns), game look and hover, a floor slab under
   // every cell. window.stripPage(p, n) builds page p (n species), saves qa/strip/<p>.png and returns what it found.

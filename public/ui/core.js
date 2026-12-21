@@ -147,7 +147,7 @@ const INPUT = {
     // battle actions: pad, or PC layout (LMB / RMB / Q / E, Space dodge, 1-6 swap, F mega)
     b.M1 = b.A || MOUSE.down; b.M2 = b.B || MOUSE.downR; b.M3 = b.X || KEYS.KeyQ; b.M4 = b.Y || KEYS.KeyE;
     b.DODGE = b.LB || KEYS.Space || KEYS.ShiftLeft;
-    b.MEGA = (b.LT && b.RT) || KEYS.KeyF;
+    b.MEGA = b.MEGA || (b.LT && b.RT) || KEYS.KeyF;   // MEGA alone: the touch button
     for (let k = 1; k <= 6; k++) b['S' + k] = KEYS['Digit' + k] || KEYS['Numpad' + k];
     // menus
     b.START ||= KEYS.Escape || KEYS.KeyP;
@@ -248,4 +248,3 @@ const TYPE_COLOR = {
 // ---------- 3D ----------
 // The crosshair's point on the arena floor, in sim px (src/r3d.ts writes it before the sim runs); render.js screenToWorld returns it.
 let AIM_WORLD = { x: 0, y: 0 };
-window.NO_MEGA = true;

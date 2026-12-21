@@ -6,12 +6,15 @@ const TOUCH = window.TOUCH = (() => {
   const T = { on: false, h: {}, sx: 0, sy: 0 }, R = 52, SENT = String.fromCharCode(0x200b), tps = new Map(), down = {};
   const BTN = [   // key (INPUT name), label, size, centre from right, centre from bottom, when shown
     ['A', 'A', 64, 92, 56, 'all', '#5ad26b'], ['B', 'B', 56, 32, 118, 'all', '#e8554e'], ['X', 'X', 56, 152, 118, 'play', '#4aa3ff'], ['Y', 'Y', 56, 92, 180, 'play', '#ffde3b'],
-    ['LB', 'DODGE', 54, 214, 48, 'fight', '#c58bff'], ['START', 'MENU', 46, 36, 0, 'play', '#ffffff'], ['CHAT', 'CHAT', 46, 90, 0, 'chat', '#ffffff'], ['BACK', 'RIDE', 46, 144, 0, 'ride', '#ffffff'],
+    ['LB', 'DODGE', 54, 214, 48, 'fight', '#c58bff'], ['MEGA', 'MEGA', 54, 214, 112, 'mega', '#ff7bd6'], ['START', 'MENU', 46, 36, 0, 'play', '#ffffff'], ['CHAT', 'CHAT', 46, 90, 0, 'chat', '#ffffff'], ['BACK', 'RIDE', 46, 144, 0, 'ride', '#ffffff'],
   ];
+  // the long labels are icons (game-icons.net / Phosphor SVGs, white glyph used as a CSS mask); A / B / X / Y keep their letter, like the pad faces
+  const ICO = { LB: 'gi-dodging', MEGA: 'gi-dna1', START: 'ph-list', CHAT: 'ph-chat-circle-dots', BACK: 'ph-horse' };
   const css = document.createElement('style');
   css.textContent = `html,body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 #touch{position:fixed;inset:0;z-index:5;pointer-events:none;display:none}
 #touch .tb{position:absolute;box-sizing:border-box;border-radius:50%;background:rgba(18,26,56,.5);border:3px solid;color:#fff;font:700 18px Bungee,"Arial Black",sans-serif;display:flex;align-items:center;justify-content:center;pointer-events:auto;box-shadow:inset 0 -5px 0 rgba(0,0,0,.35),0 2px 0 rgba(0,0,0,.5);text-shadow:2px 2px 0 #000;opacity:.8;touch-action:none}
+#touch .tb .ic{display:block;width:58%;height:58%;background:currentColor;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat;pointer-events:none}
 #touch .tb.sm{font-size:10px;font-family:Silkscreen,"Arial Black",sans-serif}
 #touch .tb.dn{background:rgba(255,222,59,.65);color:#111;text-shadow:none}
 #touch .st{position:absolute;border-radius:50%;box-sizing:border-box;pointer-events:none;border:3px solid rgba(255,255,255,.55);background:rgba(18,26,56,.3);opacity:.25}
@@ -24,7 +27,8 @@ const TOUCH = window.TOUCH = (() => {
   base.style.cssText = 'width:' + R * 2 + 'px;height:' + R * 2 + 'px;display:none';
   const els = {};
   for (const [k, label, sz, r, b, when, col] of BTN) {
-    const e = els[k] = root.appendChild(Object.assign(document.createElement('div'), { className: 'tb' + (label.length > 1 ? ' sm' : ''), textContent: label }));
+    const e = els[k] = root.appendChild(Object.assign(document.createElement('div'), { className: 'tb' + (label.length > 1 && !ICO[k] ? ' sm' : ''), textContent: ICO[k] ? '' : label }));
+    if (ICO[k]) { const i = e.appendChild(document.createElement('i')); i.className = 'ic'; i.style.webkitMaskImage = i.style.maskImage = `url(assets/ui/icons/${ICO[k]}.svg)`; e.setAttribute('aria-label', label); }
     e.dataset.k = k; e.dataset.when = when; e.style.cssText = `width:${sz}px;height:${sz}px;border-color:${col};` + (b ? `right:calc(env(safe-area-inset-right,0px) + ${r - sz / 2}px);bottom:calc(env(safe-area-inset-bottom,0px) + ${b - sz / 2}px)` : `right:calc(env(safe-area-inset-right,0px) + ${r - sz / 2}px);top:calc(env(safe-area-inset-top,0px) + 10px)`);
   }
   // ---------- phone keyboard: a hidden input whose edits are replayed as keydown events, so every existing text field just works ----------
@@ -57,7 +61,8 @@ const TOUCH = window.TOUCH = (() => {
     if (!T.on) return;
     const p = play(), f = fight(), c = adv() && SCENE.mode === 'walk' && !SCENE.uis.length && !SCENE.typing && SCENE.chatOn && SCENE.chatOn();
     const r = adv() && SCENE.mode === 'walk' && !SCENE.uis.length && !SCENE.typing && !!SCENE.save && (!!SCENE.mount || !!ADVP.mountKind(SCENE.save, SCENE.save.party[SCENE.leadIdx()]));   // the mount button: anything to get on, or off
-    for (const k in els) { const w = els[k].dataset.when; els[k].style.display = w === 'all' || (w === 'play' && p) || (w === 'fight' && p && f) || (w === 'chat' && c) || (w === 'ride' && r) ? 'flex' : 'none'; }
+    const mg = p && f && typeof B !== 'undefined' && !!B && !B.over && meIdx() >= 0 && !B.sides[meIdx()].megaUsed && !!megaTarget(activeMon(B.sides[meIdx()]));   // a Mega Evolution is on offer
+    for (const k in els) { const w = els[k].dataset.when; els[k].style.display = w === 'all' || (w === 'play' && p) || (w === 'fight' && p && f) || (w === 'mega' && mg) || (w === 'chat' && c) || (w === 'ride' && r) ? 'flex' : 'none'; }
     base.classList.toggle('on', sid !== null); if (sid === null) { const ok = stickOK(); base.style.display = ok ? 'block' : 'none'; base.style.left = '28px'; base.style.top = innerHeight - 64 - R * 2 + 'px'; }
   }, 120);
   // ---------- touches ----------

@@ -11,7 +11,7 @@ declare global {
   };
   type Mon = {
     set: any; sp: any; level: number; nature: string; ability: string; item: string; moves: any[]; cds: number[];
-    status: string; statusT: number; stages: Record<string, number>; vol: any; fainted: boolean; maxHp: number; hp: number; stats: any;
+    status: string; statusT: number; stages: Record<string, number>; vol: any; fainted: boolean; megaed?: boolean; maxHp: number; hp: number; stats: any;
   };
   type Side = {
     idx: number; name: string; cpu: boolean; remote: boolean; tier: string; team: Mon[]; cur: number; ent: Ent;
@@ -34,6 +34,8 @@ declare global {
   function startBattle(cfg: any): Battle;
   function updateBattle(dt: number): void;
   function activeMon(s: Side): Mon;
+  /** battle.js: the Mega species this mon can evolve into right now (stone / move held, model baked), or null */
+  function megaTarget(m: Mon): { id: string } | null;
   function spriteKey(m: Mon): string;
   function bodyRadius(key: string): number;
   function hurtRadius(s: Side): number;
@@ -68,5 +70,5 @@ declare global {
   const ARENAS: any[], TRAINERS: any[];
   function text(s: string, x: number, y: number, size?: number, color?: string, align?: string, stroke?: string | null, font?: string): void;
   function drawWheel3D(s: Side): void;
-  interface Window { BODY3D?: Record<string, number>; NO_MEGA?: boolean; R3D?: unknown; PRE_UPDATE?: (dt: number) => void; BOOT?: () => void }
+  interface Window { BODY3D?: Record<string, number>; MEGA_MODELS?: Set<string>; R3D?: unknown; PRE_UPDATE?: (dt: number) => void; BOOT?: () => void }
 }

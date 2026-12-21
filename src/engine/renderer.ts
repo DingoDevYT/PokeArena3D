@@ -1,5 +1,5 @@
 import { NeutralToneMapping, Color, PCFShadowMap, RenderPipeline, WebGPURenderer, type Camera, type Scene } from 'three/webgpu';
-import { float, mix, renderOutput, uniform, vec3, vec4, vibrance, toonOutlinePass } from 'three/tsl';
+import { float, mix, renderOutput, saturation, uniform, vec3, vec4, toonOutlinePass } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 
@@ -57,7 +57,8 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
       const color = scenePass.getTextureNode('output');
       const glow = bloom(color, opts.bloom ?? 0.45, 0.35, 0.82);
       const flashColor = uniform(new Color(1, 1, 1)), flashAmt = uniform(0), impact = uniform(0);
-      let out = vibrance(color.add(glow), 0.18);
+      // saturation, not vibrance: vibrance pushes every channel away from the max, which crushes the green of a saturated orange (Charmander / Charizard came out red)
+      let out = saturation(color.add(glow), 1.1);
       out = mix(out, vec3(flashColor), flashAmt.mul(0.55));
       // impact frame: hard black / white, strobing to its negative
       const lum = out.dot(vec3(0.299, 0.587, 0.114));

@@ -23,6 +23,94 @@ const ZA = {
 };
 if (document.fonts) for (const f of ['800 20px Bungee', '700 20px Silkscreen', '20px ZASplash']) document.fonts.load(f).catch(() => {});
 
+// ================================================================ icons ================================================================
+// Every glyph in the UI comes from a real icon set, copied by tools/src/icons-src/build-icons.mjs into assets/ui/icons/ as white-glyph SVGs:
+//   ph-*   Phosphor Icons (MIT), bold weight: general UI (menu, header, clock, arrows, mouse, ...)
+//   gi-*   game-icons.net (CC BY 3.0, see assets/ui/icons/CREDITS.txt): dodge, swap, mega, status conditions
+//   type-* duiker101/pokemon-type-svg-icons: the 18 type glyphs, drawn on a type-coloured disc
+// SVGs load as Image objects; drawImage'd once per (icon, colour, pixel size) onto an offscreen canvas and cached, so nothing re-rasterises per frame.
+const ZI = (() => {
+  const base = 'assets/ui/icons/', imgs = new Map(), cache = new Map();
+  const load = n => {
+    let i = imgs.get(n); if (i) return i;
+    i = new Image(); i.onload = () => { if (typeof _zaBg !== 'undefined') _zaBg.w = 0; }; i.src = base + n + '.svg'; imgs.set(n, i); return i;   // the cached menu background re-bakes once its icons are in
+  };
+  const tinted = (n, col, px) => {
+    const k = n + '|' + col + '|' + px, hit = cache.get(k); if (hit) return hit;
+    const i = load(n); if (!i.complete || !i.naturalWidth) return null;
+    if (cache.size > 600) cache.clear();
+    const cv = document.createElement('canvas'); cv.width = cv.height = px; const g = cv.getContext('2d');
+    g.drawImage(i, 0, 0, px, px);
+    if (col !== '#fff') { g.globalCompositeOperation = 'source-in'; g.fillStyle = col; g.fillRect(0, 0, px, px); }
+    cache.set(k, cv); return cv;
+  };
+  // draw glyph `n` centred on (x, y), `size` CSS px square, tinted `col`, onto context g (default: the HUD canvas)
+  function draw(g, n, x, y, size, col = '#fff', alpha = 1) {
+    const dpr = (typeof DPR === 'number' && DPR) || window.devicePixelRatio || 1, px = Math.max(8, Math.ceil(size * dpr / 4) * 4), t = tinted(n, col, px);
+    if (!t) return false;
+    if (alpha !== 1) { const a = g.globalAlpha; g.globalAlpha = a * alpha; g.drawImage(t, x - size / 2, y - size / 2, size, size); g.globalAlpha = a; }
+    else g.drawImage(t, x - size / 2, y - size / 2, size, size);
+    return true;
+  }
+  return { load, draw, preload: names => names.forEach(load) };
+})();
+window.ZA_ICONS = ZI;   // ZA_ICONS.draw(ctx, 'ph-eye', x, y, size, '#fff', alpha) for any other canvas code (e.g. the 3D overlay)
+ZI.preload(['house', 'clock', 'user', 'users-three', 'gear', 'gift', 'medal', 'globe', 'game-controller', 'mouse-simple', 'mouse-left-click', 'mouse-right-click', 'mouse-scroll', 'list', 'caret-left', 'caret-right', 'arrow-fat-up', 'arrow-fat-down', 'sword', 'horse', 'chat-circle-dots', 'arrow-elbow-down-left', 'arrow-fat-line-up', 'arrow-line-right', 'backspace', 'arrows-out-cardinal', 'squares-four', 'trophy', 'list-bullets', 'eye', 'crosshair'].map(n => 'ph-' + n)
+  .concat(['dodging', 'cycle', 'dna1', 'flame', 'snowflake-1', 'lightning-frequency', 'poison-bottle', 'poison-cloud', 'night-sleep', 'spiral-bloom', 'eye-target'].map(n => 'gi-' + n))
+  .concat(['bug', 'dark', 'dragon', 'electric', 'fairy', 'fighting', 'fire', 'flying', 'ghost', 'grass', 'ground', 'ice', 'normal', 'poison', 'psychic', 'rock', 'steel', 'water'].map(n => 'type-' + n)));
+const ZA_STATUS_ICON = { BRN: 'gi-flame', PAR: 'gi-lightning-frequency', PSN: 'gi-poison-bottle', TOX: 'gi-poison-cloud', SLP: 'gi-night-sleep', FRZ: 'gi-snowflake-1', CNF: 'gi-spiral-bloom' };
+const zaTypeKey = t => (typeof t === 'string' && TYPE_COLOR[t[0].toUpperCase() + t.slice(1).toLowerCase()]) ? t.toLowerCase() : null;
+// round type badge: type-coloured disc, thin white rim, white type glyph (the Z-A type icon)
+function zaTypeBadge(type, x, y, d, rim = true) {
+  const k = zaTypeKey(type); if (!k) return;
+  ctx.beginPath(); ctx.arc(x, y, d / 2, 0, 6.283); ctx.fillStyle = TYPE_COLOR[k[0].toUpperCase() + k.slice(1)]; ctx.fill();
+  if (rim) { ctx.lineWidth = Math.max(1.2, d * 0.07); ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.stroke(); }
+  ZI.draw(ctx, 'type-' + k, x, y, d * 0.62);
+}
+// keyboard / pad glyphs: replaces the pixel prompt PNGs. Key caps carry real text; face buttons are coloured discs with their letter.
+const ZK = {
+  xbox_a: ['pad', 'A', '#3fae4f'], xbox_b: ['pad', 'B', '#d9453f'], xbox_x: ['pad', 'X', '#3b7fe0'], xbox_y: ['pad', 'Y', '#e8b01c'],
+  xbox_lb: ['bump', 'LB'], xbox_rb: ['bump', 'RB'], xbox_lt: ['bump', 'LT'], xbox_rt: ['bump', 'RT'], xbox_ls: ['stick', 'L'], xbox_rs: ['stick', 'R'],
+  xbox_dpad: ['ico', null, 'arrows-out-cardinal'], xbox_start: ['bump', null, 'list'], xbox_back: ['bump', null, 'squares-four'],
+  key_w: ['key', 'W'], key_a: ['key', 'A'], key_s: ['key', 'S'], key_d: ['key', 'D'], key_q: ['key', 'Q'], key_e: ['key', 'E'], key_f: ['key', 'F'],
+  key_1: ['key', '1'], key_2: ['key', '2'], key_3: ['key', '3'], key_4: ['key', '4'], key_5: ['key', '5'], key_6: ['key', '6'],
+  key_space: ['key', 'SPACE', null, 2.5], key_shift: ['key', null, 'arrow-fat-line-up', 1.7], key_enter: ['key', null, 'arrow-elbow-down-left', 1.7], key_delete: ['key', null, 'backspace', 1.7],
+  key_tab: ['key', null, 'arrow-line-right', 1.7], key_esc: ['key', 'ESC', null, 1.6], key_f2: ['key', 'F2', null, 1.4],
+  mouse: ['ico', null, 'mouse-simple'], mouse_left: ['ico', null, 'mouse-left-click'], mouse_right: ['ico', null, 'mouse-right-click'], mouse_scroll: ['ico', null, 'mouse-scroll'],
+};
+const zaKeyRatio = n => { const k = ZK[n]; return !k ? 1 : k[0] === 'bump' ? 1.55 : k[3] || 1; };
+iconW = function (name, h) { return ZK[name] ? Math.round(h * zaKeyRatio(name)) : 0; };
+function zaKeyFace(kind, label, ico, cx, cy, w, h, col) {   // one glyph, centred on cx, cy, inside a w x h cell
+  const fs = h * (label && label.length > 2 ? 0.4 : 0.5);
+  ctx.font = `${fs}px Bungee, sans-serif`; ctx.letterSpacing = '0px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (kind === 'pad') {
+    ctx.beginPath(); ctx.arc(cx, cy, h / 2, 0, 6.283); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = Math.max(1.2, h * 0.07); ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.fillText(label, cx, cy + h * 0.04);
+  } else if (kind === 'stick') {
+    ctx.beginPath(); ctx.arc(cx, cy, h / 2, 0, 6.283); ctx.fillStyle = '#0b2c62'; ctx.fill(); ctx.lineWidth = Math.max(1.2, h * 0.07); ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, h * 0.3, 0, 6.283); ctx.lineWidth = Math.max(1, h * 0.05); ctx.strokeStyle = 'rgba(127,246,255,0.7)'; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.fillText(label, cx, cy + h * 0.04);
+  } else if (kind === 'bump') {
+    zaRR(cx - w / 2, cy - h * 0.34, w, h * 0.68, h * 0.3); ctx.fillStyle = '#0b2c62'; ctx.fill(); ctx.lineWidth = Math.max(1.2, h * 0.07); ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.stroke();
+    if (label) { ctx.fillStyle = '#fff'; ctx.font = `${h * 0.4}px Bungee, sans-serif`; ctx.fillText(label, cx, cy + h * 0.03); } else ZI.draw(ctx, 'ph-' + ico, cx, cy, h * 0.5);
+  } else if (kind === 'key') {
+    const kh = h * 0.84, ky = cy - h * 0.04;
+    zaRR(cx - w / 2, ky - kh / 2 + h * 0.08, w, kh, h * 0.2); ctx.fillStyle = '#2a6fb4'; ctx.fill();   // the cap's lower lip
+    zaRR(cx - w / 2, ky - kh / 2, w, kh, h * 0.2); ctx.fillStyle = '#f0f8ff'; ctx.fill(); ctx.lineWidth = Math.max(1, h * 0.05); ctx.strokeStyle = '#8fc4ee'; ctx.stroke();
+    if (label) { ctx.fillStyle = '#06204a'; ctx.fillText(label, cx, ky + h * 0.03); } else ZI.draw(ctx, 'ph-' + ico, cx, ky, kh * 0.6, '#06204a');
+  } else {   // ico: a navy chip with a white Phosphor glyph (mouse, d-pad)
+    ctx.beginPath(); ctx.arc(cx, cy, h / 2, 0, 6.283); ctx.fillStyle = '#0b2c62'; ctx.fill(); ctx.lineWidth = Math.max(1.2, h * 0.07); ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.stroke();
+    ZI.draw(ctx, 'ph-' + ico, cx, cy, h * 0.66);
+  }
+}
+icon = function (name, x, y, h = 32, align = 'center') {
+  const k = ZK[name]; if (!k) return 0;
+  const gh = h * 0.86, w = h * zaKeyRatio(name), cx = align === 'left' ? x + w / 2 : align === 'right' ? x - w / 2 : x;
+  const pad = k[0] === 'pad';
+  ctx.save(); zaKeyFace(k[0], k[1], pad ? null : k[2], cx, y, k[0] === 'key' || k[0] === 'bump' ? w - h * 0.14 : gh, gh, pad ? k[2] : null); ctx.restore();
+  return w;
+};
+
 // ---------- colour remap: the originals hard-code a yellow/pastel palette; translate it once, at the draw call ----------
 const _zaMapCache = new Map();
 const ZA_TEXT = { '#ffde3b': '#a8fbff', '#ffe36b': ZA.gold, '#7be07b': '#7cf0a4', '#7fd0e8': '#86d4ff', '#ffe7a8': '#d8fbff', '#9ab': ZA.mute, '#aab4c8': '#b9d2ee', '#ccd': '#d4e6fa', '#9aa6c0': ZA.mute, '#ff9a9a': '#ff9db4', '#bfe8ff': '#c8f4ff', '#cde': '#d8eaff', '#9cf': '#a8fbff', '#ffd0d0': '#ffd6de', '#bcd': '#c0d6f0', '#9f9': '#7cf0a4', '#fc9': ZA.gold };
@@ -70,26 +158,19 @@ function zaSplash(s, x, y, size, o = {}) {   // bold condensed italic caps with 
   ctx.lineWidth = Math.max(3, size * 0.12); ctx.strokeStyle = o.outline || 'rgba(2,18,48,0.9)'; ctx.strokeText(s, x, y);
   ctx.fillStyle = o.color || '#fff'; ctx.fillText(s, x, y); ctx.restore();
 }
+const ZA_HEAD = [[/setting/i, 'gear'], [/setup|battle|fight/i, 'sword'], [/profile|trainer|name/i, 'user'], [/team|party|box/i, 'users-three'], [/online|lobby|host|join|room/i, 'globe'], [/control/i, 'game-controller'], [/result|rank|win/i, 'trophy'], [/menu/i, 'house']];
 function zaHeader(title) {
-  const s = S(), x = Math.max(26, VW * 0.04), y = Math.max(34, 50 * s), fs = Math.max(20, 28 * s);
-  zaRing(x + 12 * s + 4, y, 12 * s + 3); ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(x + 2, y); ctx.lineTo(x + 24 * s + 6, y); ctx.stroke();
-  ZA.track = 3; text(title.toUpperCase(), x + 38 * s + 8, y + 1, fs, '#fff', 'left', '#000'); ZA.track = 0;
+  const s = S(), x = Math.max(26, VW * 0.04), y = Math.max(34, 50 * s), fs = Math.max(20, 28 * s), d = 36 * s + 6, ic = (ZA_HEAD.find(([re]) => re.test(title)) || [0, 'list-bullets'])[1];
+  zaRing(x + d / 2, y, d / 2); ctx.fillStyle = 'rgba(4,28,72,0.55)'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+  ZI.draw(ctx, 'ph-' + ic, x + d / 2, y, d * 0.58);
+  ZA.track = 3; text(title.toUpperCase(), x + d + 14 * s, y + 1, fs, '#fff', 'left', '#000'); ZA.track = 0;
 }
 function zaRing(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); }
 
 // ---------- background: teal-blue gradient, diagonal hatch, big faint line-art ----------
 const _zaBg = { cv: null, w: 0, h: 0 };
-function zaLineIcon(g, kind, x, y, r) {
-  g.save(); g.translate(x, y); g.lineWidth = r * 0.09; g.lineCap = 'round'; g.lineJoin = 'round';
-  if (kind === 'ball') { g.beginPath(); g.arc(0, 0, r, 0, 6.283); g.stroke(); g.beginPath(); g.moveTo(-r, 0); g.lineTo(-r * 0.3, 0); g.moveTo(r * 0.3, 0); g.lineTo(r, 0); g.stroke(); g.beginPath(); g.arc(0, 0, r * 0.3, 0, 6.283); g.stroke(); }
-  else if (kind === 'gift') { g.strokeRect(-r, -r * 0.2, r * 2, r * 1.1); g.strokeRect(-r * 1.1, -r * 0.7, r * 2.2, r * 0.5); g.beginPath(); g.moveTo(0, -r * 0.7); g.lineTo(0, r * 0.9); g.stroke(); g.beginPath(); g.ellipse(-r * 0.35, -r * 0.95, r * 0.35, r * 0.25, -0.5, 0, 6.283); g.ellipse(r * 0.35, -r * 0.95, r * 0.35, r * 0.25, 0.5, 0, 6.283); g.stroke(); }
-  else if (kind === 'medal') { g.beginPath(); g.arc(0, r * 0.1, r * 0.8, 0, 6.283); g.stroke(); g.beginPath(); g.arc(0, r * 0.1, r * 0.5, 0, 6.283); g.stroke(); g.beginPath(); g.moveTo(-r * 0.4, -r * 0.65); g.lineTo(-r * 0.7, -r * 1.1); g.moveTo(r * 0.4, -r * 0.65); g.lineTo(r * 0.7, -r * 1.1); g.stroke(); }
-  else if (kind === 'person') { g.beginPath(); g.arc(0, -r * 0.35, r * 0.4, 0, 6.283); g.stroke(); g.beginPath(); g.arc(0, r * 0.95, r * 0.85, Math.PI * 1.15, Math.PI * 1.85); g.stroke(); }
-  else if (kind === 'gear') { g.beginPath(); g.arc(0, 0, r * 0.62, 0, 6.283); g.stroke(); g.beginPath(); g.arc(0, 0, r * 0.25, 0, 6.283); g.stroke(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.beginPath(); g.moveTo(Math.cos(a) * r * 0.8, Math.sin(a) * r * 0.8); g.lineTo(Math.cos(a) * r, Math.sin(a) * r); g.stroke(); } }
-  else if (kind === 'team') { for (let i = -1; i <= 1; i++) { g.beginPath(); g.arc(i * r * 0.75, 0, r * 0.38, 0, 6.283); g.stroke(); g.beginPath(); g.moveTo(i * r * 0.75 - r * 0.38, 0); g.lineTo(i * r * 0.75 + r * 0.38, 0); g.stroke(); } }
-  g.restore();
-}
+const ZA_LINE = { ball: 'ph-sword', gift: 'ph-gift', medal: 'ph-medal', trophy: 'ph-trophy', person: 'ph-user', gear: 'ph-gear', team: 'ph-users-three' };
+function zaLineIcon(g, kind, x, y, r, alpha = 0.07) { ZI.draw(g, ZA_LINE[kind], x, y, r * 2, '#fff', alpha); }
 function zaBuildBg() {
   const c = _zaBg.cv || (_zaBg.cv = document.createElement('canvas')); c.width = _zaBg.w = Math.ceil(VW); c.height = _zaBg.h = Math.ceil(VH);
   const g = c.getContext('2d'), w = c.width, h = c.height;
@@ -98,11 +179,11 @@ function zaBuildBg() {
   let rg = g.createRadialGradient(w * 0.55, h * 0.45, 0, w * 0.55, h * 0.45, Math.max(w, h) * 0.7); rg.addColorStop(0, 'rgba(70,200,255,0.32)'); rg.addColorStop(1, 'rgba(70,200,255,0)'); g.fillStyle = rg; g.fillRect(0, 0, w, h);
   g.save(); g.translate(w / 2, h / 2); g.rotate(-0.62); g.fillStyle = 'rgba(255,255,255,0.045)';
   const L = Math.hypot(w, h); for (let i = -L; i < L; i += 46) g.fillRect(i, -L, 2, L * 2); g.restore();
-  g.strokeStyle = 'rgba(255,255,255,0.07)';
-  zaLineIcon(g, 'ball', w * 0.86, h * 0.2, h * 0.2); zaLineIcon(g, 'gift', w * 0.78, h * 0.72, h * 0.17); zaLineIcon(g, 'medal', w * 0.12, h * 0.78, h * 0.14); zaLineIcon(g, 'ball', w * 0.42, h * 0.9, h * 0.11);
+  zaLineIcon(g, 'ball', w * 0.86, h * 0.2, h * 0.2); zaLineIcon(g, 'gift', w * 0.78, h * 0.72, h * 0.17); zaLineIcon(g, 'medal', w * 0.12, h * 0.78, h * 0.14); zaLineIcon(g, 'trophy', w * 0.42, h * 0.9, h * 0.11);
   const vg = g.createRadialGradient(w / 2, h / 2, h * 0.5, w / 2, h / 2, Math.hypot(w, h) * 0.62); vg.addColorStop(0, 'rgba(0,10,40,0)'); vg.addColorStop(1, 'rgba(0,10,40,0.45)'); g.fillStyle = vg; g.fillRect(0, 0, w, h);
 }
 bgFill = function () {
+  window.ZA_PORTRAIT_RECT = null;
   if (!_zaBg.cv || _zaBg.w !== Math.ceil(VW) || _zaBg.h !== Math.ceil(VH)) zaBuildBg();
   ctx.drawImage(_zaBg.cv, 0, 0, VW, VH);
 };
@@ -136,11 +217,18 @@ dangerButton = function (x, y, w, h, label, fn, armed, hover) {
   text(label, x + w / 2, y + h / 2 + 1, Math.max(11, 13 * s), '#fff', 'center', null);
   hot(x, y, w, h, { click: fn, hover });
 };
-hudChip = function (x, y, label, color, h = 22) {   // small rounded tag
+hudChip = function (x, y, label, color, h = 22) {   // small rounded tag; type / status / stat-stage tags get a real icon
   ctx.font = `${Math.max(8, h * 0.58)}px Bungee, sans-serif`; ctx.letterSpacing = '0px';
-  const w = ctx.measureText(label).width + h * 0.9;
+  const ty = zaTypeKey(label), st = !ty && ZA_STATUS_ICON[label], sm = !ty && !st && /^(ATK|DEF|SPA|SPD|SPE|ACC|EVA)([+-]\d+)$/.exec(label);
+  const txt = sm ? sm[1] : label, tail = sm ? sm[2].slice(1) : '', up = sm && sm[2][0] === '+', id = h * 0.8, gap = h * 0.2;
+  let w = ctx.measureText(txt).width + h * 0.9 + (ty || st ? id + gap - h * 0.1 : 0);
+  if (sm) w += id * 0.8 + ctx.measureText(tail).width + gap * 1.5 - h * 0.2;
   zaRR(x, y, w, h, h * 0.36); ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.stroke();
-  ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(label, x + h * 0.45, y + h / 2 + 1);
+  let tx = x + h * 0.45;
+  if (ty) { zaTypeBadge(ty, x + h * 0.1 + id / 2 + 1, y + h / 2, id, false); ctx.fillStyle = 'rgba(0,0,0,0.0)'; tx = x + h * 0.1 + id + gap + 1; }
+  else if (st) { ZI.draw(ctx, st, x + h * 0.1 + id / 2 + 1, y + h / 2, id * 0.9); tx = x + h * 0.1 + id + gap + 1; }
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, tx, y + h / 2 + 1);
+  if (sm) { const ax = tx + ctx.measureText(txt).width + gap + id * 0.35; ZI.draw(ctx, up ? 'ph-arrow-fat-up' : 'ph-arrow-fat-down', ax, y + h / 2, id * 0.8, '#fff'); ctx.fillStyle = '#fff'; ctx.fillText(tail, ax + id * 0.4 + gap * 0.5, y + h / 2 + 1); }
   return w + 5;
 };
 panel = function (x, y, w, h, title, right) {
@@ -271,7 +359,7 @@ MenuScene.draw = function () {
     hot(L.lx, y, L.lw, bh, { hover: () => st.sel = i, click: () => { st.sel = i; uiBlip(880, 0.05); it.act(); } });
     ctx.save(); ctx.globalAlpha = a; ctx.translate((1 - a) * 50, 0); ctx.translate(L.lx + L.lw / 2, y + bh / 2); const sc = 1 + (on ? 0.03 : 0); ctx.scale(sc, sc); ctx.translate(-L.lw / 2, -bh / 2);
     zaGlass(0, 0, L.lw, bh, { r: 20 * s, fill: on ? 'rgba(30,110,190,0.8)' : 'rgba(5,30,80,0.5)', glow: on ? ZA.cyan : null });
-    ctx.save(); zaRR(0, 0, L.lw, bh, 20 * s); ctx.clip(); ctx.strokeStyle = 'rgba(255,255,255,0.16)'; zaLineIcon(ctx, icons[i], L.lw - bh * 0.5, bh / 2, bh * 0.3); ctx.restore();
+    ctx.save(); zaRR(0, 0, L.lw, bh, 20 * s); ctx.clip(); zaLineIcon(ctx, icons[i], L.lw - bh * 0.5, bh / 2, bh * 0.3, 0.16); ctx.restore();
     text(it.label, 26 * s, bh / 2 - (it.value ? 10 * s : 0), Math.max(14, 23 * s), '#fff', 'left', null);
     if (it.value) text(it.value, 26 * s, bh / 2 + 18 * s, Math.max(11, 15 * s), '#a8fbff', 'left', null);
     ctx.restore();
@@ -283,8 +371,11 @@ SettingsScene.draw = function () {
   bgFill(); const s = S(); zaHeader('SETTINGS');
   const w = Math.min(680 * s + 80, VW * 0.8);
   drawMenu(this.items(), this.st, VW / 2, Math.max(110, 130 * s), w, 64);
-  hint(''); backButton(() => setScene(this.back || MenuScene));
+  zaCredits(); hint(''); backButton(() => setScene(this.back || MenuScene));
 };
+
+function zaCredits() { const s = S(); text('Icons: game-icons.net (CC BY 3.0), Phosphor Icons (MIT), type icons by duiker101', Math.max(26, VW * 0.04), VH - Math.max(26, 34 * s), Math.max(10, 12 * s), ZA.mute, 'left', null, 'Silkscreen'); }
+const _ControlsDraw = ControlsScene.draw; ControlsScene.draw = function () { _ControlsDraw.call(this); zaCredits(); };
 
 const _LoadingScene = LoadingScene;
 LoadingScene = function (cfg) {
@@ -363,14 +454,18 @@ const ZA_STATUS = { brn: '#ee6a22', par: '#d4af00', psn: '#a33fc0', tox: '#8a2aa
 const _zaPadI = ['xbox_a', 'xbox_b', 'xbox_x', 'xbox_y'], _zaPcI = ['mouse_left', 'mouse_right', 'key_q', 'key_e'], _zaHeld = ['M1', 'M2', 'M3', 'M4'];
 const _zaPos = [[1, 0], [0, 1], [0, -1], [-1, 0]];   // slot -> diamond position: A/LMB right, B/RMB bottom, X/Q top, Y/E left
 const zaHudS = () => Math.max(0.5, Math.min(1.35, VW / 1500, VH / 760));
-function zaRing2(x, y, r, frac, col, label, ic, ok) {   // cooldown ring gauge with a key glyph inside
+function zaRing2(x, y, r, frac, col, label, ic, ok, glyph, keyName) {   // cooldown ring gauge: game-icons glyph inside, key cap + name below
   ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fillStyle = 'rgba(4,28,72,0.72)'; ctx.fill();
   ctx.lineWidth = Math.max(3, r * 0.16); ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.stroke();
   ctx.beginPath(); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(frac, 0, 1)); ctx.strokeStyle = ok ? col : '#8fb4dc'; ctx.stroke();
-  if (ic) icon(ic, x, y, r * 1.5 >= 20 ? 32 : 16);
-  if (label) text(label, x, y + r + Math.max(8, r * 0.5), Math.max(9, r * 0.5), ok ? '#fff' : '#a9c6e6', 'center', '#000');
+  if (glyph) ZI.draw(ctx, glyph, x, y, r * 1.15, ok ? '#fff' : '#a9c6e6');
+  const ly = y + r + Math.max(12, r * 0.8), fs = Math.max(9, r * 0.5), kh = Math.max(16, r * 0.85);
+  ctx.font = `${fs}px Bungee, sans-serif`; const tw = 0;
+  const kw = ic ? iconW(ic, kh) : keyName ? Math.max(kh * 1.2, ctx.measureText(keyName).width + 10) : 0, tot = tw + kw + (tw && kw ? 5 : 0), x0 = Math.min(x - tot / 2, VW - 10 - tot - kh * 0.1);
+  if (ic) icon(ic, x0, ly, kh, 'left'); else if (keyName) { ctx.save(); zaKeyFace('key', keyName, null, x0 + kw / 2, ly, kw + kh * 0.14, kh, null); ctx.restore(); }
+  if (label && !kw) text(label, x, ly + 1, fs, ok ? '#fff' : '#a9c6e6', 'center', '#000');   // the key cap names the action; text only when there is no key (touch)
 }
-function zaClock(x, y, r) { ctx.save(); ctx.lineWidth = Math.max(2, r * 0.18); ctx.strokeStyle = ZA.cyan; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x, y - r * 0.6); ctx.lineTo(x, y); ctx.lineTo(x + r * 0.45, y + r * 0.25); ctx.stroke(); ctx.restore(); }
+function zaClock(x, y, r) { ZI.draw(ctx, 'ph-clock', x, y, r * 2.4, ZA.cyan); }
 function zaClampScreen(p, mx, my) { const out = p.x < mx || p.x > VW - mx || p.y < my || p.y > VH - my * 2; return { x: clamp(p.x, mx, VW - mx), y: clamp(p.y, my, VH - my * 2), out }; }
 drawHUD = function () {
   const S = zaHudS(), mi0 = B.sides[meIdx()] ? meIdx() : 0, me = B.sides[mi0], foe = B.sides[1 - mi0]; if (!me || !foe) return;
@@ -389,9 +484,11 @@ drawHUD = function () {
   // ---- bottom left: portrait, tags, name, HP, party row ----
   const P = Math.max(66, 92 * S), q = Math.round(30 * S), step = Math.round(36 * S), rowY = VH - mg - q, px = mg + (touch ? 150 : 0), py = rowY - 14 * S - P;
   const tc = TYPE_COLOR[typesOf(m)[0]] || '#778';
-  zaRR(px, py, P, P, 18 * S); const pg = ctx.createLinearGradient(px, py, px + P, py + P); pg.addColorStop(0, tc); pg.addColorStop(1, '#0a2f6e'); ctx.fillStyle = pg; ctx.fill();
+  window.ZA_PORTRAIT_RECT = { x: px, y: py, w: P, h: P };   // CSS px; the live 3D head-cam renders under this tile when ZA_PORTRAIT_LIVE
+  const live = !!window.ZA_PORTRAIT_LIVE;
+  if (!live) { zaRR(px, py, P, P, 18 * S); const pg = ctx.createLinearGradient(px, py, px + P, py + P); pg.addColorStop(0, tc); pg.addColorStop(1, '#0a2f6e'); ctx.fillStyle = pg; ctx.fill(); }
   const pe = portraitEmotion(me, m), pkey = spriteKey(m), pim = img(window.PORTRAITS?.[pkey]?.[pe.emo]) || img(spriteOf(pkey)?.portrait);
-  if (pim) { ctx.save(); zaRR(px, py, P, P, 18 * S); ctx.clip(); ctx.drawImage(pim, Math.round(px + 3 + pe.bump * (P - 6) / pim.naturalWidth), py + 3, P - 6, P - 6); ctx.restore(); }
+  if (pim && !live) { ctx.save(); zaRR(px, py, P, P, 18 * S); ctx.clip(); ctx.drawImage(pim, Math.round(px + 3 + pe.bump * (P - 6) / pim.naturalWidth), py + 3, P - 6, P - 6); ctx.restore(); }
   zaRR(px, py, P, P, 18 * S); ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
   const ix = px + P + 12 * S, th = Math.max(16, 21 * S);
   let tx = ix; tx += hudChip(tx, py + 2 * S, `Lv.${m.level}`, 'rgba(4,28,72,0.85)', th);
@@ -411,7 +508,7 @@ drawHUD = function () {
   Object.entries(me.screens).filter(([, v]) => v > 0).forEach(([k, v], i) => text(`${DEX.moves[k]?.name || k} ${Math.ceil(v)}`, px, cyy - (chips.length ? th : 0) - 8 * S - i * 15 * S, Math.max(9, 12 * S), '#c8f4ff', 'left'));
   // party row with cyan arrows
   const ax = (right) => right ? px + 16 * S + me.team.length * step : px + 6 * S;
-  ctx.fillStyle = ZA.cyan; for (const r of [0, 1]) { const x = ax(r), yy = rowY + q / 2, d = r ? 1 : -1; ctx.beginPath(); ctx.moveTo(x + d * 5 * S, yy - 7 * S); ctx.lineTo(x - d * 4 * S, yy); ctx.lineTo(x + d * 5 * S, yy + 7 * S); ctx.closePath(); ctx.fill(); }
+  for (const r of [0, 1]) ZI.draw(ctx, r ? 'ph-caret-right' : 'ph-caret-left', ax(r), rowY + q / 2, 16 * S + 4, ZA.cyan);
   me.team.forEach((tm, i) => {
     const x = Math.round(px + 16 * S + i * step), cur = i === me.cur && !tm.fainted, qy = rowY - (cur ? 5 * S : 0);
     zaRR(x, qy, q, q, 8 * S); ctx.fillStyle = cur ? 'rgba(255,255,255,0.28)' : 'rgba(4,28,72,0.72)'; ctx.fill();
@@ -439,12 +536,13 @@ drawHUD = function () {
     if (rdy[i] > 0 && B.time - rdy[i] < 0.3) { ctx.globalAlpha = 0.7 * (1 - (B.time - rdy[i]) / 0.3); ctx.fillStyle = '#fff'; ctx.fillRect(x - hd, y - hd, 2 * hd, 2 * hd); ctx.globalAlpha = 1; }
     ctx.restore();
     zaDiamond(x, y, hd); ctx.lineWidth = held ? 4 : 2.5; ctx.lineJoin = 'round'; ctx.strokeStyle = held ? ZA.cyan : '#fff'; ctx.stroke();
-    if (cd > 0) text(cd.toFixed(1), x, y + 1, Math.max(12, 19 * S), cd < 1 ? ZA.gold : '#fff', 'center');
-    else icon((pad ? _zaPadI : _zaPcI)[i], x, y, hd >= 28 ? 32 : 16);
+    if (cd > 0) text(cd.toFixed(1), x, y - hd * 0.08, Math.max(12, 19 * S), cd < 1 ? ZA.gold : '#fff', 'center');
+    else ZI.draw(ctx, 'type-' + (zaTypeKey(mv.type) || 'normal'), x, y - hd * 0.14, hd * 0.8, '#fff', ready ? 1 : 0.6);
+    icon((pad ? _zaPadI : _zaPcI)[i], x, y + hd * 0.52, Math.max(16, hd * 0.7));
     // name outside the diamond, dark outline
     const fs = Math.max(11, 16 * S), gap = 10 * S, nx = ox === 0 ? x : x + ox * (hd + gap), ny = oy === 0 ? y : y + oy * (hd + gap + fs * 0.45), al = ox === 0 ? 'center' : ox > 0 ? 'left' : 'right';
     ctx.globalAlpha = ready ? 1 : 0.65; text(mv.name, nx, ny, fs, '#fff', al, '#000');
-    if (ready && held) { ctx.fillStyle = ZA.cyan; ctx.beginPath(); const ax2 = ox > 0 ? nx - 12 * S : ox < 0 ? nx + 12 * S : nx - 6 * S, ay2 = ny; ctx.moveTo(ax2 - 5 * S * (ox >= 0 ? 1 : -1), ay2 - 6 * S); ctx.lineTo(ax2 + 5 * S * (ox >= 0 ? 1 : -1), ay2); ctx.lineTo(ax2 - 5 * S * (ox >= 0 ? 1 : -1), ay2 + 6 * S); ctx.fill(); }
+    if (ready && held) ZI.draw(ctx, 'ph-caret-right', ox > 0 ? nx - 12 * S : ox < 0 ? nx + 12 * S : nx - 6 * S, ny, 14 * S + 2, ZA.cyan);
     ctx.globalAlpha = 1;
     if (me.choice >= 0 && me.choice !== i) text('LOCKED', x, y + hd + 12 * S, Math.max(8, 10 * S), '#ff9db4', 'center');
   });
@@ -452,10 +550,10 @@ drawHUD = function () {
   // ---- ring gauges: dodge, swap, mega ----
   const rr = Math.max(18, 26 * S), rx = VW - mg - rr - 4, ry = VH - mg - rr - 18 * S, mx = (me._zaMax ||= { dodge: 1.5, swap: 3 });
   mx.dodge = Math.max(mx.dodge, me.dodgeCd); mx.swap = Math.max(mx.swap, me.swapCd);
-  if (!touch) zaRing2(rx, ry, rr, 1 - clamp(me.dodgeCd / mx.dodge, 0, 1), ZA.cyan, 'DODGE', pad ? 'xbox_lb' : 'key_space', me.dodgeCd <= 0);
+  if (!touch) zaRing2(rx, ry, rr, 1 - clamp(me.dodgeCd / mx.dodge, 0, 1), ZA.cyan, 'DODGE', pad ? 'xbox_lb' : 'key_space', me.dodgeCd <= 0, 'gi-dodging');
   const swOk = me.swapCd <= 0 || me.freeSwap > 0;
-  if (!touch) zaRing2(rx - rr * 2.6, ry, rr * 0.85, me.freeSwap > 0 ? 1 : 1 - clamp(me.swapCd / mx.swap, 0, 1), ZA.cyan, 'SWAP', pad ? 'xbox_rb' : null, swOk); if (!pad && !touch) text('1-6', rx - rr * 2.6, ry, Math.max(10, 13 * S), swOk ? '#fff' : '#a9c6e6', 'center', null);
-  if (megaTarget(m) && !me.megaUsed) zaRing2(rx, ry - rr * 2.8, rr * 0.9, 1, `hsl(${B.time * 120 % 360},90%,60%)`, 'MEGA', pad ? 'xbox_lt' : 'key_f', true);
+  if (!touch) zaRing2(rx - rr * 2.6, ry, rr * 0.85, me.freeSwap > 0 ? 1 : 1 - clamp(me.swapCd / mx.swap, 0, 1), ZA.cyan, 'SWAP', pad ? 'xbox_rb' : null, swOk, 'gi-cycle', '1-6');
+  if (megaTarget(m) && !me.megaUsed) zaRing2(rx, ry - rr * 2.8, rr * 0.9, 1, `hsl(${B.time * 120 % 360},90%,60%)`, 'MEGA', pad ? 'xbox_lt' : 'key_f', true, 'gi-dna1');
   if (me.freeSwap > 0) text(pad ? 'Hold RB to switch out!' : touch ? 'Tap your party to switch out!' : 'Press 1-6 to switch out!', VW / 2, VH - Math.max(60, 80 * S), Math.max(12, 16 * S), '#a8fbff', 'center');
   if (m.vol.recharge > 0) text('Recharging...', VW / 2, VH - Math.max(60, 80 * S), Math.max(12, 16 * S), '#ff9db4', 'center');
 
@@ -468,7 +566,7 @@ drawHUD = function () {
     text(fm.sp.name.toUpperCase(), x - w / 2 + lvw + 2, y - 32 * k + Math.max(7, 8.5 * k), Math.max(12, 15 * k), '#fff', 'left', '#000');
     const ffr = clamp(fm.hp / fm.maxHp, 0, 1); foe.hpShow = foe.hpShow === undefined ? ffr : lerp(foe.hpShow, ffr, 0.08);
     zaBar(x - w / 2, y - 12 * k, w, Math.max(6, 8 * k), ffr, ffr > 0.5 ? ['#ff8aa6', '#e8456b'] : ['#ff8aa6', '#d92b4b'], foe.hpShow);
-    if (cl.out) { ctx.fillStyle = ZA.pink; const a = Math.atan2(fp.y - cl.y, fp.x - cl.x); ctx.translate(x, y + 20 * k); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(12 * k, 0); ctx.lineTo(-6 * k, -8 * k); ctx.lineTo(-6 * k, 8 * k); ctx.fill(); }
+    if (cl.out) { const a = Math.atan2(fp.y - cl.y, fp.x - cl.x); ctx.translate(x, y + 20 * k); ctx.rotate(a); ZI.draw(ctx, 'ph-caret-right', 0, 0, 26 * k, ZA.pink); }
     ctx.restore();
   }
   const slot = [0, 0];

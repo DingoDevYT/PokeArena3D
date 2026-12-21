@@ -1,4 +1,4 @@
-// PokeArena src/battle.js, copied by tools/import-sim.mjs with patches: no megas, 3D body radius, round traps, longer dodge, faster walk, laser speed, laser shoot, shorter hitstop, shorter impact freeze, stuck end, laser reach, laser 3D helpers, laser 3D flow, laser 3D aim, laser 3D hit, laser 3D end, laser 3D clash. Edit the original or the patch list, not this file.
+// PokeArena src/battle.js, copied by tools/import-sim.mjs with patches: mega models, 3D body radius, round traps, longer dodge, faster walk, laser speed, laser shoot, shorter hitstop, shorter impact freeze, stuck end, laser reach, laser 3D helpers, laser 3D flow, laser 3D aim, laser 3D hit, laser 3D end, laser 3D clash. Edit the original or the patch list, not this file.
 // Battle simulation: stats, damage, moves, status, field, abilities, items, CPU brain.
 'use strict';
 
@@ -15,7 +15,7 @@ const TUNE = {
     FLOW_SPEED: 820,     // px/s the aim travels down a beam; slower = the far end lags further behind the aim
     LAG_STREAM: 0.45,    // flamethrower, water, ice...: fraction of the old lag (was 1.0, too hard to hit with)
     LAG_BEAM: 0.07,      // hyper / solar / electric / the rest: only a slight bend
-    SHOOT: 1100 * 2,  // px/s a beam extends when fired (was 1100)
+    SHOOT: 1100 * 4,  // px/s a beam extends when fired (was 1100)
     WIDTH: 1.25,         // hitbox and drawn width multiplier (was 1)
   },
   FIELD_TIME: 30,        // weather / terrain / screens duration (5 turns)
@@ -537,7 +537,11 @@ function doSwap(side, idx, free) {
   return true;
 }
 function megaTarget(m) {
-  if (window.NO_MEGA || m.megaed) return null;
+  const r = megaTarget0(m);
+  return r && window.MEGA_MODELS && window.MEGA_MODELS.has(r.id) ? r : null;
+}
+function megaTarget0(m) {
+  if (m.megaed) return null;
   // Rayquaza-style megas need a move (Dragon Ascent) instead of a stone
   const byMove = (m.sp.megas || []).map(id => DEX.species[id]).find(ms => ms && ms.requiredMove && m.moves.some(mv => mv.id === toId(ms.requiredMove)));
   if (byMove) return byMove;
@@ -655,7 +659,7 @@ const LASER_STREAMS = ['flamethrower', 'hydropump', 'watergun', 'bubblebeam', 'd
 for (const [k, L] of Object.entries(LASERS)) {
   L.flow = true; L.lag = LASER_STREAMS.includes(k) ? TUNE.LASER.LAG_STREAM : TUNE.LASER.LAG_BEAM;
   L.w *= TUNE.LASER.WIDTH; // hitbox; the drawn beam is b.w * BFX_VIS, so art and hitbox stay in step
-  L.len *= 2.6; L.dur = +(L.dur * 1.2).toFixed(2); // reach: walls, rocks and dodging are the limits, not range; 3D: 30% further, 20% longer
+  L.len *= 5.2; L.dur = +(L.dur * 1.2).toFixed(2); // reach: walls, rocks and dodging are the limits, not range; 3D: 2.6x the 2D reach (user, 2026-12-21: double again), 20% longer
   L.histT = L.len / TUNE.LASER.FLOW_SPEED * L.lag + 0.1; // seconds of aim history worth keeping
 }
 LASERS.solarbeam.turn = 3.4; LASERS.solarbeam.total = 10;

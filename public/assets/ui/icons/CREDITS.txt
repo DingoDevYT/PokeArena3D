@@ -1,0 +1,12 @@
+UI icon credits
+===============
+Most files in this folder named ph-*.svg, gi-*.svg and type-*.svg are copies of third-party icons (white glyphs, resized attributes only).
+The other files (key_*.png, xbox_*.png, mouse*.png) are older Kenney prompt PNGs kept as a fallback.
+
+ph-*.svg    Phosphor Icons (bold weight), https://phosphoricons.com, MIT License, (c) Phosphor Icons.
+gi-*.svg    game-icons.net, https://game-icons.net, licensed CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/).
+            dodging, cycle, snowflake-1, lightning-frequency, poison-bottle, spiral-bloom, dna1 ... by Lorc
+            flame by Carl Olsen, poison-cloud by sbed, night-sleep and upgrade and eye-target by Delapouite.
+            The black background square of each original was removed; nothing else was changed.
+type-*.svg  Pokemon Type SVG Icons by duiker101, https://github.com/duiker101/pokemon-type-svg-icons ("for any use").
+            Pokemon and their types are trademarks of Nintendo / Game Freak / The Pokemon Company.

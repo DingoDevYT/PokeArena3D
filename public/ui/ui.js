@@ -663,7 +663,7 @@ const ABILITY_WORKS = id => WORKING_ABILITIES.has(id);
 const WORKING_ITEMS = new Set(('leftovers blacksludge lifeorb choiceband choicespecs choicescarf focussash assaultvest rockyhelmet expertbelt muscleband wiseglasses charcoal mysticwater miracleseed magnet nevermeltice blackbelt ' +
   'poisonbarb softsand sharpbeak twistedspoon silverpowder hardstone spelltag dragonfang blackglasses metalcoat silkscarf fairyfeather sitrusberry lumberry heavydutyboots eviolite lightball thickclub leek luckypunch ' +
   'metalpowder airballoon flameorb toxicorb shellbell kingsrock scopelens razorclaw whiteherb mentalherb weaknesspolicy lightclay damprock heatrock smoothrock icyrock terrainextender bigroot metronome quickclaw powerherb').split(' '));
-const ITEM_WORKS = id => WORKING_ITEMS.has(id) || !!DEX.items[id]?.megaStone;
+const ITEM_WORKS = id => WORKING_ITEMS.has(id) || !!(DEX.items[id]?.megaStone && window.MEGA_MODELS?.has(DEX.items[id].megaStone));   // a Mega Stone works when its Mega has a HOME model (models.ts MEGA_MODELS)
 
 // ---------- boot ----------
 function boot() {

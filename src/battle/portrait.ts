@@ -1,0 +1,242 @@
+import { BackSide, Color, ColorManagement, DirectionalLight, Group, HalfFloatType, HemisphereLight, MeshBasicNodeMaterial, NeutralToneMapping, NodeMaterial, NoToneMapping, PerspectiveCamera, QuadMesh, RenderTarget, SRGBColorSpace, Vector2, Vector3, Vector4, type Material, type Object3D } from 'three/webgpu';
+import { abs, cameraProjectionMatrix, float, length, luminance, max, min, mix, modelViewMatrix, normalize, normalLocal, positionLocal, renderOutput, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import type { Renderer } from '../engine/renderer';
+import type { Model } from '../engine/models';
+import { findHead, type Head } from './anchor';
+import type { MonView } from './mon';
+
+/** The head-cam's render layer: the active Pokemon's meshes and the portrait's lights, nothing else. */
+export const PORTRAIT_LAYER = 5;
+
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+const AZ = -0.42, EL = 0.1, FOV = 24; // 3/4 front from the Pokemon's right (it looks toward the screen's middle), a touch above
+const INK = new Color(0.07, 0.05, 0.1); // renderer.ts's outline colour
+const RT_SIZE = 288;
+
+type Rect = { x: number; y: number; w: number; h: number };
+type W = Window & { ZA_PORTRAIT_RECT?: Rect | null; ZA_PORTRAIT_LIVE?: boolean; zaHudS?: () => number };
+
+/* The HUD head-cam: a live close-up of the player's active Pokemon in the bottom-left portrait tile (za-theme.js leaves
+   the tile clear and publishes its rect in window.ZA_PORTRAIT_RECT). It is the battle's own model, so every clip, flinch,
+   face, faint topple and send-out shows here as it happens.
+   Two small draws after the main frame:
+     1. the model alone (its root rendered as the scene, camera on PORTRAIT_LAYER only, its own key / fill / rim lights,
+        ink outlines drawn the way renderer.ts's toonOutlinePass does them) into a tile-sized 4x MSAA target, transparent
+        where the Pokemon isn't;
+     2. that target onto the canvas inside the tile (viewport + scissor), over a Z-A pastel gradient tinted by the
+        Pokemon's type, clipped to the tile's rounded corners, tone-mapped like the main view.
+   No shadows, no bloom, nothing allocated per frame. The camera holds a fixed 3/4 angle to the body's facing and frames
+   the head (anchor.ts findHead) by its size, eased so idle bobbing and aim turns don't jitter. On a faint it follows the
+   topple part-way, then holds on the downed head, greyed out. */
+export class Portrait {
+  private cam = new PerspectiveCamera(FOV, 1, 0.02, 80);
+  // one fixed size, never resized: three kept drawing into the old extent for a while after a setSize (the shot came out
+  // shrunk into a corner). 288 is ~1.5-2x the tile's canvas pixels at any HUD scale; the composite filters it down.
+  private rt = new RenderTarget(RT_SIZE, RT_SIZE, { type: HalfFloatType, samples: 4, depthBuffer: true });
+  private rig = new Group();
+  private rim: DirectionalLight;
+  private quad: QuadMesh;
+  private outline: NodeMaterial;
+  private thick = uniform(0.03);
+  private u = {
+    size: uniform(new Vector2(92, 92)), radius: uniform(18),
+    top: uniform(new Color()), bottom: uniform(new Color()), glow: uniform(new Color()),
+    ko: uniform(0), hurt: uniform(0), low: uniform(0), show: uniform(0),
+  };
+  private model?: Model;
+  private head?: Head;
+  private yaw = 0;
+  private rel = new Vector3();      // eased head centre relative to the body's position
+  private hold = new Vector3();     // the head where the faint began
+  private faintT = -1;
+  private hurtK = 0;
+  private lastFlash = 0;
+  private type = '';
+  private tmpA = new Vector3();
+  private tmpB = new Vector3();
+  private look = new Vector3();
+  private dir = new Vector3();
+  private vp = new Vector4();
+  private sc = new Vector4();
+  private clear = new Color();
+  private renderObject: Parameters<Renderer['renderer']['setRenderObjectFunction']>[0];
+  live = false;
+  /** draw calls the last head-cam pass made: 0 while its pipelines are still compiling (the tile then shows its backdrop alone) */
+  draws = 0;
+
+  constructor() {
+    this.cam.layers.set(PORTRAIT_LAYER);
+    // lights in the Pokemon's own frame (+Z its front): a warm key high on the camera's side, wide enough that the cel
+    // ramp's terminator falls across the far cheek; sky / ground fill; a type-tinted rim from behind the far side that
+    // lifts the silhouette off the pastel
+    const key = new DirectionalLight(0xfff1de, 2.2); key.position.set(-1.7, 1.6, 0.7);
+    this.rim = new DirectionalLight(0xffffff, 1.7); this.rim.position.set(1.5, 0.7, -1.3);
+    const fill = new HemisphereLight(0xeef2ff, 0xcdb79c, 1.45); // the arenas' own sky / ground warmth (a cool bounce turns orange red)
+    for (const l of [key, this.rim, fill]) { l.layers.set(PORTRAIT_LAYER); this.rig.add(l); }
+    this.rig.add(key.target, this.rim.target);
+    this.rig.name = 'portrait-lights';
+
+    // ink outlines: renderer.ts's toonOutlinePass draws each toon mesh again, back faces pushed out along the normal
+    const o = new NodeMaterial();
+    o.side = BackSide; o.name = 'Portrait_Outline';
+    const mvp = cameraProjectionMatrix.mul(modelViewMatrix);
+    const pos = mvp.mul(vec4(positionLocal, 1)), pos2 = mvp.mul(vec4(positionLocal.add(normalLocal.negate()), 1));
+    o.vertexNode = pos.add(normalize(pos.sub(pos2)).mul(this.thick).mul(pos.w));
+    o.colorNode = vec4(vec3(INK.r, INK.g, INK.b), 1);
+    this.outline = o;
+    this.renderObject = (object, scene, camera, geometry, material, group, lightsNode, clipping) => {
+      const r = this.R!;
+      const m = material as Material & { isMeshToonNodeMaterial?: boolean; wireframe?: boolean };
+      if (m.isMeshToonNodeMaterial && !m.wireframe && !(m.userData.baseTransparent)) r.renderObject(object, scene, camera, geometry, this.outline, group, lightsNode, clipping);
+      r.renderObject(object, scene, camera, geometry, material, group, lightsNode, clipping);
+    };
+
+    // the composite: pastel gradient, the Pokemon over it, rounded corners
+    const U = this.u, st = uv();
+    const shot = texture(this.rt.texture, st);
+    const px = st.mul(U.size), half = U.size.mul(0.5);
+    const q = abs(px.sub(half)).sub(half).add(U.radius);
+    const d = length(max(q, vec2(0, 0))).add(min(max(q.x, q.y), float(0))).sub(U.radius);
+    const mask = float(1).sub(smoothstep(float(-0.8), float(0.8), d));
+    // background: top -> bottom pastel, a soft light behind the head, a faint edge vignette; red pulses when hurt / low
+    const gy = st.y.mul(0.85).add(st.x.mul(0.15));
+    const cen = st.sub(vec2(0.46, 0.4)).mul(vec2(1, 1.15));
+    let bg = mix(vec3(U.top as never), vec3(U.bottom as never), smoothstep(float(0), float(1), gy));
+    bg = mix(bg, vec3(U.glow as never), smoothstep(float(0.55), float(0), length(cen)).mul(0.55));
+    const edge = smoothstep(float(0.32), float(0.72), length(st.sub(0.5)));
+    bg = bg.mul(float(1).sub(edge.mul(0.16)));
+    const pulse = U.hurt.max(U.low.mul(edge.add(0.25)));
+    bg = mix(bg, vec3(0.95, 0.16, 0.2), pulse.mul(0.55));
+    // the Pokemon: un-premultiply, Neutral tone mapping and sRGB like the main view (not its vibrance: on these lit HDR
+    // values it pushed channels below zero and turned Charizard's orange red), greyed out when KO'd
+    const a = shot.a.clamp(0, 1).mul(U.show);
+    let mon = renderOutput(vec4(shot.rgb.div(a.max(1e-4)), 1), NeutralToneMapping, SRGBColorSpace).rgb;
+    mon = mix(mon, vec3(luminance(mon).mul(0.92)), U.ko.mul(0.8));
+    let bgOut = renderOutput(vec4(bg, 1), NoToneMapping, SRGBColorSpace).rgb;
+    bgOut = mix(bgOut, vec3(luminance(bgOut).mul(0.78)), U.ko.mul(0.85));
+    const out = mix(bgOut, mon, a);
+    const mat = new MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false });
+    mat.colorNode = vec4(out, mask);
+    mat.name = 'Portrait_Composite';
+    this.quad = new QuadMesh(mat);
+  }
+
+  private R?: Renderer['renderer'];
+
+  /* No warm-up pass. Both ways tried - drawing throwaway copies of the species into the tile target during load(), and
+     compileAsync on the battle's own copy before the fight shows - left the real body skinned wrong in this pass (a
+     tiny body far off, for seconds or for good), while drawing it cold compiles in a frame or two, during the send-out.
+     `draws` gates the composite meanwhile, so the tile shows its backdrop alone rather than a half-drawn frame. */
+
+  /** After the main view's render: draw the head-cam into the HUD tile, if the HUD shows one. Returns whether it drew. */
+  draw(Rn: Renderer, mon: MonView | undefined, b: Battle, dt: number): boolean {
+    const w = window as W, rect = w.ZA_PORTRAIT_RECT, mod = mon?.model;
+    if (!rect || !mon || !mod || b.demo || rect.w < 8 || rect.h < 8) { w.ZA_PORTRAIT_LIVE = this.live = false; return false; }
+    const R = (this.R = Rn.renderer), m = activeMon(mon.side), e = mon.side.ent;
+
+    // ---- a new body (swap, mega): measure its head, snap the camera
+    let snap = false;
+    if (mod !== this.model) {
+      this.model = mod; snap = true; this.faintT = -1;
+      if (!mod.root.userData.portrait) { mod.root.userData.portrait = true; mod.root.traverse((o: Object3D) => o.layers.enable(PORTRAIT_LAYER)); }
+      this.head = (mod.root.userData.head as Head | undefined) ?? (mod.root.userData.head = findHead(mod.root, mod.spin, mod.height));
+    }
+    const type = (m.sp?.types?.[0] ?? 'Normal') as string;
+    if (type !== this.type) { this.type = type; this.tint(type); }
+    const head = this.head!, H = mod.height;
+
+    // ---- follow: body position exactly, the head's offset from it and the facing eased
+    mon.root.updateMatrixWorld();
+    const rootW = this.tmpA.setFromMatrixPosition(mon.root.matrixWorld);
+    const headW = this.tmpB.copy(head.off).applyMatrix4(head.node.matrixWorld);
+    const rel = headW.sub(rootW);
+    if (m.fainted) {
+      if (this.faintT < 0) { this.faintT = 0; this.hold.copy(this.rel); }
+      this.faintT += dt;
+      // follow the toppling head most of the way down, then hold on the downed face
+      if (this.faintT < 1.35) this.rel.lerp(rel.sub(this.hold).multiplyScalar(0.9).add(this.hold), 1 - Math.exp(-dt * 6));
+    } else {
+      this.faintT = -1;
+      if (snap) { this.rel.copy(rel); this.yaw = mon.root.rotation.y; }
+      else {
+        this.rel.lerp(rel, 1 - Math.exp(-dt * 6));
+        this.yaw += angDiff(mon.root.rotation.y, this.yaw) * (1 - Math.exp(-dt * 8));
+      }
+    }
+    // frame the head and shoulders: about 4.6 head radii tall, kept sane for tiny heads on big bodies and vice versa;
+    // a body that is all head (no head bone) is framed whole
+    const F = head.kind === 'body' ? clamp(head.r * 2.3, 0.3 * H, 1.15 * H) : clamp(head.r * 4.6, 0.3 * H, 1.0 * H), dist = (F * 0.5) / Math.tan((FOV * Math.PI) / 360);
+    // eyes a little above the middle, but low enough that the crown (horns, ears) stays in, within reason
+    this.look.copy(this.rel).add(rootW);
+    this.look.y += Math.max(-F * (head.kind === 'eyes' ? 0.11 : head.kind === 'bone' ? 0.06 : 0), Math.min(F * 0.2, head.top + F * 0.05 - F * 0.5));
+    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), lx = Math.sin(AZ) * Math.cos(EL), lz = Math.cos(AZ) * Math.cos(EL);
+    this.dir.set(lx * cy + lz * sy, Math.sin(EL), -lx * sy + lz * cy);
+    this.cam.position.copy(this.look).addScaledVector(this.dir, dist);
+    this.cam.lookAt(this.look);
+    this.cam.near = Math.max(0.02, dist - H * 2); this.cam.far = dist + H * 3;
+    this.cam.aspect = rect.w / rect.h;
+    this.cam.updateProjectionMatrix();
+
+    // ---- status into the composite: hurt flash, low-HP pulse, KO grey
+    if (e.flash > 0 && this.lastFlash <= 0) this.hurtK = 1;
+    this.lastFlash = e.flash;
+    this.hurtK = Math.max(0, this.hurtK - dt * 3.2);
+    const hp = m.maxHp ? m.hp / m.maxHp : 1;
+    this.u.hurt.value = this.hurtK * 0.8;
+    this.u.low.value = !m.fainted && hp < 0.25 ? 0.18 + 0.14 * Math.sin(b.time * 5) : 0;
+    this.u.ko.value += ((m.fainted ? clamp(this.faintT / 0.8, 0, 1) : 0) - this.u.ko.value) * (snap ? 1 : 1 - Math.exp(-dt * 8));
+
+    // ---- 1: the Pokemon into the tile-sized target
+    const pr = R.getPixelRatio(), cw = Math.round(rect.w * pr), ch = Math.round(rect.h * pr);
+    this.thick.value = 3.0 / rect.h; // ~1.5 CSS px of ink, a touch heavier than the main view's: the tile is small
+    const fade = mod.fx.fade.value;
+    mod.fx.fade.value = 1;           // the head-cam keeps a downed or blinking body solid
+    mod.root.add(this.rig);
+    const prevTarget = R.getRenderTarget(), prevObj = R.getRenderObjectFunction();
+    R.getClearColor(this.clear); const clearA = R.getClearAlpha();
+    try {
+      R.setRenderTarget(this.rt);
+      R.setClearColor(0x000000, 0);
+      R.setRenderObjectFunction(this.renderObject);
+      const calls = R.info.render.drawCalls;
+      R.render(mod.root, this.cam);
+      this.draws = R.info.render.drawCalls - calls;
+    } finally {
+      R.setRenderObjectFunction(prevObj);
+      R.setClearColor(this.clear, clearA);
+      R.setRenderTarget(prevTarget === this.rt ? null : prevTarget);
+      this.rig.removeFromParent();
+      mod.fx.fade.value = fade;
+    }
+
+    // ---- 2: onto the canvas, inside the tile only
+    this.u.show.value = this.draws > 0 ? 1 : 0;
+    const S = typeof w.zaHudS === 'function' ? w.zaHudS() : rect.w / 92;
+    this.u.size.value.set(cw, ch); this.u.radius.value = 18 * S * pr;
+    R.getViewport(this.vp); R.getScissor(this.sc);
+    const scTest = R.getScissorTest(), autoClear = R.autoClear, tm = R.toneMapping, cs = R.outputColorSpace;
+    R.autoClear = false; R.toneMapping = NoToneMapping; R.outputColorSpace = ColorManagement.workingColorSpace;
+    try {
+      R.setViewport(rect.x, rect.y, rect.w, rect.h); R.setScissor(rect.x, rect.y, rect.w, rect.h); R.setScissorTest(true);
+      this.quad.render(R);
+    } finally {
+      R.setViewport(this.vp.x, this.vp.y, this.vp.z, this.vp.w); R.setScissor(this.sc.x, this.sc.y, this.sc.z, this.sc.w); R.setScissorTest(scTest);
+      R.autoClear = autoClear; R.toneMapping = tm; R.outputColorSpace = cs;
+    }
+    w.ZA_PORTRAIT_LIVE = this.live = true;
+    return true;
+  }
+
+  /** Z-A's pastel tile (sky blue over rose), pulled toward the Pokemon's type colour. Stored linear. */
+  private tint(type: string) {
+    const tc = new Color(TYPE_COLOR[type] ?? '#a8a878');
+    const white = new Color(1, 1, 1);
+    this.u.top.value.set('#c4ecfd').lerp(tc, 0.16);
+    this.u.bottom.value.set('#f4c4dc').lerp(tc, 0.3);
+    this.u.glow.value.set('#ffffff').lerp(tc, 0.08);
+    this.rim.color.copy(tc).lerp(white, 0.7);
+  }
+
+  dispose() { this.rt.dispose(); this.outline.dispose(); (this.quad.material as Material).dispose(); }
+}

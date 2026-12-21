@@ -2,8 +2,8 @@ import { Box3, Color, Group, LoopOnce, LoopRepeat, Vector3, type AnimationAction
 import { spawnModel, type Model } from '../engine/models';
 import { setFade } from '../engine/toon';
 import { PX, hex, wx, wz } from '../game/coords';
-import { findBack, findMouth, type Anchor } from './anchor';
-import type { Expression } from '../engine/anim/EyeController';
+import { findBack, findHead, findMouth, type Anchor } from './anchor';
+import type { Expression, Mouth } from '../engine/anim/EyeController';
 
 const CLIP = { idle: 'Idle', walk: 'Walk_Loop', run: 'Run_Loop', phys: 'Attack_Physical', spec: 'Attack_Special', roar: 'Roar', sleep: 'Sleep' };
 const FLIPPERS = new Set(['pikachu', 'charizard', 'pidgeot']); // dodge with a flip (and, in the air, a barrel roll)
@@ -36,10 +36,14 @@ export class MonView {
   private squash = { v: 0, x: 0 };
   private flashK = 0;
   private lastFlash = 0;
+  private painT = 0;        // seconds left of the pained face after a hit
   private faintT = -1;
   private landT = -9;
   private hidePhase = 0; // 0 visible .. 1 gone (fly / dig)
   private ghost?: { m: Model; t: number };
+  private megas = new Map<number, Promise<Model | null>>(); // Mega models, spawned hidden at load (prepMega); megaDone: resolved ones
+  private megaDone = new Map<number, Model | null>();
+  private megaT = 0;       // seconds left of the evolution beat (white-hot flash, pop, roar) after the model swap
   private chest = new Vector3();
   /** world point of the mouth / back, from the model's skeleton (see anchor.ts); mouthKind is '' when only a guess is left */
   readonly mouthW = new Vector3();
@@ -69,7 +73,7 @@ export class MonView {
   dispose() { this.root.removeFromParent(); for (const m of this.models.values()) m.anim.dispose(); this.models.clear(); }
 
   async preload() {
-    await Promise.all(this.side.team.map((m, i) => this.modelFor(i, m)));
+    await Promise.all([...this.side.team.map((m, i) => this.modelFor(i, m)), ...this.side.team.map((m, i) => { const ms = megaTarget(m); return ms ? this.prepMega(i, ms.id) : null; })]);
   }
 
   private async modelFor(i: number, m: Mon): Promise<Model> {
@@ -80,6 +84,7 @@ export class MonView {
       this.root.add(mod.root);
       this.models.set(i, mod);
       measureSpecies(mod);
+      faceSetup(mod);
       try { mod.root.userData.mouth = findMouth(mod.root); mod.root.userData.back = findBack(mod.root); } catch { /* guess */ }
     }
     return mod;
@@ -106,8 +111,10 @@ export class MonView {
       this.speciesId = m.sp.id;
     }
     this.updateGhost(dt);
+    if (m.megaed && this.model && m.sp.id !== this.model.sp.id) this.megaSwap(m);
     const mod = this.model;
     if (!mod) return;
+    if (!mod.root.userData.face) faceSetup(mod); // a body that skipped modelFor (a Mega form)
     this.height = mod.height;
 
     // ---- place + face
@@ -132,6 +139,7 @@ export class MonView {
     // ---- choose a clip
     const A = mod.anim, has = (n: string) => A.actions.has(n);
     let clip = has(CLIP.idle) ? CLIP.idle : A.idleName ?? '';
+    if (this.megaT > 0.45 && has(CLIP.roar) && !m.fainted) clip = CLIP.roar; // the Mega form roars as it appears
     let speed = 1;
     let hold = -1; // >= 0: pin the attack clip at this time instead of playing it (charge hold, channelled laser)
     const act = e.act;
@@ -168,6 +176,7 @@ export class MonView {
       else speed = clamp((dur - imp) / Math.max(0.15, act.recover + 0.25), 0.8, 2.2);
     } else if (e.dash) { clip = has(CLIP.run) ? CLIP.run : has(CLIP.walk) ? CLIP.walk : clip; speed = 1.8; }
     else if (m.status === 'slp' && has(CLIP.sleep)) clip = CLIP.sleep;
+    else if (b.over && b.winner === s.idx && has('Happy') && !moving) clip = 'Happy'; // SV / Trinity rigs celebrate the win
     else if (moving && !e.dodge) {
       const thr = 3.4 * scaleH;
       this.running = spd > thr * (this.running ? 0.88 : 1.12);
@@ -191,7 +200,7 @@ export class MonView {
     // ---- procedural layer (pivot = body group at the feet)
     const body = mod.body, H = mod.height;
     // hit recoil: the sim sets e.flash on every hit
-    if (e.flash > 0 && this.lastFlash <= 0) { this.recoil.v -= 9; this.squash.v += 6; this.flashK = 1; }
+    if (e.flash > 0 && this.lastFlash <= 0) { this.recoil.v -= 9; this.squash.v += 6; this.flashK = 1; this.painT = 0.5; }
     this.lastFlash = e.flash;
     spring(this.recoil, 0, 120, 11, dt); spring(this.squash, 0, 260, 13, dt);
     this.flashK = Math.max(0, this.flashK - dt * 7);
@@ -259,6 +268,7 @@ export class MonView {
     // ---- shading tells (render.js outlineTell): type colour while winding up / charging / channelling, white when hit, red under 25% HP
     const fx = mod.fx;
     fx.flash.value = Math.max(this.flashK * 0.85, e.enterT > 0 ? fx.flash.value : 0) * (m.fainted ? 0 : 1);
+    this.megaFx(mod, dt);
     const tellType = (act && (!act.fired || e.laser)) ? act.move.type : '';
     const low = m.hp / m.maxHp < 0.25 && !m.fainted && Math.floor(b.time * 4) % 2 === 0;
     const rimCol = tellType ? hex(TYPE_COLOR[tellType]) : low ? 0xff3030 : 0xfff6e8;
@@ -271,9 +281,25 @@ export class MonView {
     // iframes blink (swap-in invulnerability, not the dodge)
     const blink = e.iframes > 0 && !e.dodge && e.enterT <= 0 && Math.floor(b.time * 20) % 2 === 0;
     if (!m.fainted) setFade(fx, blink ? 0.45 : 1);
-    // face
-    const face: Expression = m.fainted || st === 'slp' ? 'closed' : this.flashK > 0.3 ? 'blink' : act ? 'sharp' : m.hp / m.maxHp < 0.25 ? 'half' : 'neutral';
-    mod.eyes.expression = face; mod.eyes.update(dt);
+    // face: what the Pokemon is going through, most pressing first; EyeController shows it with whatever the model has
+    // (eye / mouth atlas cells, eyelid and jaw bones). Runs after the mixer, so it sits on top of the clip.
+    this.painT = Math.max(0, this.painT - dt);
+    const hpK = m.maxHp ? m.hp / m.maxHp : 1, cat = act?.move?.category as string | undefined;
+    let face: Expression = 'neutral', mouth: Mouth = 'neutral', jaw = 0;
+    if (m.fainted) { face = 'pain'; mouth = 'open'; }                                          // knocked out: screwed shut, slack-jawed
+    else if (b.over && b.winner === s.idx) { face = 'happy'; mouth = 'smile'; }
+    else if (st === 'slp') { face = 'closed'; jaw = 0.05 + 0.05 * Math.sin(b.time * 2.2); }  // breathing
+    else if (st === 'frz') { face = 'pain'; mouth = 'grimace'; }                               // straining against the ice
+    else if (this.painT > 0 || e.stun > 0) { face = 'pain'; mouth = 'grimace'; jaw = 0.3 * this.painT; }
+    else if (act || e.laser) {
+      face = 'sharp';                                                                          // determined
+      mouth = e.laser ? 'wide' : !act.fired ? (cat === 'Physical' ? 'neutral' : 'open') : cat === 'Physical' ? 'open' : 'wide';
+    } else if (st === 'par') { const jolt = b.time % 1.9 < 0.28; face = jolt ? 'pain' : 'sharp'; mouth = jolt ? 'open' : 'grimace'; }
+    else if (e.dodge || e.dash) face = 'sharp';
+    else if (hpK < 0.25) { face = 'half'; mouth = 'pant'; }                                    // worn out
+    const eyes = mod.eyes;
+    eyes.expression = face; eyes.mouth = mouth; eyes.jaw = jaw; eyes.blinking = !m.fainted && st !== 'frz';
+    eyes.update(dt);
 
     // ---- anchors for effects
     this.root.updateMatrixWorld(true);
@@ -287,6 +313,44 @@ export class MonView {
     if (ab) this.backW.copy(ab.off).applyMatrix4(ab.bone.matrixWorld);
     // for the sim's 3D lasers (battle.js bodyV): this body's floor-to-top span and mouth height, in sim px
     ((window as unknown as { BODYV3D?: object[] }).BODYV3D ??= [])[this.side.idx] = { foot: py * PX, top: (py + H) * PX, mouth: (am ? Math.max(0.2, this.mouthW.y) : Math.max(0.45, this.centre.y + H * 0.12)) * PX };
+  }
+
+  /* Mega Evolution. The sim switches m.sp at its white flash (battle.js megaFlash), so this runs on that very frame: the Mega
+     model (spawned hidden at load, so nothing builds or compiles here) takes the base body's place - same pose, clip and
+     position, they share this.root - and megaFx plays the beat (white-hot flash, pop, roar). */
+  private prepMega(i: number, id: string): Promise<Model | null> {
+    let p = this.megas.get(i);
+    if (!p) {
+      p = spawnModel(id).then((mm) => {
+        mm.root.visible = false; this.root.add(mm.root); measureSpecies(mm);
+        try { mm.root.userData.mouth = findMouth(mm.root); mm.root.userData.back = findBack(mm.root); } catch { /* guess */ }
+        this.megaDone.set(i, mm); return mm;
+      }, () => { this.megaDone.set(i, null); return null; });
+      this.megas.set(i, p);
+    }
+    return p;
+  }
+
+  private megaSwap(m: Mon) {
+    const i = this.cur, old = this.model!;
+    if (!this.megaDone.has(i)) { void this.prepMega(i, m.sp.id); return; } // not built yet (or a late join): retry next frame
+    const nm = this.megaDone.get(i);
+    if (!nm) { this.speciesId = m.sp.id; return; } // no model for it: the base body stays
+    const was = old.anim.current ? this.clipName(old.anim.current) : CLIP.idle, t = old.anim.current?.time ?? 0;
+    nm.root.visible = old.root.visible; nm.root.userData.fainted = false; setFade(nm.fx, 1);
+    nm.body.position.copy(old.body.position); nm.body.rotation.copy(old.body.rotation); nm.body.scale.copy(old.body.scale);
+    nm.anim.play(nm.anim.actions.has(was) ? was : CLIP.idle);
+    if (nm.anim.current) nm.anim.current.time = t;
+    old.root.visible = false; old.anim.dispose(); old.root.removeFromParent();
+    this.models.set(i, nm); this.model = nm; this.speciesId = m.sp.id; this.megaT = 1;
+  }
+
+  private megaFx(mod: Model, dt: number) {
+    if (this.megaT <= 0) return;
+    this.megaT = Math.max(0, this.megaT - dt);
+    const k = this.megaT;
+    mod.fx.flash.value = Math.max(mod.fx.flash.value, k * k);
+    mod.body.scale.multiplyScalar(1 + 0.2 * k * k * k);
   }
 
   private clipName(a: AnimationAction) { return a.getClip().name.split('|').pop()!; }
@@ -321,6 +385,13 @@ export class MonView {
 
   /** Floor shadow size and where on screen hit numbers go. */
   get radius() { return this.model?.radius ?? 0.5; }
+}
+
+/** Once per body: the eyelid / jaw poses its face drives (EyeController.bind) and its head, for the HUD head-cam. */
+function faceSetup(mod: Model) {
+  mod.root.userData.face = true;
+  try { mod.eyes.bind(mod.anim); } catch { /* atlas faces only */ }
+  try { mod.root.userData.head = findHead(mod.root, mod.spin, mod.height); } catch { /* portrait.ts measures it when first shown */ }
 }
 
 function spring(s: { v: number; x: number }, target: number, k: number, d: number, dt: number) {

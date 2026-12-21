@@ -33,12 +33,15 @@ for (const f of process.argv.slice(2)) {
   await doc.transform(
     // never dedup MATERIALS: HOME / original rigs bind textures by material name, and their materials are all blank
     // (identical) until models.ts binds them, so a material dedup collapses every part onto one name (one texture)
-    prune(), dedup({ propertyTypes: [PropertyType.ACCESSOR, PropertyType.MESH, PropertyType.TEXTURE, PropertyType.SKIN] }), resample(),
+    // keepAttributes: HOME materials carry no textures until models.ts binds them, so prune would think TEXCOORD_n unused
+    // and strip every UV (each part then samples one texel: flat colours, Blastoise's blue shell)
+    prune({ keepAttributes: true }), dedup({ propertyTypes: [PropertyType.ACCESSOR, PropertyType.MESH, PropertyType.TEXTURE, PropertyType.SKIN] }), resample(),
     quantize({ pattern: /^(NORMAL|TANGENT|JOINTS_\d|WEIGHTS_\d)$/, quantizeNormal: 10 }),
     meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
   );
   const out = await io.writeBinary(doc);
-  fs.writeFileSync(abs, out);
+  // a dev server streaming the file can hold it open for a moment (Windows: UNKNOWN / EBUSY): retry
+  for (let k = 0; ; k++) { try { fs.writeFileSync(abs, out); break; } catch (e) { if (k > 20) throw e; await new Promise((r) => setTimeout(r, 250)); } }
   const s0 = fs.statSync(bak).size; before += s0; after += out.length;
   if (process.argv.length < 8) console.log(rel, (s0 / 1e6).toFixed(2), '->', (out.length / 1e6).toFixed(2), 'MB');
 }

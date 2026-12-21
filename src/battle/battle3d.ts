@@ -5,6 +5,7 @@ import { PX, wx, wz } from '../game/coords';
 import { buildArena, type ArenaView } from './arena';
 import { TPSCamera } from './camera';
 import { MonView } from './mon';
+import { Portrait } from './portrait';
 import { Vfx } from './vfx';
 import { loadSpecies, spawnModel } from '../engine/models';
 import roster from '../data/roster.json';
@@ -24,6 +25,8 @@ export class Battle3D {
   view!: View;
   arena?: ArenaView;
   readonly mons: MonView[] = [];
+  /** the HUD head-cam (portrait.ts), drawn after the main view */
+  readonly portrait = new Portrait();
   vfx?: Vfx;
   me = 0;
   ready = false;
@@ -51,12 +54,19 @@ export class Battle3D {
   static bodies() {
     const out: Record<string, number> = {};
     for (const r of roster as { id: string; radius?: number }[]) { const sp = DEX.species[r.id]; if (sp && r.radius) out[sp.sprite] = r.radius; }
+    // a Mega has no sprite sheet of its own in the table: it keeps its base form's trunk
+    for (const [id, sp] of Object.entries(DEX.species) as [string, { sprite: string; baseSpecies?: string }][]) { const b = /mega|primal/.test(id) && sp.baseSpecies && DEX.species[toId(sp.baseSpecies)]; if (b && !out[sp.sprite] && out[b.sprite]) out[sp.sprite] = out[b.sprite]; }
     window.BODY3D = out;
   }
 
   async load(cfg: any, onProgress?: (f: number) => void) {
     Battle3D.bodies();
     const ids = [...new Set([...cfg.player.team, ...cfg.cpu.team].map((s: { species: string }) => toId(s.species)))];
+    // a held Mega Stone (or Rayquaza's Dragon Ascent): its Mega model loads and warms with the rest, so the evolution swap has no hitch
+    for (const t of [...cfg.player.team, ...cfg.cpu.team] as { species: string; item?: string; moves?: string[] }[]) {
+      const base = DEX.species[toId(t.species)], ms = DEX.items[toId(t.item ?? '')]?.megaStone;
+      for (const id of (base?.megas ?? []) as string[]) if (window.MEGA_MODELS?.has(id) && (ms === id || (DEX.species[id].requiredMove && (t.moves ?? []).map(toId).includes(toId(DEX.species[id].requiredMove))))) ids.push(id);
+    }
     let done = 0;
     const tick = () => onProgress?.(++done / (ids.length + 1));
     // a different arena replaces the old scenery once the new one is built (the title demo keeps drawing meanwhile)
@@ -160,7 +170,7 @@ export class Battle3D {
     this.idle = 0;
     this.R.autoScale();
     const b = B;
-    if (!b || !this.ready || !this.arena) return; // still compiling / spawning: keep the last frame rather than stall on a half-built scene
+    if (!b || !this.ready || !this.arena) { (window as { ZA_PORTRAIT_LIVE?: boolean }).ZA_PORTRAIT_LIVE = false; return; } // still compiling / spawning: keep the last frame rather than stall on a half-built scene
     // hitstop freezes the fighters and effects with the sim (a held impact, not a hiccup); the camera keeps its shake
     const dt = dtIn > 0 && !(b.hitstop > 0) ? dtS : 0, me = this.mons[this.me];
     for (const m of this.mons) m.update(dt, b);
@@ -172,6 +182,7 @@ export class Battle3D {
     if (b.flashCol) f.color.value.set(b.flashCol);
     f.impact.value = b.impact ? (Math.floor(b.impact.t * 30) % 2 ? -1 : 1) : 0;
     this.view.render();
+    this.portrait.draw(this.R, me, b, dt);
   }
 
   /** Screen point for a sim point (damage numbers, labels, the swap wheel). Points near a fighter ride at its head. */

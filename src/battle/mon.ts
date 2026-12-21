@@ -52,6 +52,8 @@ export class MonView {
   hasBack = false;
   wade = 0;
   height = 1;
+  /** ground height under the body (m): terrain arenas raise it on ledges and plateaus */
+  gy = 0;
   speciesId = '';
   /** world position of the body's centre, for projectiles, numbers, rings */
   readonly centre = new Vector3();
@@ -127,7 +129,11 @@ export class MonView {
     if (s.cpu && !e.act && !e.laser && !e.dash) want = moving && (s as Side & { ai: { faceMove?: boolean } }).ai.faceMove ? Math.atan2(e.vx, e.vy) : Math.atan2(e.aimX, e.aimY);
     const yaw0 = this.yaw;
     if (!m.fainted && !(m.status === 'frz')) this.yaw += angDiff(want, this.yaw) * (1 - Math.exp(-dt * (e.act || e.dash ? 22 : 12)));
-    this.root.position.set(wx(e.x), 0, wz(e.y));
+    // terrain arenas: the body stands on the sim's ground (e.gz, which falls smoothly off a ledge); a guest smooths the
+    // host's falls between snapshots, and its gliding position reads the ground under itself in between
+    const gz = Math.max(e.gz ?? 0, groundAt(e.x, e.y)) / PX;
+    this.gy = b.guest && this.gy - gz > 0.25 && dt > 0 ? this.gy + (gz - this.gy) * (1 - Math.exp(-dt * 14)) : gz;
+    this.root.position.set(wx(e.x), this.gy, wz(e.y));
     this.root.rotation.y = this.yaw;
     let lift = e.z / PX; // hover / hop / dodge arc from the sim
     if (e.dodge) lift += Math.sin((1 - e.dodge.t / (e.dodge.T || 0.33)) * Math.PI) * 0.45; // the dodge reads as a real jump
@@ -303,16 +309,18 @@ export class MonView {
 
     // ---- anchors for effects
     this.root.updateMatrixWorld(true);
-    this.centre.set(this.root.position.x, py + H * 0.5, this.root.position.z);
-    this.head.set(this.root.position.x, py + H * 1.02, this.root.position.z);
+    const gy = this.gy;
+    this.centre.set(this.root.position.x, gy + py + H * 0.5, this.root.position.z);
+    this.head.set(this.root.position.x, gy + py + H * 1.02, this.root.position.z);
     this.chest.copy(this.centre);
     const am = mod.root.userData.mouth as Anchor | null | undefined, ab = mod.root.userData.back as Anchor | null | undefined;
     this.mouthKind = am ? am.kind : '';
     if (am) this.mouthW.copy(am.off).applyMatrix4(am.bone.matrixWorld); else this.mouthW.set(0, 0, 0);
     this.hasBack = !!ab;
     if (ab) this.backW.copy(ab.off).applyMatrix4(ab.bone.matrixWorld);
-    // for the sim's 3D lasers (battle.js bodyV): this body's floor-to-top span and mouth height, in sim px
-    ((window as unknown as { BODYV3D?: object[] }).BODYV3D ??= [])[this.side.idx] = { foot: py * PX, top: (py + H) * PX, mouth: (am ? Math.max(0.2, this.mouthW.y) : Math.max(0.45, this.centre.y + H * 0.12)) * PX };
+    // for the sim's 3D hit tests (battle.js bodyV): this body's feet-to-top span and mouth height, in sim px above height 0
+    // (the ground it stands on included)
+    ((window as unknown as { BODYV3D?: object[] }).BODYV3D ??= [])[this.side.idx] = { foot: (gy + py) * PX, top: (gy + py + H) * PX, mouth: (am ? Math.max(gy + 0.2, this.mouthW.y) : Math.max(gy + 0.45, this.centre.y + H * 0.12)) * PX };
   }
 
   /* Mega Evolution. The sim switches m.sp at its white flash (battle.js megaFlash), so this runs on that very frame: the Mega

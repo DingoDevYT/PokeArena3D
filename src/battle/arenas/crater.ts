@@ -3,7 +3,7 @@ import { float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_flo
 import { instanceProps, loadProps, type Placement } from '../../world/props';
 import { loadAssets } from '../../world/assets';
 import { fbm } from '../../world/noise';
-import { done, fog, hex, lights, ownCopy, particles, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
+import { done, fog, hex, lift, lights, ownCopy, particles, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
 
 /* Ember Crater: the floor of a dormant volcano. A basalt platform (the sim's court) sits in a moat of slow lava under a
    smoky red sky; basalt columns and black boulders are the cover, magma rocks break, hot springs are the puddles and dry
@@ -22,7 +22,7 @@ export async function buildCrater(scene: Scene, ar: any): Promise<ArenaView> {
       h = smooth(0, 0.8, out) * 0.12 - 1.1 * moat + smooth(8.2, 20, out) * (9 + 5 * fbm(x * 0.06, z * 0.06)) + smooth(16, 70, out) * 20;
     }
     for (const p of ponds) h -= 0.28 * smooth(p.r + 0.5, p.r - 0.9, Math.hypot(x - p.x, z - p.z) + fbm(x * 0.6, z * 0.6) * 0.25);
-    return h;
+    return h + lift(w, x, z);   // the sim's raised basalt rim and its ramps (tools/make-arena.mjs)
   };
   const sdBank = (x: number, z: number) => Math.min(...ponds.map((p) => Math.hypot(x - p.x, z - p.z) - p.r - 1.2), 99) + fbm(x * 0.8, z * 0.8) * 0.3;
 
@@ -70,6 +70,8 @@ export async function buildCrater(scene: Scene, ar: any): Promise<ArenaView> {
       return base.add(faint);
     },
     roughness: (soak) => mix(float(0.92), float(0.4), soak),
+    // the rim step's face: dark columnar basalt
+    cliff: ({ xz }) => mix(hex('#3b2f34'), hex('#8a7479'), smoothstep(0.25, 0.75, sin(xz.x.add(xz.y).mul(4.5).add(mx_noise_float(vec3(xz.mul(0.8), 6)).mul(3))).mul(0.5).add(0.5))).mul(mix(float(0.75), float(1.1), smoothstep(0.2, 1.2, positionWorld.y))),
   });
 
   // ---------- lava moat ----------

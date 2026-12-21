@@ -3,7 +3,7 @@ import { float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_flo
 import { instanceProps, loadProps, type Placement } from '../../world/props';
 import { loadAssets } from '../../world/assets';
 import { fbm } from '../../world/noise';
-import { chainModels, done, fog, hex, lights, ownCopy, particles, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
+import { chainModels, done, fog, hex, lift, lights, ownCopy, particles, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
 
 /* Tidepool Shore: golden-hour beach. The sea washes in along the north edge (animated swash, foam and wet sand all follow one
    shoreline curve), tide pools are the sim's puddles, sea stacks and bleached driftwood are the cover, dune grass hides.
@@ -20,7 +20,7 @@ export async function buildShore(scene: Scene, ar: any): Promise<ArenaView> {
     let h = out > 0 ? (smooth(0, 26, out) * (5 + 5 * fbm(x * 0.05, z * 0.05)) + smooth(0, 4, out) * 0.5) * land : 0;
     h -= smooth(SHORE(x, HZ) + 1.5, SHORE(x, HZ) - 16, z) * 2.9;            // the beach shelves into the water
     for (const p of ponds) h -= 0.3 * smooth(p.r + 0.5, p.r - 0.9, Math.hypot(x - p.x, z - p.z) + fbm(x * 0.6, z * 0.6) * 0.25);
-    return h;
+    return h + lift(w, x, z);   // the sim's dunes and sandstone shelves (tools/make-arena.mjs)
   };
   const sdBank = (x: number, z: number) => Math.min(...ponds.map((p) => Math.hypot(x - p.x, z - p.z) - p.r - 1.2), 99) + fbm(x * 0.8, z * 0.8) * 0.35;
   const sdDune = (x: number, z: number) => HZ - 2 - z + fbm(x * 0.2, z * 0.2) * 2.4;   // beach grass creeps in along the south edge
@@ -79,6 +79,8 @@ export async function buildShore(scene: Scene, ar: any): Promise<ArenaView> {
       return mix(sand, sand.mul(vec3(0.7, 0.76, 0.86)), soak.mul(smoothstep(0.5, -0.5, c)));
     },
     roughness: (soak) => mix(float(0.95), float(0.4), soak),
+    // the shelves' cliff faces: banded sandstone
+    cliff: ({ xz }) => mix(hex('#a88a62'), hex('#7a634a'), sin(positionWorld.y.mul(9).add(mx_noise_float(vec3(xz.mul(0.5), 3)).mul(2))).mul(0.5).add(0.5)),
   });
 
   // ---------- the sea: depth colour, glints, swash foam ----------

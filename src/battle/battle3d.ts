@@ -7,6 +7,7 @@ import { TPSCamera } from './camera';
 import { MonView } from './mon';
 import { Portrait } from './portrait';
 import { Vfx } from './vfx';
+import { groundY } from './terrain';
 import { loadSpecies, spawnModel } from '../engine/models';
 import roster from '../data/roster.json';
 import hurt from '../data/hurt.json';
@@ -55,6 +56,8 @@ export class Battle3D {
   static bodies() {
     const out: Record<string, number> = {};
     for (const r of roster as { id: string; radius?: number }[]) { const sp = DEX.species[r.id]; if (sp && r.radius) out[sp.sprite] = r.radius; }
+    // measured from each real 3D model (tools: lab hurtbox pass): the radius round the body's root that holds 70% of the
+    // posed mesh. The roster's guesses were 2.6x too wide on Lucario and 1/3 of Gyarados' coil.
     for (const [id, r] of Object.entries(hurt as Record<string, number>)) { const sp = DEX.species[id]; if (sp) out[sp.sprite] = r; }
     // a Mega has no sprite sheet of its own in the table: it keeps its base form's trunk
     for (const [id, sp] of Object.entries(DEX.species) as [string, { sprite: string; baseSpecies?: string }][]) { const b = /mega|primal/.test(id) && sp.baseSpecies && DEX.species[toId(sp.baseSpecies)]; if (b && !out[sp.sprite] && out[b.sprite]) out[sp.sprite] = out[b.sprite]; }
@@ -190,11 +193,11 @@ export class Battle3D {
   /** Screen point for a sim point (damage numbers, labels, the swap wheel). Points near a fighter ride at its head. */
   toScreen(x: number, y: number) {
     const b = B;
-    let h = 1.2, gx = x, gy = y;
+    let h = 1.2 + groundY(wx(x), wz(y)), gx = x, gy = y; // terrain arenas: over the ground there
     if (b && this.ready) {
       for (const m of this.mons) {
         const e = m.side.ent, dy = e.y - y;
-        if (Math.abs(e.x - x) < 70 && dy > -30 && dy < 190) { h = m.height * 0.9 + 0.25 + Math.max(0, dy - 20) / PX * 0.35; gx = e.x; gy = e.y; break; }
+        if (Math.abs(e.x - x) < 70 && dy > -30 && dy < 190) { h = m.root.position.y + m.height * 0.9 + 0.25 + Math.max(0, dy - 20) / PX * 0.35; gx = e.x; gy = e.y; break; }
       }
     }
     return this.project(this.tmp.set(wx(gx), h, wz(gy)));
@@ -216,7 +219,7 @@ export class Battle3D {
     if (!human || b.over || b.choose || b.paused) return;
     const foe = this.mons[1 - this.me], c = ctx;
     if (this.camera.locked && foe.model) {
-      const p = this.project(this.tmp.copy(foe.root.position).setY(foe.height * 0.55)), r = 26 + 10 * Math.sin(performance.now() / 160);
+      const p = this.project(this.tmp.copy(foe.root.position).setY(foe.root.position.y + foe.height * 0.55)), r = 26 + 10 * Math.sin(performance.now() / 160);
       // Z-A style lock-on: a ring on the target, and a red chevron target bar with an eye at the top of the screen
       c.save(); c.translate(p.x, p.y); c.shadowColor = 'rgba(0,0,0,0.5)'; c.shadowBlur = 4; c.lineWidth = 3.5; c.strokeStyle = '#ff4f78';
       c.beginPath(); c.arc(0, 0, r * 1.1, 0, Math.PI * 2); c.stroke(); c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke();

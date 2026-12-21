@@ -4,7 +4,7 @@ import {
   RGBAFormat, Scene, SphereGeometry, SpriteNodeMaterial, UnsignedByteType, Vector3, type Material, type Node,
 } from 'three/webgpu';
 import {
-  attribute, color, float, fract, mix, mx_noise_float, positionGeometry, positionLocal, positionWorld, sin, smoothstep,
+  attribute, color, float, fract, mix, mx_noise_float, normalWorld, positionGeometry, positionLocal, positionWorld, sin, smoothstep,
   texture, time, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import { PX, setArenaOrigin, wx, wz } from '../../game/coords';
@@ -12,6 +12,7 @@ import { propObject, type Prop } from '../../world/props';
 import { instanceMatrices } from '../../world/assets';
 import { setPushers, swayNode, withWind } from '../../world/wind';
 import { fbm, rng, type Rng } from '../../world/noise';
+import { terrainFn } from '../terrain';
 
 /* Shared parts for every arena theme (src/battle/arenas/<id>.ts): the sim-side lists, light rig, sky dome, masked terrain,
    pools, solid cover (with the fade / hit-flash / break behaviour), tall grass and ambient particles. A theme supplies the
@@ -60,7 +61,11 @@ export interface World {
   ponds: Circle[]; grassP: (Circle & { src: any })[]; solid: Circle[];
   soak: { value: number };
   R: Rng;
+  /** ground height (m) where props, pools and grass stand: the arena's terrain by default (0 when flat); code-built themes
+   *  replace it with their own hills plus `lift` */
   heightAt: (x: number, z: number) => number;
+  /** the arena's terrain (ledges, plateaus, ramps: tools/make-arena.mjs), or null when flat */
+  ground: ((x: number, z: number) => number) | null;
   /** called by the host every frame; themes push their animation hooks here */
   tick: ((dt: number, b: Battle, camPos: Vector3, focus: Vector3) => void)[];
 }
@@ -76,8 +81,16 @@ export function world(scene: Scene, ar: any, seed: number): World {
     ponds: obs.filter((o) => o.kind === 'puddle').map((o) => ({ x: wx(o.x), z: wz(o.y), r: o.r / PX })),
     grassP: obs.filter((o) => o.kind === 'grass').map((o) => ({ x: wx(o.x), z: wz(o.y), r: o.r / PX, src: o })),
     solid: obs.filter((o) => o.kind === 'rock').map((o) => ({ x: wx(o.x), z: wz(o.y), r: o.r / PX })),
-    soak: uniform(0), R: rng(seed), heightAt: () => 0, tick: [],
+    soak: uniform(0), R: rng(seed), heightAt: terrainFn(ar) ?? (() => 0), ground: terrainFn(ar), tick: [],
   };
+}
+
+/** A code-built theme's share of the arena's terrain at (x, z): the sim's ground inside the box, eased down to nothing over
+ *  the 1.5 m past its edge (where the theme's own hills take over). Add it to the theme's heightAt. */
+export function lift(w: World, x: number, z: number) {
+  if (!w.ground) return 0;
+  const out = sdBox(x, z, w.HX, w.HZ);
+  return out > 0 ? w.ground(x, z) * smooth(1.5, 0, out) : w.ground(x, z);
 }
 
 export function lights(w: World, o: { sky: string; ground: string; hemi: number; sun: string; sunI: number; dir: [number, number, number]; ambient?: number; shadowFar?: number; mapSize?: number }) {
@@ -120,8 +133,11 @@ export function terrain(w: World, o: {
   roughness?: (soak: Node<'float'>) => Node<'float'>;
   emissive?: (t: TerrainShade) => Node<'vec3'>;
   metalness?: number;
+  /** terrain arenas: what a cliff face (the steep sides of ledges and plateaus) looks like */
+  cliff?: (t: TerrainShade) => Node<'vec3'>;
 }) {
-  const SIZE = o.size ?? 260, RES = o.res ?? 512, RANGE = o.range ?? 3, GRID = o.grid ?? 200, data = new Uint8Array(RES * RES * 4);
+  // terrain arenas: a finer grid, so ledges and the sim's 0.5 m cliff cells read as steps, not banks
+  const SIZE = o.size ?? 260, RES = o.res ?? 512, RANGE = o.range ?? 3, GRID = o.grid ?? (w.ground ? 360 : 200), data = new Uint8Array(RES * RES * 4);
   const enc = (d: number) => Math.round(Math.min(1, Math.max(0, (d + RANGE) / (RANGE * 2))) * 255);
   for (let j = 0; j < RES; j++) for (let i = 0; i < RES; i++) {
     const x = ((i + 0.5) / RES - 0.5) * SIZE, z = ((j + 0.5) / RES - 0.5) * SIZE, k = (j * RES + i) * 4, [a, b, c] = o.masks(x, z);
@@ -139,6 +155,7 @@ export function terrain(w: World, o: {
   const fine = mx_noise_float(vec3(xz.mul(2.6), 0)).mul(0.16).add(mx_noise_float(vec3(xz.mul(8), 1)).mul(0.06));
   const t: TerrainShade = { xz, a: dec(m.r), b: dec(m.g), c: dec(m.b), fine, soak: w.soak as unknown as Node<'float'> };
   mat.colorNode = o.shade(t);
+  if (o.cliff && w.ground) mat.colorNode = mix(mat.colorNode as Node<'vec3'>, o.cliff(t), smoothstep(0.8, 0.55, normalWorld.y));
   if (o.emissive) mat.emissiveNode = o.emissive(t);
   mat.roughnessNode = o.roughness ? o.roughness(w.soak as unknown as Node<'float'>) : mix(float(1), float(0.4), w.soak as unknown as Node<'float'>);
   const ground = new Mesh(geo, mat); ground.receiveShadow = true; ground.name = 'terrain'; ground.userData.mask = mask;
@@ -154,7 +171,7 @@ export function pools(w: World, shade: (q: Node<'vec2'>, d: Node<'float'>, p: Ci
     const q = positionWorld.xz.sub(vec2(p.x, p.z)), d = q.length().div(p.r + 0.2);
     mat.colorNode = shade(q, d, p);
     if (o.opacity !== undefined) { mat.transparent = true; mat.opacityNode = smoothstep(1.02, 0.9, d).mul(o.opacity); mat.depthWrite = false; }
-    const mesh = new Mesh(geo, mat); mesh.position.set(p.x, o.y ?? -0.08, p.z); mesh.receiveShadow = true; mesh.name = 'pool';
+    const mesh = new Mesh(geo, mat); mesh.position.set(p.x, lift(w, p.x, p.z) + (o.y ?? -0.08), p.z); mesh.receiveShadow = true; mesh.name = 'pool';
     w.root.add(mesh);
   }
 }

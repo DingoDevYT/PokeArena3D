@@ -1,3 +1,4 @@
+// PokeArena src/netsync.js, copied by tools/import-sim.mjs with patches: terrain guest walk, terrain guest shots.
 // Online sync, host-authoritative: the host runs the real sim and streams snapshots; the guest renders them and sends its input.
 // Pure data (no DOM, no network) so tools/net-check.mjs can run it headless. Transport lives in online.js.
 // Traffic is split by urgency: snapshots + analog input ride an unordered channel (newest wins, stale ones are dropped by seq);
@@ -276,7 +277,9 @@ const NETSYNC = (() => {
       if (live) {
         const pv = mine ? N.pv : null;
         if (pv) { // our own input moves us at once; the correction toward the host's answer is gentle
+          const ox = e._tx, oy = e._ty, ex = e.x, ey = e.y;
           e._tx += pv.x * dt; e._ty += pv.y * dt; e.x += pv.x * dt; e.y += pv.y * dt;
+          if (terr() && !climbOK(e._tx, e._ty, e.gz || 0)) { e._tx = ox; e._ty = oy; e.x = ex; e.y = ey; } // 3D terrain: not up a cliff
         } else { // dead reckoning: carry on at the last known speed and knockback
           e._tx += ((e.vx || 0) + (e.kx || 0)) * dt; e._ty += ((e.vy || 0) + (e.ky || 0)) * dt;
         }
@@ -288,7 +291,7 @@ const NETSYNC = (() => {
       if (m && live) for (let i = 0; i < 4; i++) if (m.cds[i] > 0) m.cds[i] -= dt;
     }
     if (live) {
-      for (const p of B.proj) { p.x += p.vx * dt; p.y += p.vy * dt; p.t += dt; }
+      for (const p of B.proj) { p.x += p.vx * dt; p.y += p.vy * dt; p.t += dt; if (p.h !== undefined) p.h += (p.vh || 0) * dt; }
       // timers of the things on the field keep running between snapshots, held at their own limit so nothing overshoots before the host removes it
       for (const k of ['areas', 'beams', 'traps', 'waves']) for (const o of B[k]) if (o.dur) o.t = Math.min(o.dur, o.t + dt);
       for (const o of B.marks) if (o.delay) o.t = Math.min(o.delay, o.t + dt);

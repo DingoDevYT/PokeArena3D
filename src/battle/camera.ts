@@ -2,6 +2,7 @@ import { PerspectiveCamera, Plane, Ray, Vector3 } from 'three/webgpu';
 import { Input } from '../game/input';
 import { PX, sx, sy } from '../game/coords';
 import type { MonView } from './mon';
+import { groundY, hasTerrain } from './terrain';
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
@@ -82,6 +83,7 @@ export class TPSCamera {
     } else {
       this.ray.origin.copy(this.cam.position);
       this.cam.getWorldDirection(this.ray.direction);
+      this.plane.constant = -(mp.y + 0.9); // body height above the ground I stand on
       const hit = this.ray.intersectPlane(this.plane, this.tmp);
       if (!hit || hit.distanceTo(this.cam.position) > 120) this.aimWorld.copy(this.cam.position).addScaledVector(this.ray.direction, 120).setY(0.9);
       else this.aimWorld.copy(hit);
@@ -105,10 +107,10 @@ export class TPSCamera {
       const ox = o.x - fp.x, oz = o.z - fp.z, a = d.x * d.x + d.z * d.z, b2 = ox * d.x + oz * d.z, c = ox * ox + oz * oz - r * r, disc = b2 * b2 - a * c;
       if (a > 1e-6 && disc >= 0) { const th = (-b2 - Math.sqrt(disc)) / a, y = o.y + d.y * th; if (th > 0 && y >= y0 && y <= y1) t = th; }
     }
-    if (t < 0 && d.y < -1e-3) { const tg = -o.y / d.y; if (tg < 120) t = tg; }
+    if (t < 0) { const tg = rayGround(o, d, 120); if (tg >= 0) t = tg; } // the floor, a ledge, a cliff face
     if (t < 0) t = 120;
     const px = o.x + d.x * t, py = o.y + d.y * t, pz = o.z + d.z * t, mp = me.root.position;
-    const mouth = Math.max(0.45, me.centre.y + me.height * 0.12);
+    const mouth = Math.max(me.gy + 0.45, me.centre.y + me.height * 0.12);
     return Math.atan2(py - mouth, Math.max(0.5, Math.hypot(px - mp.x, pz - mp.z)));
   }
 
@@ -116,9 +118,9 @@ export class TPSCamera {
   orbit(dt: number, a: MonView, b: MonView) {
     this.orbitT = (this.orbitT ?? 0) + dt;
     const pa = a.root.position, pb = b.root.position, mid = this.tmp.copy(pa).add(pb).multiplyScalar(0.5);
-    const d = Math.hypot(pb.x - pa.x, pb.z - pa.z), r = 4.5 + d * 0.75, h = 1.4 + d * 0.12 + Math.max(a.height, b.height) * 0.3;
+    const d = Math.hypot(pb.x - pa.x, pb.z - pa.z), r = 4.5 + d * 0.75, g0 = (a.gy + b.gy) / 2, h = g0 + 1.4 + d * 0.12 + Math.max(a.height, b.height) * 0.3;
     // film from whichever side of the pair has the clearer view (rocks and trees between the lens and the fight)
-    const at = (flip: number) => { const s = Math.atan2(pb.x - pa.x, pb.z - pa.z) + flip * Math.PI / 2 + Math.sin(this.orbitT! * 0.12) * 0.5; return new Vector3(mid.x + Math.sin(s) * r, h, mid.z + Math.cos(s) * r); };
+    const at = (flip: number) => { const s = Math.atan2(pb.x - pa.x, pb.z - pa.z) + flip * Math.PI / 2 + Math.sin(this.orbitT! * 0.12) * 0.5; const x = mid.x + Math.sin(s) * r, z = mid.z + Math.cos(s) * r; return new Vector3(x, Math.max(h, groundY(x, z) + 0.8), z); };
     const blocked = (p: Vector3) => {
       let worst = 0;
       for (const k of B?.rocks ?? []) {
@@ -135,7 +137,7 @@ export class TPSCamera {
     const want = at(this.orbitSide);
     const k = dt >= 1 || !this.orbitInit ? 1 : 1 - Math.exp(-dt * 2.5);
     this.orbitInit = true;
-    this.pos.lerp(want, k); this.look.lerp(mid.setY(Math.max(a.height, b.height) * 0.45), k);
+    this.pos.lerp(want, k); this.look.lerp(mid.setY(g0 + Math.max(a.height, b.height) * 0.45), k);
     this.cam.position.copy(this.pos); this.cam.lookAt(this.look);
     if (this.cam.fov !== this.baseFov) { this.cam.fov = this.baseFov; this.cam.updateProjectionMatrix(); }
     this.yaw = Math.atan2(this.look.x - this.pos.x, this.look.z - this.pos.z);
@@ -165,7 +167,7 @@ export class TPSCamera {
     const shoulder = 0.45 + H * 0.22;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const desired = tgt.clone().addScaledVector(f, -this.dist * cp).addScaledVector(right, shoulder).setY(tgt.y + this.dist * sp);
-    desired.y = Math.max(0.35, desired.y);
+    keepClear(tgt, desired);
     const k = dt >= 1 ? 1 : 1 - Math.exp(-dt * 14);
     this.pos.lerp(desired, k);
     // look a little ahead of the mon along the view, shifted by the same shoulder offset so the crosshair sits beside it
@@ -173,4 +175,30 @@ export class TPSCamera {
     ahead.y = tgt.y - Math.sin(this.pitch) * 2.2 + 0.4;
     this.look.lerp(ahead, dt >= 1 ? 1 : 1 - Math.exp(-dt * 18));
   }
+}
+
+/** Distance along a ray (origin o, unit direction d) to the ground of the running battle's terrain, or -1 within max. Flat
+ *  arenas: the floor plane. Marches 0.4 m steps, then halves in on the crossing. */
+function rayGround(o: Vector3, d: Vector3, max: number) {
+  if (!hasTerrain()) { if (d.y > -1e-3) return -1; const t = -o.y / d.y; return t < max ? t : -1; }
+  const above = (t: number) => o.y + d.y * t - groundY(o.x + d.x * t, o.z + d.z * t);
+  let a = 0;
+  for (let t = 0.4; t <= max; t += 0.4) {
+    if (above(t) < 0) { let b = t; for (let i = 0; i < 6; i++) { const m = (a + b) / 2; if (above(m) < 0) b = m; else a = m; } return b; }
+    a = t;
+  }
+  return -1;
+}
+
+/** Keep the camera out of the terrain: walk the boom out from the target and stop short of the first ground above it (a
+ *  cliff behind the mon pulls the camera in), then stay at least 0.35 m over the ground under the lens. */
+function keepClear(tgt: Vector3, want: Vector3) {
+  if (hasTerrain()) {
+    const n = 16, dx = want.x - tgt.x, dy = want.y - tgt.y, dz = want.z - tgt.z;
+    for (let i = 1; i <= n; i++) {
+      const k = i / n;
+      if (groundY(tgt.x + dx * k, tgt.z + dz * k) + 0.3 > tgt.y + dy * k) { const kk = Math.max(0.22, (i - 1.5) / n); want.set(tgt.x + dx * kk, tgt.y + dy * kk, tgt.z + dz * kk); break; }
+    }
+  }
+  want.y = Math.max(groundY(want.x, want.z) + 0.35, want.y);
 }

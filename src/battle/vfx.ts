@@ -2,6 +2,7 @@ import { Color, CustomBlending, Group, Mesh, MeshBasicNodeMaterial, OneFactor, O
 import { Fn, If, abs, atan, float, fract, length, mx_noise_float, sin, smoothstep, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { MODE, Particles, SH } from './particles';
 import { BEAM_LIFT, PX, SHOT_LIFT, wx, wz } from '../game/coords';
+import { groundY } from './terrain';
 import type { MonView } from './mon';
 import type { View } from '../engine/renderer';
 import { DUST, DUST_DARK, GREY, Kit, ROCK, SMOKE_DARK, axesAcross } from './fx/kit';
@@ -232,7 +233,7 @@ export class Vfx {
     }
     s.t += dt;
     const prog = clamp((s.t * speed) / s.d0, 0, 1);
-    const x = wx(p.x), z = wz(p.y + SHOT_LIFT), y = s.h + (s.h1 - s.h) * prog * s.w + Math.sin(s.t * 14 + s.seed * 6) * 0.025;
+    const x = wx(p.x), z = wz(p.y + SHOT_LIFT), y = (p.h !== undefined ? p.h / PX : s.h + (s.h1 - s.h) * prog * s.w) + Math.sin(s.t * 14 + s.seed * 6) * 0.025;
     const r = Math.max(0.13, (p.r / PX) * 0.85) * (1 + (p.pow || 0) * 0.5);
     const dvx = p.vx / speed, dvz = p.vy / speed;
     s.x = x; s.y = y; s.z = z; s.r = r;
@@ -570,7 +571,7 @@ export class Vfx {
     const M = this.mouth(x.side, ax, ay, this.tv, x.move?.id), mx = M.x, my = M.y, mz = M.z;
     const fm = this.monOf(1 - x.side);
     const L = x.len / PX, ex = wx(x.x + ax * x.len), ez = wz(x.y + BEAM_LIFT + ay * x.len);
-    const ey = fm ? my + (fm.centre.y - my) * 0.8 : my;
+    const ey = x.h0 !== undefined ? (x.h0 + Math.tan(x.pitch || 0) * x.len) / PX : fm ? my + (fm.centre.y - my) * 0.8 : my;
     const k = 1 - clamp((x.t - x.dur * 0.4) / (x.dur * 0.6), 0, 1), grow = clamp(x.t / 0.06, 0, 1);
     const R0 = ((x.w * 0.5) / PX) * Math.max(0.15, k) * (0.5 + 0.5 * grow);
     if (rig) {
@@ -605,7 +606,7 @@ export class Vfx {
   // ================================================================ areas (explosions, discharge, petal storms, roars)
   private area(s: St, a: any, dt: number) {
     const type: string = a.ground ? 'Ground' : a.move.type, S = palOf(type), K = this.K, P = this.P;
-    const X = wx(a.x), Z = wz(a.y), Rm = a.r / PX;
+    const X = wx(a.x), Z = wz(a.y), Rm = a.r / PX, G = groundY(X, Z);
     const id = a.move.id as string;
     const boom = id === 'explosion' || id === 'selfdestruct' || id === 'mistyexplosion';
     const status = a.move.category === 'Status';
@@ -613,47 +614,47 @@ export class Vfx {
       s.type = type;
       if (boom) {
         const F = id === 'mistyexplosion' ? PAL.Fairy : PAL.Fire;
-        K.flash(X, 1, Z, 2.4, F.main, 0.2, 3);
-        K.puff(X, 0.6, Z, 10, GREY, SMOKE_DARK, 1.3, 5, 1.3, 2.4);
-        K.rockBurst(X, 0.3, Z, 8, 7, 0.2);
-        for (let i = 0; i < 14; i++) { const p = K.pt(SH.flame, X + rnd(-1, 1), rnd(0.3, 1.4), Z + rnd(-1, 1), rnd(0.4, 0.7), rnd(0.6, 1.1), 0.2, F.main, F.edge, 1.5); if (!p) break; p.vx = rnd(-5, 5); p.vy = rnd(2, 6); p.vz = rnd(-5, 5); p.drag = 3; p.toward(F.edge, 1.4); }
+        K.flash(X, G + 1, Z, 2.4, F.main, 0.2, 3);
+        K.puff(X, G + 0.6, Z, 10, GREY, SMOKE_DARK, 1.3, 5, 1.3, 2.4);
+        K.rockBurst(X, G + 0.3, Z, 8, 7, 0.2);
+        for (let i = 0; i < 14; i++) { const p = K.pt(SH.flame, X + rnd(-1, 1), G + rnd(0.3, 1.4), Z + rnd(-1, 1), rnd(0.4, 0.7), rnd(0.6, 1.1), 0.2, F.main, F.edge, 1.5); if (!p) break; p.vx = rnd(-5, 5); p.vy = rnd(2, 6); p.vz = rnd(-5, 5); p.drag = 3; p.toward(F.edge, 1.4); }
       } else if (a.ground) {
-        K.puff(X, 0.3, Z, 8, DUST, DUST_DARK, 0.9, 4.5, 0.9, 1);
-        K.rockBurst(X, 0.2, Z, 6, 5, 0.16);
+        K.puff(X, G + 0.3, Z, 8, DUST, DUST_DARK, 0.9, 4.5, 0.9, 1);
+        K.rockBurst(X, G + 0.2, Z, 6, 5, 0.16);
       } else if (!status) {
-        K.flash(X, 0.9, Z, 1.2, S.main, 0.14);
-        K.typeBits(type, X, 0.8, Z, 1.6);
+        K.flash(X, G + 0.9, Z, 1.2, S.main, 0.14);
+        K.typeBits(type, X, G + 0.8, Z, 1.6);
       }
-      if (type === 'Electric') for (let i = 0; i < 8; i++) { const ang = (i / 8) * 6.28 + Math.random(); K.bolt(X, 0.8, Z, X + Math.cos(ang) * Rm, rnd(0.2, 1.4), Z + Math.sin(ang) * Rm, 0.35, S.main, 0.18); }
-      if (id === 'petalblizzard' || id === 'petaldance') for (let i = 0; i < 26; i++) { const ang = Math.random() * 6.28, r0 = rnd(0.2, 0.6) * Rm; const p = K.pt(SH.petal, X + Math.cos(ang) * r0, rnd(0.3, 1.6), Z + Math.sin(ang) * r0, rnd(0.8, 1.3), 0.15, 0.12, rgb(Math.random() < 0.5 ? '#ff9ad6' : '#ffe36b'), rgb('#e05aa8'), 1, 0); if (!p) break; p.vx = Math.cos(ang + 1.2) * 6; p.vz = Math.sin(ang + 1.2) * 6; p.vy = rnd(0, 2); p.drag = 1.5; p.spin = rnd(-6, 6); }
+      if (type === 'Electric') for (let i = 0; i < 8; i++) { const ang = (i / 8) * 6.28 + Math.random(); K.bolt(X, G + 0.8, Z, X + Math.cos(ang) * Rm, G + rnd(0.2, 1.4), Z + Math.sin(ang) * Rm, 0.35, S.main, 0.18); }
+      if (id === 'petalblizzard' || id === 'petaldance') for (let i = 0; i < 26; i++) { const ang = Math.random() * 6.28, r0 = rnd(0.2, 0.6) * Rm; const p = K.pt(SH.petal, X + Math.cos(ang) * r0, G + rnd(0.3, 1.6), Z + Math.sin(ang) * r0, rnd(0.8, 1.3), 0.15, 0.12, rgb(Math.random() < 0.5 ? '#ff9ad6' : '#ffe36b'), rgb('#e05aa8'), 1, 0); if (!p) break; p.vx = Math.cos(ang + 1.2) * 6; p.vz = Math.sin(ang + 1.2) * 6; p.vy = rnd(0, 2); p.drag = 1.5; p.spin = rnd(-6, 6); }
     }
     s.t += dt;
     const k = clamp(a.t / a.dur, 0, 1), R = Rm * Math.max(0.05, 1 - (1 - k) ** 3);
     const fade = 1 - clamp((a.t - a.dur) / 0.15, 0, 1);
     // ground shockwave following the hitbox front
-    P.flat(0, X, 0.05, Z, R, R, s.seed * 6, SH.shock, k * 0.7, 0, status ? S.main : WHITE, 2, 1, S.main, 1.8, 0.9 * fade);
+    P.flat(0, X, G + 0.05, Z, R, R, s.seed * 6, SH.shock, k * 0.7, 0, status ? S.main : WHITE, 2, 1, S.main, 1.8, 0.9 * fade);
     if (!status || boom) {
       const v = boom ? OV.fire : type === 'Electric' ? OV.elec : OV.dome;
       const dc = boom && id === 'mistyexplosion' ? PAL.Fairy : boom ? PAL.Fire : S;
-      K.orbs.push(X, 0, Z, R * (boom ? 0.9 : 1), a.ground ? 0.3 : boom ? 0.85 : 0.6, 0, 1, 0, v, k, s.seed, 0, dc.main, boom ? 2 : 1.6, 1, dc.edge, 1.3, (boom ? 1 : 0.75) * fade * (1 - k * 0.5));
+      K.orbs.push(X, G, Z, R * (boom ? 0.9 : 1), a.ground ? 0.3 : boom ? 0.85 : 0.6, 0, 1, 0, v, k, s.seed, 0, dc.main, boom ? 2 : 1.6, 1, dc.edge, 1.3, (boom ? 1 : 0.75) * fade * (1 - k * 0.5));
     } else {
       // status areas (Growl, Leer...): a ring wave of the type colour
-      P.bill(1, X, 1, Z, R * 0.6, R * 0.6, 0, SH.ring, k, 0, WHITE, 1.6, 1, S.main, 1.4, 0.7 * fade * (1 - k));
+      P.bill(1, X, G + 1, Z, R * 0.6, R * 0.6, 0, SH.ring, k, 0, WHITE, 1.6, 1, S.main, 1.4, 0.7 * fade * (1 - k));
     }
     s.e -= dt;
     if (s.e <= 0 && fade > 0.5) {
       s.e = 0.03;
       const ang = Math.random() * 6.28, rx = X + Math.cos(ang) * R, rz = Z + Math.sin(ang) * R;
-      if (a.ground) { if (Math.random() < 0.5) K.puff(rx, 0.2, rz, 1, DUST, DUST_DARK, 0.5, 1.5, 0.7, 1.2); }
-      else if (type === 'Fire' || boom) { const p = K.pt(SH.flame, rx, 0.2, rz, 0.4, 0.5, 0.1, PAL.Fire.main, PAL.Fire.edge, 1.35); if (p) { p.vy = 2.5; p.toward(PAL.Fire.edge, 1.4); } }
-      else if (!status) { const p = K.pt(SH.spark, rx, rnd(0.2, 1), rz, 0.3, 0.2, 0.02, WHITE, S.main, 2.2); if (p) p.rot = Math.random() * 6; }
+      if (a.ground) { if (Math.random() < 0.5) K.puff(rx, G + 0.2, rz, 1, DUST, DUST_DARK, 0.5, 1.5, 0.7, 1.2); }
+      else if (type === 'Fire' || boom) { const p = K.pt(SH.flame, rx, G + 0.2, rz, 0.4, 0.5, 0.1, PAL.Fire.main, PAL.Fire.edge, 1.35); if (p) { p.vy = 2.5; p.toward(PAL.Fire.edge, 1.4); } }
+      else if (!status) { const p = K.pt(SH.spark, rx, G + rnd(0.2, 1), rz, 0.3, 0.2, 0.02, WHITE, S.main, 2.2); if (p) p.rot = Math.random() * 6; }
     }
   }
 
   // ================================================================ telegraphs: lobs, tracking strikes, Fly's landing spot
   private mark(s: St, k: any, dt: number, b: Battle) {
     const type: string = k.move.type, S = palOf(type), P = this.P, K = this.K;
-    const pr = clamp(k.t / k.delay, 0, 1), R = k.r / PX, tx = wx(k.x), tz = wz(k.y);
+    const pr = clamp(k.t / k.delay, 0, 1), R = k.r / PX, tx = wx(k.x), tz = wz(k.y), G = groundY(tx, tz);
     if (s.fresh) { s.type = type; s.x = wx(k.sx); s.z = wz(k.sy + 24); s.h = this.chestOf(k.side); s.kind = k.kind === 'strike' ? 1 : 0; }
     s.t += dt;
     const strike = k.kind === 'strike';
@@ -661,16 +662,16 @@ export class Vfx {
     const locked = strike && k.track ? clamp((k.t - k.track) / Math.max(0.05, k.delay - k.track), 0, 1) : pr;
     const blink = pr > 0.78 && Math.floor(b.time * 18) % 2 === 0 ? 0.45 : 1;
     const rr = R * (strike ? 1.12 - 0.12 * pr : 1);
-    P.flat(0, tx, 0.06, tz, rr, rr, b.time * (strike ? 1.2 : 0.4), SH.reticle, 0, locked, k.land ? WHITE : S.core, 1.6, 1, S.main, 1.6, 0.9 * blink);
-    if (!strike && pr > 0.2) P.flat(0, tx, 0.05, tz, R * 0.9, R * 0.9, 0, SH.glow, 0, 0, S.main, 0.8, 1, S.edge, 1, 0.3 * pr);
+    P.flat(0, tx, G + 0.06, tz, rr, rr, b.time * (strike ? 1.2 : 0.4), SH.reticle, 0, locked, k.land ? WHITE : S.core, 1.6, 1, S.main, 1.6, 0.9 * blink);
+    if (!strike && pr > 0.2) P.flat(0, tx, G + 0.05, tz, R * 0.9, R * 0.9, 0, SH.glow, 0, 0, S.main, 0.8, 1, S.edge, 1, 0.3 * pr);
     if (strike) {
       // a column of light gathering over the target as it locks
-      if (!k.land && locked > 0) P.pillar(1, tx, 0, tz, R * 0.35 * locked, 2.2, SH.pillar, 0, 0, WHITE, 1.2, 1, S.main, 1.3, 0.5 * locked);
+      if (!k.land && locked > 0) P.pillar(1, tx, G, tz, R * 0.35 * locked, 2.2, SH.pillar, 0, 0, WHITE, 1.2, 1, S.main, 1.3, 0.5 * locked);
       return;
     }
     // something thrown: arcs from the thrower to the spot
-    const ox = s.x + (tx - s.x) * pr, oz = s.z + (tz - s.z) * pr, oy = s.h * (1 - pr) + Math.sin(pr * Math.PI) * (2.2 + R) + 0.1;
-    const vx = tx - s.x, vz = tz - s.z, vy = (Math.cos(pr * Math.PI) * Math.PI * (2.2 + R)) - s.h;
+    const ox = s.x + (tx - s.x) * pr, oz = s.z + (tz - s.z) * pr, oy = s.h * (1 - pr) + G * pr + Math.sin(pr * Math.PI) * (2.2 + R) + 0.1;
+    const vx = tx - s.x, vz = tz - s.z, vy = (Math.cos(pr * Math.PI) * Math.PI * (2.2 + R)) - s.h + G;
     const sz = 0.2 + R * 0.12;
     if (k.kind === 'hazard' && (k.move.id === 'stealthrock')) { if (!s.q) s.q = new Quaternion(); this.tq.setFromAxisAngle(this.tv.set(1, 0.3, 0).normalize(), dt * 8); s.q.premultiply(this.tq); K.rocks.push(ox, oy, oz, sz, 1.4, s.q, ROCK); }
     else if (type === 'Rock' || (k.move.id === 'dracometeor')) {
@@ -690,64 +691,64 @@ export class Vfx {
   /** what a strike / lob does when it lands */
   private landed(k: any, s: St) {
     const type: string = k.move.type, S = palOf(type), K = this.K, id = k.move.id as string;
-    const x = wx(k.x), z = wz(k.y), R = k.r / PX;
-    if (k.land) { K.shock(x, z, 0.3, R * 1.6, 0.4, WHITE, 1.6); K.puff(x, 0.2, z, 6, GREY, SMOKE_DARK, 0.6, 3, 0.6, 0.4); return; }
-    if (k.kind === 'hazard' || k.kind === 'trap') { K.shock(x, z, 0.2, R * 1.3, 0.35, S.main, 1.8); K.puff(x, 0.2, z, 3, S.core, S.edge, 0.4, 1.5, 0.5, 0.5); return; }
-    K.shock(x, z, 0.3, R * 1.5, 0.45, S.main, 2.2);
+    const x = wx(k.x), z = wz(k.y), R = k.r / PX, G = groundY(x, z);
+    if (k.land) { K.shock(x, z, 0.3, R * 1.6, 0.4, WHITE, 1.6, 0, G + 0.06); K.puff(x, G + 0.2, z, 6, GREY, SMOKE_DARK, 0.6, 3, 0.6, 0.4); return; }
+    if (k.kind === 'hazard' || k.kind === 'trap') { K.shock(x, z, 0.2, R * 1.3, 0.35, S.main, 1.8, 0, G + 0.06); K.puff(x, G + 0.2, z, 3, S.core, S.edge, 0.4, 1.5, 0.5, 0.5); return; }
+    K.shock(x, z, 0.3, R * 1.5, 0.45, S.main, 2.2, 0, G + 0.06);
     if (k.kind === 'lob') {
-      K.pop(type, x, 0.3, z, 1.2 + R * 0.6);
-      if (type === 'Rock') K.rockBurst(x, 0.3, z, 6, 4, 0.18);
-      if (id === 'dracometeor' || id === 'eruption') { K.flash(x, 0.8, z, 1.4, PAL.Fire.main, 0.18); K.typeBits('Fire', x, 0.4, z, 1.6); K.rockBurst(x, 0.3, z, 4, 4, 0.15, rgb('#5a4040')); }
-      if (type === 'Poison' || type === 'Ground' || type === 'Water') this.P.flat(0, x, 0.04, z, R, R, s.seed * 6, SH.wet, 0, 0, S.main, 0.8, 0, S.deep, 0.8, 0.0);
+      K.pop(type, x, G + 0.3, z, 1.2 + R * 0.6);
+      if (type === 'Rock') K.rockBurst(x, G + 0.3, z, 6, 4, 0.18);
+      if (id === 'dracometeor' || id === 'eruption') { K.flash(x, G + 0.8, z, 1.4, PAL.Fire.main, 0.18); K.typeBits('Fire', x, G + 0.4, z, 1.6); K.rockBurst(x, G + 0.3, z, 4, 4, 0.15, rgb('#5a4040')); }
+      if (type === 'Poison' || type === 'Ground' || type === 'Water') this.P.flat(0, x, G + 0.04, z, R, R, s.seed * 6, SH.wet, 0, 0, S.main, 0.8, 0, S.deep, 0.8, 0.0);
       return;
     }
     // tracking strikes
-    if (type === 'Electric') { K.lightning(x, z, 0.1, S.main, 1 + R * 0.3); return; }
+    if (type === 'Electric') { K.lightning(x, z, G + 0.1, S.main, 1 + R * 0.3); return; }
     if (type === 'Psychic') {
-      const p = K.pt(SH.sigil, x, 0.07, z, 0.7, R * 0.6, R * 1.5, S.core, S.main, 2, 1, 0); if (p) { p.mode = MODE.ground; p.ease = 1; p.fadePow = 2; p.spin = 1.5; }
-      const q = K.pt(SH.pillar, x, 0, z, 0.45, R * 0.9, R * 0.5, WHITE, S.main, 1.8); if (q) { q.mode = MODE.pillar; q.asp = 3.5 / Math.max(0.3, R * 0.9); q.fadePow = 1.2; }
-      for (let i = 0; i < 3; i++) K.ringB(x, 0.8 + i * 0.5, z, 0.3, R * 1.4, 0.45, S.main, 1.8, i * 0.06);
-      K.typeBits('Psychic', x, 1, z, 1.4);
+      const p = K.pt(SH.sigil, x, G + 0.07, z, 0.7, R * 0.6, R * 1.5, S.core, S.main, 2, 1, 0); if (p) { p.mode = MODE.ground; p.ease = 1; p.fadePow = 2; p.spin = 1.5; }
+      const q = K.pt(SH.pillar, x, G, z, 0.45, R * 0.9, R * 0.5, WHITE, S.main, 1.8); if (q) { q.mode = MODE.pillar; q.asp = 3.5 / Math.max(0.3, R * 0.9); q.fadePow = 1.2; }
+      for (let i = 0; i < 3; i++) K.ringB(x, G + 0.8 + i * 0.5, z, 0.3, R * 1.4, 0.45, S.main, 1.8, i * 0.06);
+      K.typeBits('Psychic', x, G + 1, z, 1.4);
       return;
     }
     if (id === 'stoneedge' || id === 'rocktomb' || type === 'Rock') {
       const n = id === 'stoneedge' ? 7 : 5;
-      for (let i = 0; i < n; i++) { const a = (i / n) * 6.28 + Math.random(), d = i === 0 ? 0 : rnd(0.3, 0.8) * R; K.spike(x + Math.cos(a) * d, z + Math.sin(a) * d, rnd(0.9, 1.8) * (i === 0 ? 1.4 : 1), rnd(0.22, 0.34), false, rnd(0.8, 1.1), ROCK); }
-      K.puff(x, 0.2, z, 6, DUST, DUST_DARK, 0.7, 3, 0.8, 0.8); K.rockBurst(x, 0.3, z, 5, 4, 0.12);
+      for (let i = 0; i < n; i++) { const a = (i / n) * 6.28 + Math.random(), d = i === 0 ? 0 : rnd(0.3, 0.8) * R; K.spike(x + Math.cos(a) * d, z + Math.sin(a) * d, rnd(0.9, 1.8) * (i === 0 ? 1.4 : 1), rnd(0.22, 0.34), false, rnd(0.8, 1.1), ROCK, ROCK, G); }
+      K.puff(x, G + 0.2, z, 6, DUST, DUST_DARK, 0.7, 3, 0.8, 0.8); K.rockBurst(x, G + 0.3, z, 5, 4, 0.12);
       return;
     }
     if (type === 'Ice') {
-      for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.28 + Math.random(), d = i === 0 ? 0 : rnd(0.3, 0.8) * R; K.spike(x + Math.cos(a) * d, z + Math.sin(a) * d, rnd(0.8, 1.6) * (i === 0 ? 1.4 : 1), rnd(0.18, 0.28), true, rnd(0.8, 1.1), S.main, S.edge); }
-      K.typeBits('Ice', x, 0.6, z, 1.6);
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.28 + Math.random(), d = i === 0 ? 0 : rnd(0.3, 0.8) * R; K.spike(x + Math.cos(a) * d, z + Math.sin(a) * d, rnd(0.8, 1.6) * (i === 0 ? 1.4 : 1), rnd(0.18, 0.28), true, rnd(0.8, 1.1), S.main, S.edge, G); }
+      K.typeBits('Ice', x, G + 0.6, z, 1.6);
       return;
     }
     if (type === 'Ground') {
-      const q = K.pt(SH.pillar, x, 0, z, 0.5, R * 0.8, R * 0.4, PAL.Fire.core, rgb('#c86a2a'), 1.6); if (q) { q.mode = MODE.pillar; q.asp = 3 / Math.max(0.3, R * 0.8); q.fadePow = 1.2; }
-      K.rockBurst(x, 0.3, z, 7, 3.5, 0.16, ROCK, 7); K.puff(x, 0.2, z, 7, DUST, DUST_DARK, 0.8, 3, 0.9, 1.4);
+      const q = K.pt(SH.pillar, x, G, z, 0.5, R * 0.8, R * 0.4, PAL.Fire.core, rgb('#c86a2a'), 1.6); if (q) { q.mode = MODE.pillar; q.asp = 3 / Math.max(0.3, R * 0.8); q.fadePow = 1.2; }
+      K.rockBurst(x, G + 0.3, z, 7, 3.5, 0.16, ROCK, 7); K.puff(x, G + 0.2, z, 7, DUST, DUST_DARK, 0.8, 3, 0.9, 1.4);
       this.crack(x, z, R * 1.2, s.seed);
       return;
     }
     if (type === 'Ghost' || type === 'Dark') {
-      const q = K.pt(SH.pillar, x, 0, z, 0.55, R * 0.8, R * 0.5, S.main, S.deep, 1.6); if (q) { q.mode = MODE.pillar; q.asp = 3 / Math.max(0.3, R * 0.8); }
-      K.typeBits(type, x, 0.8, z, 1.8);
+      const q = K.pt(SH.pillar, x, G, z, 0.55, R * 0.8, R * 0.5, S.main, S.deep, 1.6); if (q) { q.mode = MODE.pillar; q.asp = 3 / Math.max(0.3, R * 0.8); }
+      K.typeBits(type, x, G + 0.8, z, 1.8);
       return;
     }
-    const q = K.pt(SH.pillar, x, 0, z, 0.45, R * 0.8, R * 0.4, WHITE, S.main, 1.8); if (q) { q.mode = MODE.pillar; q.asp = 3 / Math.max(0.3, R * 0.8); q.fadePow = 1.2; }
-    K.typeBits(type, x, 0.6, z, 1.6);
+    const q = K.pt(SH.pillar, x, G, z, 0.45, R * 0.8, R * 0.4, WHITE, S.main, 1.8); if (q) { q.mode = MODE.pillar; q.asp = 3 / Math.max(0.3, R * 0.8); q.fadePow = 1.2; }
+    K.typeBits(type, x, G + 0.6, z, 1.6);
   }
 
   // ================================================================ field traps (powders, vortexes, webs, fire spin)
   private trap(s: St, t: any, dt: number, b: Battle) {
     const col = cssRGB(t.col), type: string = t.mul ? t.move.type : nearestType(t.col), S = palOf(type), K = this.K, P = this.P;
-    const R = (t.r * 0.79) / PX, X = wx(t.x), Z = wz(t.y), id = t.move.id as string;
+    const R = (t.r * 0.79) / PX, X = wx(t.x), Z = wz(t.y), id = t.move.id as string, G = groundY(X, Z);
     const life = clamp(Math.min(t.t / 0.25, (t.dur - t.t) / 0.4), 0, 1);
     const flash = t.flashT > 0 ? 1.8 : 1;
     const web = id === 'stringshot' || id === 'electroweb' || id === 'thunderwave' || id === 'toxicthread';
     // boundary ring (the hitbox edge) + the patch itself
-    P.flat(0, X, 0.05, Z, R * life, R * life, 0, SH.ring, 0.75, 0, WHITE, 1.2 * flash, 1, col, 1.4 * flash, 0.8);
-    if (t.pull) P.flat(0, X, 0.045, Z, R * life, R * life, 0, SH.vortex, 0, 2.6, col, 1.3 * flash, 0.6, S.edge, 1, 0.85);
-    else if (web) P.flat(0, X, 0.045, Z, R * life, R * life, s.seed * 6, SH.web, 0, 0, id === 'stringshot' || id === 'toxicthread' ? WHITE : col, 1.4 * flash, 0.5, col, 1, 0.85);
-    else P.flat(0, X, 0.045, Z, R * life * 1.02, R * life * 1.02, b.time * 0.1, SH.powder, 0, 0, col, 1.1 * flash, 0.25, S.edge, 0.8, 0.55);
+    P.flat(0, X, G + 0.05, Z, R * life, R * life, 0, SH.ring, 0.75, 0, WHITE, 1.2 * flash, 1, col, 1.4 * flash, 0.8);
+    if (t.pull) P.flat(0, X, G + 0.045, Z, R * life, R * life, 0, SH.vortex, 0, 2.6, col, 1.3 * flash, 0.6, S.edge, 1, 0.85);
+    else if (web) P.flat(0, X, G + 0.045, Z, R * life, R * life, s.seed * 6, SH.web, 0, 0, id === 'stringshot' || id === 'toxicthread' ? WHITE : col, 1.4 * flash, 0.5, col, 1, 0.85);
+    else P.flat(0, X, G + 0.045, Z, R * life * 1.02, R * life * 1.02, b.time * 0.1, SH.powder, 0, 0, col, 1.1 * flash, 0.25, S.edge, 0.8, 0.55);
     s.e -= dt;
     if (s.e > 0) return;
     const d = P.density;
@@ -755,7 +756,7 @@ export class Vfx {
       // vortex: a column of matter spiralling up the middle
       s.e = 0.02 / d;
       for (let i = 0; i < 2; i++) {
-        const a = Math.random() * 6.28, rr = rnd(0.3, 1) * R, h = rnd(0, 0.4);
+        const a = Math.random() * 6.28, rr = rnd(0.3, 1) * R, h = G + rnd(0, 0.4);
         const px = X + Math.cos(a) * rr, pz = Z + Math.sin(a) * rr, tvx = -Math.sin(a) * 4, tvz = Math.cos(a) * 4;
         let p;
         if (type === 'Fire') { p = K.pt(SH.flame, px, h, pz, 0.6, 0.45, 0.1, S.main, S.edge, 1.35); p?.toward(S.edge, 1.5); }
@@ -773,34 +774,34 @@ export class Vfx {
       // damaging non-pull patch (Fire Spin without pull, Grass Knot...): its type rising from the floor
       s.e = 0.05 / d;
       const a = Math.random() * 6.28, rr = Math.sqrt(Math.random()) * R;
-      K.typeBits(type, X + Math.cos(a) * rr, 0.15, Z + Math.sin(a) * rr, 0.4);
+      K.typeBits(type, X + Math.cos(a) * rr, G + 0.15, Z + Math.sin(a) * rr, 0.4);
     } else if (web) {
       s.e = 0.08 / d;
-      if (type === 'Electric') { const a = Math.random() * 6.28, rr = Math.random() * R; K.bolt(X + Math.cos(a) * rr, 0.1, Z + Math.sin(a) * rr, X + Math.cos(a + 0.6) * rr * 0.6, 0.1, Z + Math.sin(a + 0.6) * rr * 0.6, 0.15, S.main, 0.1); }
+      if (type === 'Electric') { const a = Math.random() * 6.28, rr = Math.random() * R; K.bolt(X + Math.cos(a) * rr, G + 0.1, Z + Math.sin(a) * rr, X + Math.cos(a + 0.6) * rr * 0.6, G + 0.1, Z + Math.sin(a + 0.6) * rr * 0.6, 0.15, S.main, 0.1); }
     } else {
       // status powder / gas: drifting motes and toon cloud puffs, kept low and readable
       s.e = 0.06 / d;
       const a = Math.random() * 6.28, rr = Math.sqrt(Math.random()) * R * 0.9;
       const gas = id === 'toxic' || id === 'poisongas' || id === 'smog' || id === 'smokescreen' || id === 'clearsmog';
-      if (gas) { const p = K.pt(SH.smoke, X + Math.cos(a) * rr, 0.25, Z + Math.sin(a) * rr, 1.2, 0.4, 0.9, col, S.deep, 1, 0); if (p) { p.vy = 0.4; p.a = 0.75; p.drag = 1; } }
+      if (gas) { const p = K.pt(SH.smoke, X + Math.cos(a) * rr, G + 0.25, Z + Math.sin(a) * rr, 1.2, 0.4, 0.9, col, S.deep, 1, 0); if (p) { p.vy = 0.4; p.a = 0.75; p.drag = 1; } }
       else {
-        const p = K.pt(id === 'leechseed' ? SH.leaf : SH.glow, X + Math.cos(a) * rr, rnd(0.1, 0.6), Z + Math.sin(a) * rr, rnd(0.9, 1.4), 0.07, 0.04, col, S.edge, 1.8, 0.7);
+        const p = K.pt(id === 'leechseed' ? SH.leaf : SH.glow, X + Math.cos(a) * rr, G + rnd(0.1, 0.6), Z + Math.sin(a) * rr, rnd(0.9, 1.4), 0.07, 0.04, col, S.edge, 1.8, 0.7);
         if (p) { p.vy = rnd(0.3, 0.8); p.vx = rnd(-0.2, 0.2); p.vz = rnd(-0.2, 0.2); p.fadeIn = 0.2; p.spin = rnd(-3, 3); }
-        if (Math.random() < 0.3) { const q = K.pt(SH.spark, X + Math.cos(a) * rr, rnd(0.2, 0.9), Z + Math.sin(a) * rr, 0.5, 0.1, 0.02, WHITE, col, 2); if (q) q.fadeIn = 0.15; }
+        if (Math.random() < 0.3) { const q = K.pt(SH.spark, X + Math.cos(a) * rr, G + rnd(0.2, 0.9), Z + Math.sin(a) * rr, 0.5, 0.1, 0.02, WHITE, col, 2); if (q) q.fadeIn = 0.15; }
       }
     }
   }
 
   // ================================================================ hazards (Stealth Rock, Spikes, Toxic Spikes, Sticky Web)
   private hazard(s: St, h: any, dt: number, b: Battle) {
-    const X = wx(h.x), Z = wz(h.y), K = this.K, P = this.P;
+    const X = wx(h.x), Z = wz(h.y), K = this.K, P = this.P, G = groundY(X, Z);
     const own = h.owner === 0 ? rgb('#f08a8a') : rgb('#7fd0e8');
-    if (s.fresh) { s.q = new Quaternion().setFromAxisAngle(this.tv.set(rnd(-1, 1), 1, rnd(-1, 1)).normalize(), rnd(0, 6)); K.puff(X, 0.2, Z, 2, GREY, SMOKE_DARK, 0.3, 1, 0.4, 0.4); }
+    if (s.fresh) { s.q = new Quaternion().setFromAxisAngle(this.tv.set(rnd(-1, 1), 1, rnd(-1, 1)).normalize(), rnd(0, 6)); K.puff(X, G + 0.2, Z, 2, GREY, SMOKE_DARK, 0.3, 1, 0.4, 0.4); }
     s.t += dt;
-    if (h.kind === 'stickyweb') { P.flat(0, X, 0.045, Z, h.r / PX, h.r / PX, s.seed * 6, SH.web, 0, 0, WHITE, 1.1, 0.3, rgb('#d8d0a0'), 1, 0.8); return; }
-    P.flat(0, X, 0.04, Z, 0.42, 0.42, 0, SH.ring, 0.6, 0, own, 1.2, 1, own, 1, 0.35);
+    if (h.kind === 'stickyweb') { P.flat(0, X, G + 0.045, Z, h.r / PX, h.r / PX, s.seed * 6, SH.web, 0, 0, WHITE, 1.1, 0.3, rgb('#d8d0a0'), 1, 0.8); return; }
+    P.flat(0, X, G + 0.04, Z, 0.42, 0.42, 0, SH.ring, 0.6, 0, own, 1.2, 1, own, 1, 0.35);
     if (h.kind === 'stealthrock') {
-      const y = 0.55 + Math.sin(b.time * 2 + s.seed * 9) * 0.08;
+      const y = G + 0.55 + Math.sin(b.time * 2 + s.seed * 9) * 0.08;
       this.tq.setFromAxisAngle(this.tv.set(0, 1, 0), dt * 0.8); s.q!.premultiply(this.tq);
       K.rocks.push(X, y, Z, 0.17, 1.7, s.q!, ROCK);
       s.e -= dt;
@@ -810,7 +811,7 @@ export class Vfx {
       for (let i = 0; i < 3; i++) {
         const a = (i / 3) * 6.28 + s.seed * 6, px = X + Math.cos(a) * 0.2, pz = Z + Math.sin(a) * 0.2;
         this.tq.setFromAxisAngle(this.tv.set(Math.cos(a), 0, Math.sin(a)), 0.25);
-        K.rocks.push(px, 0.1, pz, 0.07, 3.2, this.tq, c);
+        K.rocks.push(px, G + 0.1, pz, 0.07, 3.2, this.tq, c);
       }
     }
   }
@@ -828,10 +829,10 @@ export class Vfx {
       for (let j = 0; j < 3; j++) {
         const fj = front - j * 32; if (fj < 10) continue;
         const cx = wx(w.x + c * fj), cz = wz(w.y + sn * fj), rr = R * (0.55 + 0.45 * Math.min(1, fj / 140));
-        P.axes(1, cx, 0.95, cz, -sn * rr, 0, c * rr, 0, rr * 0.8, 0, SH.ring, 0.5 + j * 0.15, 0, WHITE, 1.6, 1, S.main, 1.5, fade * (1 - j * 0.28));
+        P.axes(1, cx, groundY(cx, cz) + 0.95, cz, -sn * rr, 0, c * rr, 0, rr * 0.8, 0, SH.ring, 0.5 + j * 0.15, 0, WHITE, 1.6, 1, S.main, 1.5, fade * (1 - j * 0.28));
       }
       s.e -= dt;
-      if (s.e <= 0) { s.e = 0.04; const u = rnd(-0.5, 0.5) * w.w, f = front + waveBow(w, u); const p = K.pt(SOUND.has(w.move.id) && type === 'Normal' ? SH.spark : SH.spark, wx(w.x + c * f - sn * u), rnd(0.3, 1.6), wz(w.y + sn * f + c * u), 0.4, 0.14, 0.02, WHITE, S.main, 2); if (p) { p.vx = c * 3; p.vz = sn * 3; } }
+      if (s.e <= 0) { s.e = 0.04; const u = rnd(-0.5, 0.5) * w.w, f = front + waveBow(w, u); const p = K.pt(SOUND.has(w.move.id) && type === 'Normal' ? SH.spark : SH.spark, wx(w.x + c * f - sn * u), groundY(wx(w.x + c * f - sn * u), wz(w.y + sn * f + c * u)) + rnd(0.3, 1.6), wz(w.y + sn * f + c * u), 0.4, 0.14, 0.02, WHITE, S.main, 2); if (p) { p.vx = c * 3; p.vz = sn * 3; } }
       return;
     }
     if (!s.rig) { for (const r of this.waves) if (!r.busy) { r.busy = w; s.rig = r; break; } }
@@ -845,10 +846,10 @@ export class Vfx {
       const A = rig.pos;
       for (let i = 0; i <= WN; i++) {
         const uu = (i / WN - 0.5) * w.w, f = front + waveBow(w, uu);
-        const X = wx(w.x + c * f - sn * uu), Z = wz(w.y + sn * f + c * uu);
+        const X = wx(w.x + c * f - sn * uu), Z = wz(w.y + sn * f + c * uu), gw = groundY(X, Z);
         for (let j = 0; j <= WM; j++) {
           const v = j / WM, fo = style === WS.water ? H * (0.5 * v * v - 0.12 * v) : H * 0.18 * v, o = (j * (WN + 1) + i) * 3;
-          A[o] = X + c * fo; A[o + 1] = H * v * (0.3 + 0.7 * fade); A[o + 2] = Z + sn * fo;
+          A[o] = X + c * fo; A[o + 1] = gw + H * v * (0.3 + 0.7 * fade); A[o + 2] = Z + sn * fo;
         }
       }
       rig.mesh.geometry.attributes.position.needsUpdate = true; rig.mesh.visible = true;
@@ -856,15 +857,15 @@ export class Vfx {
     s.e -= dt;
     if (s.e <= 0 && fade > 0.2) {
       s.e = 0.02 / P.density;
-      const uu = rnd(-0.5, 0.5) * w.w, f = front + waveBow(w, uu), X = wx(w.x + c * f - sn * uu), Z = wz(w.y + sn * f + c * uu);
+      const uu = rnd(-0.5, 0.5) * w.w, f = front + waveBow(w, uu), X = wx(w.x + c * f - sn * uu), Z = wz(w.y + sn * f + c * uu), G = groundY(X, Z);
       if (style === WS.water) {
-        const p = K.pt(SH.drop, X + c * H * 0.4, H * 0.95, Z + sn * H * 0.4, 0.55, 0.16, 0.08, PAL.Water.core, PAL.Water.main, 1.4, 0.4); if (p) { p.vx = c * 3 + rnd(-1, 1); p.vy = rnd(1.5, 3); p.vz = sn * 3 + rnd(-1, 1); p.grav = 8; }
-        if (Math.random() < 0.3) K.puff(X, 0.15, Z, 1, rgb('#f4fbff'), PAL.Water.main, 0.5, 1, 0.6, 0.5);
-      } else if (style === WS.dark) { const p = K.pt(SH.smoke, X, rnd(0.2, H), Z, 0.6, 0.35, 0.7, S.edge, S.deep, 1, 0); if (p) { p.vx = c * 1.5; p.vy = 0.4; p.vz = sn * 1.5; } }
-      else if (style === WS.ice) { const p = K.pt(SH.flake, X, rnd(0.2, H), Z, 0.7, 0.13, 0.06, WHITE, S.main, 1.8); if (p) { p.vx = c * 4; p.vz = sn * 4; p.spin = 4; } }
-      else if (style === WS.fire) { const p = K.pt(SH.flame, X, rnd(0, 0.5), Z, 0.45, 0.45, 0.1, S.main, S.edge, 1.35); if (p) { p.vy = 2.5; p.toward(S.edge, 1.5); } }
-      else if (style === WS.elec) K.bolt(X, rnd(0.1, H), Z, X + rnd(-0.8, 0.8), rnd(0.1, H), Z + rnd(-0.8, 0.8), 0.15, S.main, 0.08);
-      else { const p = K.pt(SH.streak, X, rnd(0.2, H), Z, 0.35, 0.2, 0.05, WHITE, S.main, 1.6); if (p) { p.vx = c * 7; p.vz = sn * 7; p.mode = MODE.vel; p.stretch = 0.1; p.asp = 0.35; } }
+        const p = K.pt(SH.drop, X + c * H * 0.4, G + H * 0.95, Z + sn * H * 0.4, 0.55, 0.16, 0.08, PAL.Water.core, PAL.Water.main, 1.4, 0.4); if (p) { p.vx = c * 3 + rnd(-1, 1); p.vy = rnd(1.5, 3); p.vz = sn * 3 + rnd(-1, 1); p.grav = 8; }
+        if (Math.random() < 0.3) K.puff(X, G + 0.15, Z, 1, rgb('#f4fbff'), PAL.Water.main, 0.5, 1, 0.6, 0.5);
+      } else if (style === WS.dark) { const p = K.pt(SH.smoke, X, G + rnd(0.2, H), Z, 0.6, 0.35, 0.7, S.edge, S.deep, 1, 0); if (p) { p.vx = c * 1.5; p.vy = 0.4; p.vz = sn * 1.5; } }
+      else if (style === WS.ice) { const p = K.pt(SH.flake, X, G + rnd(0.2, H), Z, 0.7, 0.13, 0.06, WHITE, S.main, 1.8); if (p) { p.vx = c * 4; p.vz = sn * 4; p.spin = 4; } }
+      else if (style === WS.fire) { const p = K.pt(SH.flame, X, G + rnd(0, 0.5), Z, 0.45, 0.45, 0.1, S.main, S.edge, 1.35); if (p) { p.vy = 2.5; p.toward(S.edge, 1.5); } }
+      else if (style === WS.elec) K.bolt(X, G + rnd(0.1, H), Z, X + rnd(-0.8, 0.8), G + rnd(0.1, H), Z + rnd(-0.8, 0.8), 0.15, S.main, 0.08);
+      else { const p = K.pt(SH.streak, X, G + rnd(0.2, H), Z, 0.35, 0.2, 0.05, WHITE, S.main, 1.6); if (p) { p.vx = c * 7; p.vz = sn * 7; p.mode = MODE.vel; p.stretch = 0.1; p.asp = 0.35; } }
     }
   }
 
@@ -926,15 +927,15 @@ export class Vfx {
 
   // ================================================================ ground decals: cracks, scorch marks, puddles, dig holes
   private decal(s: St, d: any) {
-    const X = wx(d.x), Z = wz(d.y), R = (d.r / PX) * 1.2, a = clamp((20 - d.t) / 3, 0, 1), P = this.P;
+    const X = wx(d.x), Z = wz(d.y), R = (d.r / PX) * 1.2, a = clamp((20 - d.t) / 3, 0, 1), P = this.P, G = groundY(X, Z);
     const shape = d.kind === 'crack' ? SH.crack : d.kind === 'hole' ? SH.hole : d.kind === 'wet' ? SH.wet : SH.scorch;
     const c = d.kind === 'wet' ? rgb('#2a4a7a') : rgb('#2a2018');
-    P.flat(0, X, 0.035, Z, R, R, d.seed % 6.28, shape, 0, 0, c, 1, 0, BLACK, 1, a * 0.85, (d.seed % 1) * 0.9);
-    if (d.kind === 'scorch' && d.t < 1.2) P.flat(0, X, 0.04, Z, R * 0.7, R * 0.7, 0, SH.glow, 0, 0, PAL.Fire.main, 1.6 * (1 - d.t / 1.2), 1, PAL.Fire.edge, 1, 0.8);
+    P.flat(0, X, G + 0.035, Z, R, R, d.seed % 6.28, shape, 0, 0, c, 1, 0, BLACK, 1, a * 0.85, (d.seed % 1) * 0.9);
+    if (d.kind === 'scorch' && d.t < 1.2) P.flat(0, X, G + 0.04, Z, R * 0.7, R * 0.7, 0, SH.glow, 0, 0, PAL.Fire.main, 1.6 * (1 - d.t / 1.2), 1, PAL.Fire.edge, 1, 0.8);
     void s;
   }
   private crack(x: number, z: number, len: number, seed: number) {
-    const p = this.K.pt(SH.crack, x, 0.04, z, 4, len, len, rgb('#2a2018'), BLACK, 1, 0, 0);
+    const p = this.K.pt(SH.crack, x, groundY(x, z) + 0.04, z, 4, len, len, rgb('#2a2018'), BLACK, 1, 0, 0);
     if (p) { p.mode = MODE.ground; p.rot = seed * 6.28; p.fadePow = 6; p.a = 0.85; }
   }
 
@@ -944,9 +945,9 @@ export class Vfx {
     s.e -= dt;
     if (s.e > 0) return;
     s.e = 0.02;
-    const e = b.sides[g.side].ent, ox = wx(e.x), oz = wz(e.y);
+    const e = b.sides[g.side].ent, ox = wx(e.x), oz = wz(e.y), G = groundY(ox, oz);
     for (let i = 0; i < 2; i++) {
-      const a = g.ang + rnd(-g.half, g.half), d = rnd(0.3, 1.2), p = K.pt(i ? SH.petal : SH.streak, ox + Math.cos(a) * d, rnd(0.4, 1.4), oz + Math.sin(a) * d, (g.len / PX) / 9, 0.16, 0.12, i ? rgb('#ff9ad6') : WHITE, S.main, i ? 1 : 1.6, i ? 0 : 1);
+      const a = g.ang + rnd(-g.half, g.half), d = rnd(0.3, 1.2), p = K.pt(i ? SH.petal : SH.streak, ox + Math.cos(a) * d, G + rnd(0.4, 1.4), oz + Math.sin(a) * d, (g.len / PX) / 9, 0.16, 0.12, i ? rgb('#ff9ad6') : WHITE, S.main, i ? 1 : 1.6, i ? 0 : 1);
       if (!p) break;
       p.vx = Math.cos(a) * 9; p.vz = Math.sin(a) * 9; p.spin = rnd(-6, 6);
       if (!i) { p.mode = MODE.vel; p.stretch = 0.1; p.asp = 0.35; }
@@ -966,8 +967,8 @@ export class Vfx {
     }
     if (k.move && k.vx !== undefined) { K.pop(v.type, v.x, v.y, v.z, Math.max(0.7, v.r * 4)); return; }
     if (k.delay !== undefined && k.kind) { this.landed(k, v); return; }
-    if (k.kind === 'stealthrock' && b) { K.rockBurst(wx(k.x), 0.5, wz(k.y), 4, 3, 0.1); K.puff(wx(k.x), 0.4, wz(k.y), 2, DUST, DUST_DARK, 0.3, 1, 0.5, 0.4); return; }
-    if (k.every !== undefined && k.move) { const c = cssRGB(k.col); K.puff(wx(k.x), 0.2, wz(k.y), 4, c, palOf(nearestType(k.col)).edge, 0.6, 1.6, 0.6, 0.4); }
+    if (k.kind === 'stealthrock' && b) { K.rockBurst(wx(k.x), groundY(wx(k.x), wz(k.y)) + 0.5, wz(k.y), 4, 3, 0.1); K.puff(wx(k.x), groundY(wx(k.x), wz(k.y)) + 0.4, wz(k.y), 2, DUST, DUST_DARK, 0.3, 1, 0.5, 0.4); return; }
+    if (k.every !== undefined && k.move) { const c = cssRGB(k.col); K.puff(wx(k.x), groundY(wx(k.x), wz(k.y)) + 0.2, wz(k.y), 4, c, palOf(nearestType(k.col)).edge, 0.6, 1.6, 0.6, 0.4); }
   }
 
   // ================================================================ the sim's one-shot cues (PMDO sheet names) -> 3D
@@ -976,7 +977,7 @@ export class Vfx {
     if (f.spark) {
       // pixel shards with a velocity (sim px / s)
       const near = this.nearestMon(f.x, f.y + 20);
-      const y = near.m && near.d < 120 ? near.m.centre.y + rnd(-0.2, 0.3) : rnd(0.4, 1.4);
+      const y = near.m && near.d < 120 ? near.m.centre.y + rnd(-0.2, 0.3) : groundY(wx(f.x), wz(f.y + 20)) + rnd(0.4, 1.4);
       const c = cssRGB(f.col);
       if (f.home) { const p = K.pt(SH.spark, wx(f.x), y - 0.4, wz(f.y + 20), f.life, 0.12, 0.02, WHITE, c, 2.2); if (p) { p.vx = f.vx / PX; p.vy = -f.vy / PX; } return; }
       const p = K.pt(SH.streak, wx(f.x), y, wz(f.y + 20), f.life * 1.2, 0.08, 0.03, WHITE, c, 2.4);
@@ -985,15 +986,15 @@ export class Vfx {
     }
     if (f.column) {
       const X = wx(f.x), Z = wz(f.y);
-      if (/Lightning|Thunder/.test(f.column)) { K.lightning(X, Z, 0.5, PAL.Electric.main, 0.9); return; }
+      if (/Lightning|Thunder/.test(f.column)) { K.lightning(X, Z, groundY(X, Z) + 0.5, PAL.Electric.main, 0.9, groundY(X, Z)); return; }
       const c = /Pink/.test(f.column) ? PAL.Fairy : palOf(cueType(f.column));
-      const p = K.pt(SH.pillar, X, 0, Z, f.life || 0.5, 1.1, 1.3, WHITE, c.main, 2); if (p) { p.mode = MODE.pillar; p.asp = 5; p.fadeIn = 0.1; }
+      const p = K.pt(SH.pillar, X, groundY(X, Z), Z, f.life || 0.5, 1.1, 1.3, WHITE, c.main, 2); if (p) { p.mode = MODE.pillar; p.asp = 5; p.fadeIn = 0.1; }
       return;
     }
     const name: string = f.name || '';
     if (name === 'Emote_Shock' || name === 'Emote_Sweating' || name === 'Emote_Glowing') return;
     // where: on a mon if it's near one (on the side facing whoever hit it), else at the point
-    let X = wx(f.x), Z = wz(f.y + 16), Y = 0.6, H = 1, radius = 0.5;
+    let X = wx(f.x), Z = wz(f.y + 16), Y = groundY(X, Z) + 0.6, H = 1, radius = 0.5;
     let dx = 0, dz = 0, target: MonView | undefined;
     const follow = f.follow !== undefined ? this.mons[f.follow] : undefined;
     const near = follow ? { m: follow, d: 0 } : this.nearestMon(f.x, f.y + 24);
@@ -1007,7 +1008,7 @@ export class Vfx {
       if (follow) { X = target.root.position.x; Z = target.root.position.z; }
       else { X = target.root.position.x - dx * radius * 0.7; Z = target.root.position.z - dz * radius * 0.7; }
     }
-    const scale = (f.scale ?? 2) / 2;
+    const scale = (f.scale ?? 2) / 2, g0 = groundY(X, Z);
     const ctype = cueType(name), S = palOf(ctype);
     const atkType = target ? this.lastType[1 - target.side.idx] ?? ctype : own && near.m ? this.lastType[near.m.side.idx] : ctype;
 
@@ -1020,7 +1021,7 @@ export class Vfx {
         const c = /Red/.test(name) ? PAL.Fire : PAL.Electric;
         K.flash(X, Y + H * 0.3, Z, 1.6, c.main, 0.25, 2.6);
         for (let i = 0; i < 3; i++) K.ringB(X, Y, Z, 0.3, 3 + i, 0.5, c.main, 2, i * 0.08);
-        const p = K.pt(SH.pillar, X, 0, Z, 0.8, 1.2, 1.6, WHITE, c.main, 2); if (p) { p.mode = MODE.pillar; p.asp = 5; p.fadeIn = 0.1; }
+        const p = K.pt(SH.pillar, X, g0, Z, 0.8, 1.2, 1.6, WHITE, c.main, 2); if (p) { p.mode = MODE.pillar; p.asp = 5; p.fadeIn = 0.1; }
       }
       return;
     }
@@ -1028,11 +1029,11 @@ export class Vfx {
     if (/^Puff_/.test(name)) {
       const pc = /White/.test(name) ? [rgb('#f4f2ee'), rgb('#a8a49c')] : /Brown/.test(name) ? [DUST, DUST_DARK] : /Black/.test(name) ? [rgb('#4a4050'), rgb('#18141c')] : [S.main, S.edge];
       const ground = !target || f.y + 24 >= (target.side.ent.y - 4);
-      K.puff(X, ground ? 0.2 : Y * 0.6, Z, Math.round(3 + scale * 4), pc[0], pc[1], 0.32 * scale + 0.25, 1.8 * scale, 0.6, 0.5);
+      K.puff(X, ground ? g0 + 0.2 : g0 + (Y - g0) * 0.6, Z, Math.round(3 + scale * 4), pc[0], pc[1], 0.32 * scale + 0.25, 1.8 * scale, 0.6, 0.5);
       return;
     }
     if (/^Circle_/.test(name)) {
-      if (target && !/Small|Tiny/.test(name)) K.shock(target.root.position.x, target.root.position.z, 0.3, 1.2 * scale + radius + 0.5, 0.4, S.main, 2);
+      if (target && !/Small|Tiny/.test(name)) K.shock(target.root.position.x, target.root.position.z, 0.3, 1.2 * scale + radius + 0.5, 0.4, S.main, 2, 0, target.root.position.y + 0.06);
       else K.ringB(X, Y, Z, 0.2, 1.4 * scale + 0.5, 0.32, S.main, 2);
       return;
     }
@@ -1074,8 +1075,8 @@ export class Vfx {
     }
     if (/Rock|Stone|Pieces|Boulder|Rubble/.test(name) && !/Rock_Climb/.test(name)) {
       if (/Ice/.test(name)) { K.typeBits('Ice', X, Y, Z, scale); return; }
-      K.rockBurst(X, Math.max(0.3, Y), Z, Math.round(3 + scale * 2), 3.5, 0.12);
-      K.puff(X, Math.max(0.2, Y * 0.5), Z, 2, DUST, DUST_DARK, 0.35, 1.2, 0.6, 0.4);
+      K.rockBurst(X, Math.max(g0 + 0.3, Y), Z, Math.round(3 + scale * 2), 3.5, 0.12);
+      K.puff(X, Math.max(g0 + 0.2, g0 + (Y - g0) * 0.5), Z, 2, DUST, DUST_DARK, 0.35, 1.2, 0.6, 0.4);
       return;
     }
     if (/Petal|Flower/.test(name)) {
@@ -1097,16 +1098,16 @@ export class Vfx {
     }
     if (/Heal|Recover|Milk|Roost|Synthesis|Moonlight|Morning|Aqua_Ring|Wish|Life_Dew|Refresh|Ingrain/.test(name)) {
       const c = /Aqua/.test(name) ? PAL.Water : PAL.Grass;
-      for (let i = 0; i < 10; i++) { const a = Math.random() * 6.28, r = rnd(0.3, 0.8); const p = K.pt(i % 2 ? SH.spark : SH.glow, X + Math.cos(a) * r, rnd(0.1, 0.6), Z + Math.sin(a) * r, rnd(0.7, 1.1), 0.1, 0.03, WHITE, c.main, 2); if (!p) break; p.vy = rnd(1, 2.2); p.delay = rnd(0, 0.3); p.fadeIn = 0.1; }
-      if (target) K.shock(target.root.position.x, target.root.position.z, 0.3, radius + 0.9, 0.6, c.main, 1.8);
+      for (let i = 0; i < 10; i++) { const a = Math.random() * 6.28, r = rnd(0.3, 0.8); const p = K.pt(i % 2 ? SH.spark : SH.glow, X + Math.cos(a) * r, g0 + rnd(0.1, 0.6), Z + Math.sin(a) * r, rnd(0.7, 1.1), 0.1, 0.03, WHITE, c.main, 2); if (!p) break; p.vy = rnd(1, 2.2); p.delay = rnd(0, 0.3); p.fadeIn = 0.1; }
+      if (target) K.shock(target.root.position.x, target.root.position.z, 0.3, radius + 0.9, 0.6, c.main, 1.8, 0, target.root.position.y + 0.06);
       return;
     }
     if (/Protect|Detect|Shield|Screen|Barrier|Safeguard/.test(name)) { if (target) K.orbs.push(target.centre.x, target.centre.y, target.centre.z, H * 0.8, 1, 0, 0, 0, OV.shield, 0, 0, 1, rgb('#8ff0ff'), 1.4, 1, WHITE, 1, 0.9); return; }
     if (f.follow !== undefined && target) {
       // a self move's own sheet (Swords Dance, Dragon Dance, Belly Drum...): a power-up aura on the user
       const T = palOf(atkType);
-      K.shock(target.root.position.x, target.root.position.z, 0.3, radius + 1.2, 0.5, T.main, 2);
-      for (let i = 0; i < 10; i++) { const a = Math.random() * 6.28, r = radius * rnd(0.6, 1.1); const p = K.pt(SH.streak, target.root.position.x + Math.cos(a) * r, rnd(0, 0.4), target.root.position.z + Math.sin(a) * r, 0.5, 0.12, 0.04, WHITE, T.main, 2.2); if (!p) break; p.vy = rnd(3, 5); p.mode = MODE.vel; p.stretch = 0.12; p.asp = 0.4; p.delay = rnd(0, 0.25); }
+      K.shock(target.root.position.x, target.root.position.z, 0.3, radius + 1.2, 0.5, T.main, 2, 0, target.root.position.y + 0.06);
+      for (let i = 0; i < 10; i++) { const a = Math.random() * 6.28, r = radius * rnd(0.6, 1.1); const p = K.pt(SH.streak, target.root.position.x + Math.cos(a) * r, target.root.position.y + rnd(0, 0.4), target.root.position.z + Math.sin(a) * r, 0.5, 0.12, 0.04, WHITE, T.main, 2.2); if (!p) break; p.vy = rnd(3, 5); p.mode = MODE.vel; p.stretch = 0.12; p.asp = 0.4; p.delay = rnd(0, 0.25); }
       K.orbs.push(target.centre.x, target.centre.y, target.centre.z, H * 0.62, 1.2, 0, 1, 0, OV.aura, 0, Math.random(), 0, T.main, 1.6, 1, T.edge, 1.2, 0.6);
       return;
     }
@@ -1139,7 +1140,7 @@ export class Vfx {
       // frozen: an icy shell of crystal shards
       if (m.status === 'frz') for (let k = 0; k < 6; k++) {
         const a = (k / 6) * 6.28 + i * 0.7, hh = (k % 3) / 3;
-        K.crystals.push(rx + Math.cos(a) * rad * 0.65, H * (0.2 + hh * 0.6), rz + Math.sin(a) * rad * 0.65, rad * 0.32, 1.9, Math.cos(a) * 0.5, 1, Math.sin(a) * 0.5, OV.crystal, 0, k / 6, 0, ICE_SHELL, 1.1, 0.25, ICE_EDGE, 1, 0.85);
+        K.crystals.push(rx + Math.cos(a) * rad * 0.65, mv.gy + H * (0.2 + hh * 0.6), rz + Math.sin(a) * rad * 0.65, rad * 0.32, 1.9, Math.cos(a) * 0.5, 1, Math.sin(a) * 0.5, OV.crystal, 0, k / 6, 0, ICE_SHELL, 1.1, 0.25, ICE_EDGE, 1, 0.85);
       }
       // confusion: stars circling the head
       if (m.vol.confused > 0) for (let k = 0; k < 3; k++) { const a = b.time * 4 + k * 2.09; P.bill(1, rx + Math.cos(a) * rad * 0.7, mv.head.y + 0.1 + Math.sin(a * 2) * 0.04, rz + Math.sin(a) * rad * 0.7, 0.14, 0.14, b.time * 6, SH.spark, 0, 0, WHITE, 2, 1, rgb('#ffe56b'), 1.8, 1); }
@@ -1152,7 +1153,7 @@ export class Vfx {
         K.orbs.push(c.x, c.y, c.z, Math.min(H * 0.5, rad * 0.95 + 0.15), 1.35, ddx, 0, ddz, OV.aura, 0, i * 0.3, 0, fast && T === 'Normal' ? WHITE : S.main, 1.5, 1, S.edge, 1.2, 0.7);
         if (tick) {
           for (let k = 0; k < 3; k++) { const p = K.pt(SH.streak, c.x + rnd(-0.5, 0.5) * rad, c.y + rnd(-0.5, 0.5) * H * 0.6, c.z + rnd(-0.5, 0.5) * rad, 0.22, 0.12, 0.05, WHITE, S.main, 2); if (!p) break; p.vx = -ddx * 12; p.vz = -ddz * 12; p.mode = MODE.vel; p.stretch = 0.09; p.asp = 0.35; }
-          K.puff(rx - ddx * rad, 0.12, rz - ddz * rad, 1, d.roll ? DUST : rgb('#f0ece4'), d.roll ? DUST_DARK : rgb('#a8a49c'), 0.3, 1, 0.45, 0.4);
+          K.puff(rx - ddx * rad, mv.gy + 0.12, rz - ddz * rad, 1, d.roll ? DUST : rgb('#f0ece4'), d.roll ? DUST_DARK : rgb('#a8a49c'), 0.3, 1, 0.45, 0.4);
           if (T === 'Fire') K.typeBits('Fire', c.x, c.y, c.z, 0.4, -ddx, -ddz);
           else if (T === 'Electric') { const a = Math.random() * 6.28; K.bolt(c.x, c.y, c.z, c.x + Math.cos(a) * rad * 1.4, c.y + rnd(-0.5, 0.5) * H, c.z + Math.sin(a) * rad * 1.4, 0.15, S.main, 0.08); }
           else if (T === 'Water') K.typeBits('Water', c.x, c.y, c.z, 0.4, -ddx, -ddz);
@@ -1169,12 +1170,12 @@ export class Vfx {
           const sx = e.x + e.aimX * 10, sy = e.y - 8 * SS + e.aimY * 6, len = rayLen(sx, sy, e.aimX, e.aimY, L.len) / PX;
           const ang = Math.atan2(e.aimY, e.aimX), hw = (L.w * 1.6) / PX / 2;
           const fl = 0.45 + 0.35 * (Math.floor(b.time * 16) % 2) * Math.max(0.3, wind);
-          P.flat(0, wx(sx) + Math.cos(ang) * len / 2, 0.06, wz(sy + BEAM_LIFT) + Math.sin(ang) * len / 2, len / 2, hw, ang, SH.lane, 0, len * 0.9, WHITE, 1.2, 1, S.main, 1.4, fl);
+          P.flat(0, wx(sx) + Math.cos(ang) * len / 2, mv.gy + 0.06, wz(sy + BEAM_LIFT) + Math.sin(ang) * len / 2, len / 2, hw, ang, SH.lane, 0, len * 0.9, WHITE, 1.2, 1, S.main, 1.4, fl);
           K.orbs.push(M.x, M.y, M.z, 0.1 + wind * 0.25, 1, 0, 0, 0, OV.energy, 0, 0, 0, S.main, 1.8, 1, S.edge, 1.2, 0.9);
           if (tick) for (let k = 0; k < 2; k++) { const a = Math.random() * 6.28, r = rnd(0.6, 1.2), ey = rnd(-0.5, 0.5); const p = K.pt(SH.spark, M.x + Math.cos(a) * r, M.y + ey, M.z + Math.sin(a) * r, 0.25, 0.12, 0.03, WHITE, S.main, 2.2); if (!p) break; p.vx = -Math.cos(a) * r / 0.25; p.vy = -ey / 0.25; p.vz = -Math.sin(a) * r / 0.25; }
         } else if (act.charging) {
           // long charge (Solar Beam, Sky Attack...): power drawn in from all round, a ring on the floor
-          P.flat(0, rx, 0.06, rz, rad + 0.6 + Math.sin(b.time * 8) * 0.06, rad + 0.6, b.time, SH.ring, 0.6, 0, WHITE, 1.4, 1, S.main, 1.4, 0.7);
+          P.flat(0, rx, mv.gy + 0.06, rz, rad + 0.6 + Math.sin(b.time * 8) * 0.06, rad + 0.6, b.time, SH.ring, 0.6, 0, WHITE, 1.4, 1, S.main, 1.4, 0.7);
           K.orbs.push(M.x, M.y, M.z, 0.12 + wind * 0.3, 1, 0, 0, 0, OV.energy, 0, 0, 0, S.main, 1.8, 1, S.edge, 1.2, 0.9);
           if (tick) for (let k = 0; k < 3; k++) { const a = Math.random() * 6.28, r = rnd(1, 1.8), ey = rnd(-0.6, 1); const p = K.pt(SH.spark, M.x + Math.cos(a) * r, M.y + ey, M.z + Math.sin(a) * r, 0.35, 0.14, 0.03, WHITE, S.main, 2.2); if (!p) break; p.vx = -Math.cos(a) * r / 0.35; p.vy = -ey / 0.35; p.vz = -Math.sin(a) * r / 0.35; }
         } else if (act.pow && !act.noOrb) {
@@ -1197,7 +1198,7 @@ export class Vfx {
       if (m.status === 'frz' && Math.random() < 0.3) { const v = at(0.6); const p = K.pt(SH.spark, v.x, v.y, v.z, 0.4, 0.16, 0.02, WHITE, PAL.Ice.main, 2.2); if (p) p.rot = Math.random(); }
       if (m.status === 'slp' && Math.random() < 0.12) { const p = K.pt(SH.zzz, rx + rad * 0.3, mv.head.y, rz, 1.4, 0.1, 0.22, WHITE, rgb('#6a7aff'), 1, 0); if (p) { p.vy = 0.45; p.vx = 0.15; p.fadeIn = 0.25; p.rot = 0.2; } }
       // wading: rings spread on the water round a fighter moving through a pond
-      if (mv.wade > 0.05 && Math.hypot(e.vx, e.vy) > 30 && Math.random() < 0.45) { const p = K.pt(SH.ring, rx, -0.05, rz, 0.7, rad * 0.6, rad * 2.2, WHITE, rgb('#e8fbff'), 1.2, 1, 0); if (p) { p.mode = MODE.ground; p.a = 0.55; } }
+      if (mv.wade > 0.05 && Math.hypot(e.vx, e.vy) > 30 && Math.random() < 0.45) { const p = K.pt(SH.ring, rx, mv.gy - 0.05, rz, 0.7, rad * 0.6, rad * 2.2, WHITE, rgb('#e8fbff'), 1.2, 1, 0); if (p) { p.mode = MODE.ground; p.a = 0.55; } }
     });
   }
 
@@ -1210,7 +1211,7 @@ export class Vfx {
       const n = Math.round(60 * dt * P.density + Math.random());
       for (let i = 0; i < n; i++) {
         const x = P.camPos.x + rnd(-10, 10), z = P.camPos.z + rnd(-10, 10);
-        const p = K.pt(SH.ring, x, 0.04, z, 0.3, 0.03, 0.22, WHITE, rgb('#c8dcff'), 1, 1, 0); if (!p) break;
+        const p = K.pt(SH.ring, x, groundY(x, z) + 0.04, z, 0.3, 0.03, 0.22, WHITE, rgb('#c8dcff'), 1, 1, 0); if (!p) break;
         p.mode = MODE.ground; p.a = 0.5; p.ease = 1;
       }
     } else if (w === 'sand' && dt > 0 && Math.random() < dt * 3) K.puff(P.camPos.x + rnd(-9, 9), rnd(0.3, 1.6), P.camPos.z + rnd(-9, 9), 1, rgb('#dcc08e'), rgb('#a8844a'), 0.7, 3.5, 1.1, 0.1);

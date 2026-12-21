@@ -19,6 +19,9 @@ tools/*
 !tools/flowery-convert.py
 !tools/flowery-sheets.py
 !tools/make-arena.mjs
+!tools/lib/
+!tools/sim-terrain.mjs
+!tools/terrain-check.mjs
 !tools/p3d-audit.mjs
 !tools/pack-clips.mjs
 !tools/qa-harness.js

@@ -8,8 +8,10 @@ import type { Prop } from '../../world/props';
 
 /* Shared builder for the arenas cut from the Let's Go map rips (tools/build-maps.mjs): public/world/maps/<id>.glb holds the
    cropped, scaled and merged map (floor + shell, node "map") and a few `prop_*` templates cut from the same map. The map is
-   already a flat 60 x 44 m floor with the origin at its centre; everything that stood on the floor was removed, and the sim's
-   obstacles are drawn from the templates instead, so what you see is what collides. Each arena file supplies the grade. */
+   a 60 x 44 m floor with the origin at its centre; everything that stood on the floor was removed, and the sim's obstacles
+   are drawn from the templates instead, so what you see is what collides. Terrain arenas (Victory Road) keep their ledges,
+   plateaus and ramps: the sim's ground is baked from this very map (tools/make-arena.mjs), and props, pools and grass stand
+   on it (w.heightAt). Each arena file supplies the grade. */
 
 export interface Tpl { obj: Object3D; box: Box3; foot: number }
 

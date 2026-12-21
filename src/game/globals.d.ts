@@ -8,6 +8,8 @@ declare global {
     face: number; aimX: number; aimY: number; aimPitch?: number; aimIdle: number; anim: string; animT: number; animOnce: boolean;
     act: any; lock: number; stun: number; iframes: number; flash: number; dodge: any; dash: any; hidden: number; protect: number;
     hurtT: number; enterT: number; laser: any; flying?: boolean; flyT0?: number; landT?: number; hopT?: number;
+    /** terrain arenas: height (px) of the ground it stands on (z is the lift above it); gv: its fall speed */
+    gz?: number; gv?: number;
   };
   type Mon = {
     set: any; sp: any; level: number; nature: string; ability: string; item: string; moves: any[]; cds: number[];
@@ -60,6 +62,9 @@ declare global {
   function hpScale(L: number): number;
   function meIdx(): number;
   function rayLen(x: number, y: number, ax: number, ay: number, max: number): number;
+  /** battle.js 3D terrain (tools/sim-terrain.mjs): ground height (px) at a sim point, 0 on flat arenas; cliff face there? */
+  function groundAt(x: number, y: number): number;
+  function blockedAt(x: number, y: number): boolean;
   function fxColor(move: any): string;
   function effWeather(): string;
   // the original UI (public/ui/*.js)

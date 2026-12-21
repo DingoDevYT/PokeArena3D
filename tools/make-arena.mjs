@@ -2,13 +2,41 @@
 // Every layout is point-symmetric about the centre so neither spawn has the better side.   node tools/make-arena.mjs
 // The sim reads: w, h, wall, spawns, obstacles (rock = cover / breakable, puddle = soaks, grass = hides), music.
 // Everything else (id, name, desc, preview, and each obstacle's `prop`) is for the 3D side: src/battle/arenas/<id>.ts picks the look.
+// Terrain (ledges, plateaus, ramps): `terrain` is ground height on a 0.5 m grid over the box (tools/lib/terrain.mjs has the
+// format; the sim's rules are in tools/sim-terrain.mjs). A Let's Go rip bakes it from its built map (run tools/build-maps.mjs
+// first); a code-built arena gives a height function here and its 3D ground is raised from the same data. Flat arenas have none.
+// After this, tools/sync-arenas-ui.mjs copies the arenas into public/ui/world3d.js.
 import fs from 'node:fs';
 import path from 'node:path';
+import { grid, encode, bakeGlb, sample, isFlat, ascii } from './lib/terrain.mjs';
 
 const PX = 40, WALL = 160;                          // 4 m wall band round the playable box
 const UNBREAKABLE = 1e9;
+const ROOT = path.resolve(import.meta.dirname, '..');
 
-function arena(meta, HX, HZ, layout) {
+// ---- terrain shapes (metres, arena coordinates: x east, z south, centred on the box) ----
+const sstep = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+const sdRound = (x, z, hx, hz, rr) => { const qx = Math.abs(x) - hx + rr, qz = Math.abs(z) - hz + rr; return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - rr; };
+/** A flat-topped rock shelf h high (rounded rectangle, half sizes hx, hz): cliffs all round but for one ramp running out of
+ *  it from its centre line along (dx, dz), w wide and len long, sloping from the top down to the floor. */
+const shelf = (cx, cz, hx, hz, h, ramp) => (x, z) => {
+  const lx = x - cx, lz = z - cz;
+  let v = sdRound(lx, lz, hx, hz, 1.2) < 0 ? h : 0;
+  if (ramp) {
+    const { dx, dz, w, len } = ramp, edge = Math.abs(dx) * hx + Math.abs(dz) * hz, s = lx * dx + lz * dz - edge, u = Math.abs(-lx * dz + lz * dx);
+    if (u < w / 2 && s > -1 && s < len) v = Math.max(v, h * Math.min(1, 1 - s / len));
+  }
+  return v;
+};
+/** A soft sand dune: a smooth mound h high, an ellipse of radii rx, rz turned by ang (walkable all over). */
+const dune = (cx, cz, rx, rz, h, ang = 0) => (x, z) => {
+  const c = Math.cos(ang), s = Math.sin(ang), lx = (x - cx) * c + (z - cz) * s, lz = -(x - cx) * s + (z - cz) * c;
+  return h * sstep(1, 0.15, Math.hypot(lx / rx, lz / rz));
+};
+/** Point-symmetric terrain from the shapes of one half (each shape also turned 180 degrees about the centre). */
+const terrainOf = (...shapes) => (x, z) => Math.max(0, ...shapes.map((f) => Math.max(f(x, z), f(-x, -z))));
+
+function arena(meta, HX, HZ, layout, terrain) {
   const W = HX * 2 * PX + WALL * 2, H = HZ * 2 * PX + WALL * 2;
   const px = (x, z) => [Math.round(W / 2 + x * PX), Math.round(H / 2 + z * PX)];
   const obstacles = [];
@@ -29,7 +57,9 @@ function arena(meta, HX, HZ, layout) {
     grass: sym((x, z, r) => { const [a, b] = px(x, z); obstacles.push({ kind: 'grass', x: a, y: b, r: r * PX }); }),
   };
   layout(api);
-  return { ...meta, w: W, h: H, wall: WALL, spawns: [px(-22, 0), px(22, 0)], obstacles, weather: '' };
+  const a = { ...meta, w: W, h: H, wall: WALL, spawns: [px(-22, 0), px(22, 0)], obstacles, weather: '' };
+  if (terrain) Object.defineProperty(a, 'make', { value: { HX, HZ, terrain } });   // baked below, not written
+  return a;
 }
 
 const out = [];
@@ -43,22 +73,33 @@ out.push(arena({ id: 'grove', name: 'Sunlit Grove', desc: 'A late-morning cleari
   a.grass(-24, -16, 5); a.grass(-8, 16, 3.5); a.grass(-27, -3, 3);
 }));
 
-out.push(arena({ id: 'shore', name: 'Tidepool Shore', desc: 'Golden-hour beach with sea stacks, driftwood and tide pools. The surf rolls in on the north side.', preview: 'assets/arenas/shore.jpg', music: 'assets/music/sm-trainer.mp3' }, 30, 22, (a) => {
-  a.boulder(-4, 6, 'stack'); a.boulder(-18, -5, 'stack');
-  a.solid(-11, 12, 'stack', 0.9);
-  a.rock(-14, 3, 'rock', 0.75); a.rock(-7, -6, 'rock', 0.75); a.rock(-26, -9, 'rock', 0.75); a.rock(-2, 15, 'rock', 0.75);
-  a.log(-19, -15, 3.4, 0.45, 'driftwood'); a.log(-6, 18, 3, -0.25, 'driftwood');
-  a.pond(-9, -12, 3.2); a.pond(-22, 12, 2.6);
-  a.grass(-26, 17, 4); a.grass(-3, -18, 3.2); a.grass(-27, -2, 2.8);
-}));
+// Terrain: two low sand dunes to fight over and two sandstone shelves (1.5 m, cliffs on three sides, a sand ramp down the fourth)
+out.push(arena({ id: 'shore', name: 'Tidepool Shore', desc: 'Golden-hour beach with sea stacks, driftwood, dunes and tide pools. Sandstone shelves give the high ground; the surf rolls in on the north side.', preview: 'assets/arenas/shore.jpg', music: 'assets/music/sm-trainer.mp3' }, 30, 22, (a) => {
+  a.boulder(-4, 6, 'stack'); a.boulder(-19, -4, 'stack');
+  a.solid(-10.5, 13, 'stack', 0.9);
+  a.rock(-14, 2.5, 'rock', 0.75); a.rock(-6, -6, 'rock', 0.75); a.rock(-26, -9, 'rock', 0.75); a.rock(-2, 15, 'rock', 0.75);
+  a.log(-25, -16, 3.4, 0.45, 'driftwood'); a.log(-6, 18, 3, -0.25, 'driftwood');
+  a.pond(-6.5, -12, 2.8); a.pond(-22, 12, 2.6);
+  a.grass(-26, 17, 4); a.grass(-2, -18.5, 3); a.grass(-27, -2, 2.8);
+}, terrainOf(
+  shelf(-15, -16, 4.2, 3.2, 1.5, { dx: 0, dz: 1, w: 3.4, len: 4.5 }),
+  dune(-15, 8.5, 5.5, 3.8, 1.0, 0.35),
+  dune(-2, -2, 3.4, 2.4, 0.5, -0.6),
+)));
 
-out.push(arena({ id: 'crater', name: 'Ember Crater', desc: 'The floor of a dormant volcano: basalt pillars, glowing fissures and steaming hot springs under a smoky red sky.', preview: 'assets/arenas/crater.jpg', music: 'assets/music/oras-rival.mp3' }, 30, 22, (a) => {
+// Terrain: a basalt rim step (1.3 m) along the north and south edges, two ramps up each
+out.push(arena({ id: 'crater', name: 'Ember Crater', desc: 'The floor of a dormant volcano: a raised basalt rim, pillars, glowing fissures and steaming hot springs under a smoky red sky.', preview: 'assets/arenas/crater.jpg', music: 'assets/music/oras-rival.mp3' }, 30, 22, (a) => {
   a.tree(-10, -8, 'pillar'); a.tree(-17, 9, 'pillar'); a.tree(-25, -13, 'pillar');
   a.boulder(-5, 5, 'basalt'); a.boulder(-20, 6, 'basalt');
   a.rock(-15, -2, 'magma', 0.8); a.rock(-9, 3, 'magma', 0.8); a.rock(-27, 8, 'magma', 0.8); a.rock(-3, -12, 'magma', 0.8);
-  a.pond(0, -14, 3.6); a.pond(-14, 14, 2.8);
-  a.grass(-24, -15, 4.5); a.grass(-8, 16, 3.2); a.grass(-27, -4, 3);
-}));
+  a.pond(0, -13.5, 3.4); a.pond(-14, 14, 2.8);
+  a.grass(-24, -14.5, 3.8); a.grass(-8, 15, 3); a.grass(-27, -4, 3);
+}, terrainOf((x, z) => {
+  const top = -22 + 3.5;                                              // the north rim's edge
+  if (z <= top) return 1.3;
+  for (const [x0, x1] of [[-16, -12], [20, 24]]) if (x > x0 && x < x1 && z < top + 4) return 1.3 * (1 - (z - top) / 4);
+  return 0;
+})));
 
 out.push(arena({ id: 'pass', name: 'Frostpeak Pass', desc: 'A snowbound mountain pass at dusk: frosted pines, ice boulders, meltwater pools and an aurora overhead.', preview: 'assets/arenas/pass.jpg', music: 'assets/music/bw-rival.mp3' }, 30, 22, (a) => {
   a.tree(-12, -7, 'Pine_2'); a.tree(-18, 10, 'Pine_4'); a.tree(-26, -15, 'Pine_1');
@@ -79,13 +120,16 @@ out.push(arena({ id: 'plaza', name: 'Lumiose Plaza', desc: 'An evening city squa
 }));
 
 // ---- Let's Go map rips (tools/build-maps.mjs): the obstacle props name the template cut from the map ----
-out.push(arena({ id: 'victory', name: 'Victory Road', desc: 'The torch-lit sand chamber of Victory Road. Carved stone pillars for cover, cave pools that soak, moss to hide in.', preview: 'assets/arenas/victory.jpg', music: 'assets/music/hgss-kanto-trainer.mp3' }, 30, 22, (a) => {
-  a.solid(-11, -8, 'pillarA', 1.1); a.solid(-17, 7, 'pillarA', 1.1); a.solid(-25, -12, 'pillarA', 1.1);
-  a.boulder(-5, 6, 'pillarB'); a.boulder(-20, 11, 'pillarB');
-  a.rock(-15, -2, 'block', 0.8); a.rock(-8, -4, 'block', 0.8); a.rock(-27, 7, 'block', 0.8); a.rock(-3, -13, 'block', 0.8);
-  a.pond(2, -14, 3.4); a.pond(-14, 15, 2.6);
-  a.grass(-24, -16, 4); a.grass(-8, 16, 3.2); a.grass(-27, -3, 2.8);
-}));
+// Victory Road: real terrain, baked from the map. A Z-shaped sandstone plateau (2.65 m) fills the middle of the chamber, its
+// two wings ramped down toward each spawn; the lower sand floor runs all round it. Cover on both levels, a pool in each of
+// the floor's two little pits, moss on the plateau and in the corners.
+out.push(arena({ id: 'victory', name: 'Victory Road', desc: 'The torch-lit sand chamber of Victory Road: a high sandstone plateau with ramps, carved pillars for cover, cave pools that soak, moss to hide in.', preview: 'assets/arenas/victory.jpg', music: 'assets/music/hgss-kanto-trainer.mp3' }, 30, 22, (a) => {
+  a.solid(-2, -12, 'pillarA', 1.1); a.solid(0, -19.5, 'pillarA', 1.1);
+  a.boulder(-17, -6, 'pillarB');
+  a.rock(-25, -7, 'block', 0.8); a.rock(-12, -14, 'block', 0.8); a.rock(12, -13, 'block', 0.8); a.rock(-3, 4, 'block', 0.8);
+  a.pond(-18, -15.5, 1.7); a.pond(25, -14, 1.8);
+  a.grass(0, 0, 2.6); a.grass(-24, -10.5, 2.6); a.grass(8, 20, 2.4);
+}, { glb: 'victory' }));
 
 out.push(arena({ id: 'plant', name: 'Power Plant', desc: 'The generator hall of an abandoned power plant. Humming generators for cover, oil drums that break, coolant spills that soak.', preview: 'assets/arenas/plant.jpg', music: 'assets/music/xy-rival.mp3' }, 30, 22, (a) => {
   a.solid(-10, -8, 'gen', 1.8); a.solid(-18, 8, 'gen', 1.8); a.solid(-5, 12, 'gen', 1.8);
@@ -101,6 +145,15 @@ out.push(arena({ id: 'tower', name: 'Pokémon Tower', desc: 'The haunted graveya
   a.pond(0, -15, 3.4); a.pond(-13, 15, 2.6);
   a.grass(-25, -16, 4); a.grass(-9, 16, 3); a.grass(-27, -3, 2.6);
 }));
+
+// ground height: baked from the built map (Let's Go rips) or sampled from the layout's shapes; TERRAIN_ASCII=1 prints each
+for (const a of out) {
+  const m = a.make; if (!m) continue;
+  const g = grid(m.HX, m.HZ);
+  const hm = m.terrain.glb ? await bakeGlb(path.join(ROOT, 'public/world/maps', m.terrain.glb + '.glb'), g) : sample(g, m.terrain);
+  if (!isFlat(hm)) a.terrain = encode(hm, g, a);
+  if (process.env.TERRAIN_ASCII) console.log(`${a.id} (# cliff)\n${ascii(hm, g)}`);
+}
 
 const dir = path.resolve(import.meta.dirname, '../src/data');
 fs.writeFileSync(path.join(dir, 'arenas.json'), JSON.stringify(out, null, 1));

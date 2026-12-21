@@ -16,7 +16,7 @@ export const DUST_DARK: RGB = rgb('#7a6040');
 export const ROCK: RGB = rgb('#9a8a72');
 const _q = new Quaternion(), _v = new Vector3(), _y = new Vector3(0, 1, 0);
 
-interface Spike { x: number; z: number; h: number; s: number; t: number; life: number; crystal: boolean; c: RGB; c2: RGB; tilt: number; yaw: number; q: Quaternion }
+interface Spike { x: number; y: number; z: number; h: number; s: number; t: number; life: number; crystal: boolean; c: RGB; c2: RGB; tilt: number; yaw: number; q: Quaternion }
 
 export class Kit {
   readonly P: Particles;
@@ -102,7 +102,7 @@ export class Kit {
     p.wx = sx * w; p.wy = sy * w; p.wz = sz * w;
   }
   /** a lightning strike from the sky */
-  lightning(x: number, z: number, groundY: number, c: RGB, scale = 1) {
+  lightning(x: number, z: number, groundY: number, c: RGB, scale = 1, floor = groundY - 0.1) {
     let px = x + rnd(-0.6, 0.6), pz = z + rnd(-0.6, 0.6), py = 14;
     for (let i = 0; i < 4; i++) {
       const ny = i === 3 ? groundY : py - rnd(3, 4.2), nx = i === 3 ? x : x + rnd(-0.7, 0.7) * (1 - i / 4), nz = i === 3 ? z : z + rnd(-0.7, 0.7) * (1 - i / 4);
@@ -110,8 +110,8 @@ export class Kit {
       if (Math.random() < 0.6) this.bolt(nx, ny, nz, nx + rnd(-1.6, 1.6), ny - rnd(0.8, 2), nz + rnd(-1.6, 1.6), 0.3 * scale, c, 0.16, 2.6);
       px = nx; py = ny; pz = nz;
     }
-    const p = this.pt(SH.pillar, x, 0, z, 0.25, 0.9 * scale, 0.5 * scale, WHITE, c, 2.4); if (p) { p.mode = MODE.pillar; p.asp = 9; p.fadePow = 1; }
-    this.shock(x, z, 0.3, 3.2 * scale, 0.45, c, 2.6);
+    const p = this.pt(SH.pillar, x, floor, z, 0.25, 0.9 * scale, 0.5 * scale, WHITE, c, 2.4); if (p) { p.mode = MODE.pillar; p.asp = 9; p.fadePow = 1; }
+    this.shock(x, z, 0.3, 3.2 * scale, 0.45, c, 2.6, 0, floor + 0.06);
     this.flash(x, groundY + 0.6, z, 1.3 * scale, c, 0.16);
     this.sparks(x, groundY + 0.2, z, 16, 0, 1, 0, 1.1, 8, c, 0.4);
   }
@@ -124,10 +124,10 @@ export class Kit {
     }
   }
   /** spikes jutting from the floor (Stone Edge, Icicle Crash), held then sinking */
-  spike(x: number, z: number, h: number, s: number, crystal: boolean, life: number, c: RGB, c2: RGB = c) {
+  spike(x: number, z: number, h: number, s: number, crystal: boolean, life: number, c: RGB, c2: RGB = c, y = 0) {
     if (this.spikes.length > 40) return;
     const q = new Quaternion();
-    this.spikes.push({ x, z, h, s, t: 0, life, crystal, c, c2, tilt: rnd(-0.35, 0.35), yaw: Math.random() * 6.28, q });
+    this.spikes.push({ x, y, z, h, s, t: 0, life, crystal, c, c2, tilt: rnd(-0.35, 0.35), yaw: Math.random() * 6.28, q });
   }
 
   // ---------------------------------------------------------------- composite recipes
@@ -250,8 +250,8 @@ export class Kit {
       s.q.setFromAxisAngle(_v, s.tilt).multiply(_q);
       if (s.crystal) {
         const st = Math.sin(s.tilt);
-        this.crystals.push(s.x, hh * 0.5 - 0.1, s.z, s.s, Math.max(0.05, (hh * 0.5) / s.s), st * Math.cos(s.yaw), 1, st * Math.sin(s.yaw), OV.crystal, 0, 0.3, 0, s.c, 1.3, 0.4, s.c2, 1, 1);
-      } else this.rocks.push(s.x, hh * 0.5 - 0.15, s.z, s.s, Math.max(0.05, hh / (1.7 * s.s)), s.q, s.c);
+        this.crystals.push(s.x, s.y + hh * 0.5 - 0.1, s.z, s.s, Math.max(0.05, (hh * 0.5) / s.s), st * Math.cos(s.yaw), 1, st * Math.sin(s.yaw), OV.crystal, 0, 0.3, 0, s.c, 1.3, 0.4, s.c2, 1, 1);
+      } else this.rocks.push(s.x, s.y + hh * 0.5 - 0.15, s.z, s.s, Math.max(0.05, hh / (1.7 * s.s)), s.q, s.c);
     }
     L.length = n;
   }

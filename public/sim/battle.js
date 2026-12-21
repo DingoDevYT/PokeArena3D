@@ -1,4 +1,4 @@
-// PokeArena src/battle.js, copied by tools/import-sim.mjs with patches: mega models, 3D body radius, round traps, longer dodge, faster walk, laser speed, laser shoot, shorter hitstop, shorter impact freeze, stuck end, laser reach, laser 3D helpers, laser 3D flow, laser 3D aim, laser 3D hit, laser 3D end, laser 3D clash, terrain tune, terrain core, terrain ent, terrain spawn, terrain move, terrain ground, terrain fainted, terrain settle, terrain bodyV, terrain shot fire, terrain shot home, terrain shot move, terrain shot hit, terrain shot blast, terrain shot end blast, terrain blast, terrain beam fire, terrain beam hit, terrain laser flow, terrain laser reach, terrain laser end, terrain melee, terrain dash, terrain area, terrain gust, terrain trap, terrain hazard, terrain wave fire, terrain wave hit, terrain cpu route, terrain cpu steer, terrain cpu fire, terrain cpu chance, aim helpers, aim laser pitch, aim laser yaw, aim laser origin, aim laser lag, aim shot origin, aim shot height, countdown hold, countdown go, mega timing, mega freeze, mega charge cues, mega end, mega flash cues, balance tune, balance damage, balance cooldown, balance shot speed, balance area radius, balance shot, balance wave, balance beam, balance dash, balance cast range, balance lob lead, balance strike, balance lob radius, balance lob time, balance sweep, balance area time, balance dig, balance melee hop, balance trap landing, balance cpu read, balance cpu windup read, balance cpu lob read, balance cpu shot read, balance cpu volley seen, balance cpu volley dodged, balance ko swap guard, balance cpu dash range, balance cpu strike range, balance cpu wave range, balance cpu lunge range, balance cpu melee range, balance cpu shot range, balance cpu value. Edit the original or the patch list, not this file.
+// PokeArena src/battle.js, copied by tools/import-sim.mjs with patches: mega models, 3D body radius, round traps, longer dodge, faster walk, laser speed, laser shoot, shorter hitstop, shorter impact freeze, stuck end, laser reach, laser 3D helpers, laser 3D flow, laser 3D aim, laser 3D hit, laser 3D end, laser 3D clash, terrain tune, terrain core, terrain ent, terrain spawn, terrain move, terrain ground, terrain fainted, terrain settle, terrain bodyV, terrain shot fire, terrain shot home, terrain shot move, terrain shot hit, terrain shot blast, terrain shot end blast, terrain blast, terrain beam fire, terrain beam hit, terrain laser flow, terrain laser reach, terrain laser end, terrain melee, terrain dash, terrain area, terrain gust, terrain trap, terrain hazard, terrain wave fire, terrain wave hit, terrain cpu route, terrain cpu steer, terrain cpu fire, terrain cpu chance, aim helpers, aim laser pitch, aim laser yaw, aim laser origin, aim laser lag, aim shot origin, aim shot height, countdown hold, countdown go, mega timing, mega freeze, mega charge cues, mega end, mega flash cues, balance tune, balance damage, balance cooldown, balance shot speed, balance area radius, balance shot, balance wave, balance beam, balance dash, balance cast range, balance lob lead, balance strike, balance lob radius, balance lob time, balance sweep, balance area time, balance dig, balance melee hop, balance trap landing, balance cpu read, balance cpu windup read, balance cpu lob read, balance cpu shot read, balance cpu volley seen, balance cpu volley dodged, balance ko swap guard, balance cpu dash range, balance cpu strike range, balance cpu wave range, balance cpu lunge range, balance cpu melee range, balance cpu shot range, balance cpu value, damage dial, damage dial hits and chips, damage dial recoil. Edit the original or the patch list, not this file.
 // Battle simulation: stats, damage, moves, status, field, abilities, items, CPU brain.
 'use strict';
 
@@ -6,7 +6,8 @@
 const TUNE = {
   SPRITE_SCALE: 2,       // mons and their VFX are drawn this many times larger than the arena tiles
   HP_MULT: 7,            // displayed HP = real HP x this
-  FIGHT_SCALE: 0.13,     // fraction of real damage dealt; even 1v1 KO lands around 45-60 s
+  FIGHT_SCALE: 0.13,
+  DMG_SCALE: 0.5,        // every hit and chip in the game (tools/sim-damage.mjs)     // fraction of real damage dealt; even 1v1 KO lands around 45-60 s
   TILE: 24,
   RANGE_MULT: 2.2,       // PMDO ranges are in tiles for a grid game; stretch them for the arena
   STATUS_TURN: 10,       // seconds that stand in for one game "turn" for chip damage and healing
@@ -429,7 +430,10 @@ function heal(m, amt, x, y) {
   return g;
 }
 // Indirect damage (status, weather, recoil, hazards). Magic Guard blocks all of it.
+const calcDamage0 = calcDamage;
+calcDamage = function (att, def, move, opts) { const r = calcDamage0(att, def, move, opts); if (r && r.dmg > 0) r.dmg = Math.max(1, Math.round(r.dmg * TUNE.DMG_SCALE)); return r; };
 function chip(side, m, amt, why) {
+  if (why !== 'self' && why !== 'recoilhit') amt *= TUNE.DMG_SCALE;
   if (m.fainted || amt <= 0) return;
   if (abil(m, 'magicguard') && why !== 'self') return;
   m.hp = Math.max(0, m.hp - Math.round(amt));
@@ -1306,7 +1310,7 @@ function absorbHit(foe, fm, imm, type) {
 function afterHit(side, foe, move, dmg, r, multi) {
   const m = activeMon(side), fm = activeMon(foe), e = side.ent, fe = foe.ent;
   if (move.drain) heal(m, dmg * move.drain[0] / move.drain[1] * (item(m, 'bigroot') ? 1.3 : 1), e.x, e.y);
-  if (move.recoil && !abil(m, 'rockhead')) chip(side, m, dmg * move.recoil[0] / move.recoil[1], 'recoil');
+  if (move.recoil && !abil(m, 'rockhead')) chip(side, m, dmg * move.recoil[0] / move.recoil[1], 'recoilhit');
   if (multi) return;
   if (item(m, 'lifeorb') && !abil(m, 'sheerforce')) chip(side, m, m.maxHp / 10 * TUNE.FIGHT_SCALE * 2, 'recoil');
   if (item(m, 'shellbell')) heal(m, dmg / 8, e.x, e.y);

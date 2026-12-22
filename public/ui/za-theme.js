@@ -261,7 +261,22 @@ portraitTile = function (id, x, y, sz, ring) {
 const zaC = () => VH < 500 || VW < 720;
 // counts screen changes: menus replay their entrance animation once per visit (drawMenu, MenuScene.draw)
 ZA.sceneN = 0;
-{ const set0 = setScene; setScene = function (s) { ZA.sceneN++; return set0(s); }; }
+{ const set0 = setScene; setScene = function (s) { ZA.sceneN++; zaBusy(null); return set0(s); }; }
+// A spinning ring as a DOM element, CSS-animated: it keeps turning on the compositor while the page's thread is blocked
+// (the GPU compiling the arena's shaders behind the loading screen held every canvas frame for seconds). Shown by the
+// loading screen at its bar, hidden on any scene change.
+function zaBusy(at) {
+  let el = document.getElementById('za-busy');
+  if (!at) { if (el) el.style.display = 'none'; return; }
+  if (!el) {
+    el = document.createElement('div'); el.id = 'za-busy';
+    el.style.cssText = 'position:fixed;z-index:5;pointer-events:none;border-radius:50%;box-sizing:border-box;border:3px solid rgba(143,248,255,0.18);border-top-color:#8ff8ff;animation:za-spin 0.8s linear infinite;will-change:transform';
+    const st = document.createElement('style'); st.textContent = '@keyframes za-spin{to{transform:rotate(360deg)}}'; document.head.appendChild(st);
+    document.body.appendChild(el);
+  }
+  const sz = Math.round(at.size);
+  Object.assign(el.style, { display: 'block', left: Math.round(at.x - sz / 2) + 'px', top: Math.round(at.y - sz / 2) + 'px', width: sz + 'px', height: sz + 'px' });
+}
 const zaTouch = () => !!(window.TOUCH && TOUCH.on);
 drawMenu = function (items, state, x, y, w, rowH = 54) {
   const C = zaC(), s = S(), sel = state.sel, now = performance.now(), x0 = x - w / 2;
@@ -457,6 +472,7 @@ LoadingScene = function (cfg) {
     ctx.save(); if (prep) ctx.globalAlpha *= pulse;
     text(prep ? 'Preparing the fighters' : Math.round(f * 100) + '%', VW / 2, by + 44 * s, Math.max(12, 16 * s), '#a8fbff', 'center', null);
     ctx.restore();
+    zaBusy({ x: VW / 2, y: by + (NET.role ? 112 : 84) * s, size: Math.max(18, 24 * s) });
     if (NET.role) text(`Opponent: ${Math.round(NET.peerLoad * 100)}%`, VW / 2, by + 74 * s, Math.max(11, 15 * s), ZA.mute, 'center', null);
   };
   return sc;

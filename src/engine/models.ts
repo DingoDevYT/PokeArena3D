@@ -563,8 +563,15 @@ function liftLoops(scene: Object3D, clips: AnimationClip[]) {
   mixer.stopAllAction(); mixer.uncacheRoot(scene); scene.updateMatrixWorld(true);
 }
 
+/** Free a spawned copy: its own materials (and their blended fade twins) and the textures cloned for it. Battles never
+ *  called this, so every battle left ~40 GPU textures behind. */
 export function disposeModel(m: Model) {
   m.anim.dispose();
-  m.root.traverse((o) => { const mesh = o as Mesh; if (mesh.isMesh) for (const mt of materials(mesh)) { const map = (mt as MeshStandardMaterial).map as Texture | null; map?.dispose(); mt.dispose(); } });
+  const seen = new Set<Material>();
+  m.root.traverse((o) => {
+    const mesh = o as Mesh; if (!mesh.isMesh) return;
+    const all = [...materials(mesh), ...[mesh.userData.fadeMat, mesh.userData.solidMat].flat().filter(Boolean)] as Material[];
+    for (const mt of all) { if (seen.has(mt)) continue; seen.add(mt); ((mt as MeshStandardMaterial).map as Texture | null)?.dispose(); mt.dispose(); }
+  });
   m.root.removeFromParent();
 }

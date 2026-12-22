@@ -1,5 +1,5 @@
 import { Box3, Color, Group, LoopOnce, LoopRepeat, Vector3, type AnimationAction, type Bone, type Object3D, type SkinnedMesh } from 'three/webgpu';
-import { spawnModel, type Model } from '../engine/models';
+import { disposeModel, spawnModel, type Model } from '../engine/models';
 import { setFade } from '../engine/toon';
 import { PX, hex, sx as simX, sy as simY, wx, wz } from '../game/coords';
 import { findBack, findHead, findMouth, type Anchor } from './anchor';
@@ -86,7 +86,11 @@ export class MonView {
     this.model = undefined;
   }
 
-  dispose() { this.root.removeFromParent(); for (const m of this.models.values()) m.anim.dispose(); this.models.clear(); }
+  // every body spawned for this side (team, Megas, the base form a Mega replaced): freed with the battle, GPU textures included
+  private spawned = new Set<Model>();
+  private gone = false;
+  private own(m: Model) { if (this.gone) { disposeModel(m); return m; } this.spawned.add(m); return m; }
+  dispose() { this.gone = true; this.root.removeFromParent(); for (const m of this.spawned) disposeModel(m); this.spawned.clear(); this.models.clear(); this.megaDone.clear(); }
 
   /** Every body this side may show this battle: its team and the Megas built for it (for the pre-battle shader warm-up). */
   bodies(): Model[] { return [...new Set([...this.models.values(), ...[...this.megaDone.values()].filter((m): m is Model => !!m)])]; }
@@ -98,7 +102,7 @@ export class MonView {
   private async modelFor(i: number, m: Mon): Promise<Model> {
     let mod = this.models.get(i);
     if (!mod) {
-      mod = await spawnModel(m.sp.isMega ? m.sp.baseSpecies : m.sp.id);
+      mod = this.own(await spawnModel(m.sp.isMega ? m.sp.baseSpecies : m.sp.id));
       mod.root.visible = false;
       this.root.add(mod.root);
       this.models.set(i, mod);
@@ -387,7 +391,8 @@ export class MonView {
   private prepMega(i: number, id: string): Promise<Model | null> {
     let p = this.megas.get(i);
     if (!p) {
-      p = spawnModel(id).then((mm) => {
+      p = spawnModel(id).then((m0) => {
+        const mm = this.own(m0); if (this.gone) return null;
         // measured and face-rigged now, at load: faceSetup poses the body back to idle, which on the swap frame would cut off
         // the special-attack flourish the Mega picks up from its base form
         mm.root.visible = false; this.root.add(mm.root); measureSpecies(mm); faceSetup(mm);

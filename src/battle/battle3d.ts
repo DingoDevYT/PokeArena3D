@@ -108,6 +108,8 @@ export class Battle3D {
       }
       cam.position.copy(keep); cam.quaternion.copy(q);
       tmp.removeFromParent();
+      // the warm-up copies stay allocated (one per species per session): their render objects keep the compiled pipelines
+      // in three's cache for every later copy, where disposing them would release the pipelines and compile them again
       for (const m of models) m?.anim.dispose();
       for (const id of fresh) this.warmed.add(id);
     }

@@ -446,9 +446,14 @@ LoadingScene = function (cfg) {
     if (cfg.player.avatar && cfg.cpu.avatar) vsCards(VW / 2, VH / 2 - 190 * s, 90 * s, cfg.player, cfg.cpu);
     const bw = Math.min(480 * s, VW - 40), bx = VW / 2 - bw / 2, by = VH / 2 + 4 * s;
     if (cfg.arena && cfg.arena.name) text(cfg.arena.name.toUpperCase(), VW / 2, VH / 2 - 78 * s, Math.max(12, 18 * s), '#a8fbff', 'center', '#000');
-    ZA.track = 4; text('LOADING', VW / 2, VH / 2 - 34 * s, Math.max(16, 26 * s), '#fff', 'center', '#000'); ZA.track = 0;
+    // once everything is loaded the fighters are still being drawn once behind this screen (shader warm-up): say so
+    // rather than sit on a frozen "100%"
+    const prep = sc.started, pulse = 0.6 + 0.4 * Math.sin(performance.now() / 260);
+    ZA.track = 4; text(prep ? 'GET READY' : 'LOADING', VW / 2, VH / 2 - 34 * s, Math.max(16, 26 * s), '#fff', 'center', '#000'); ZA.track = 0;
     zaBar(bx, by, bw, 16 * s + 2, Math.max(0.03, f), ['#8ff8ff', '#1fb8d8'], 0);
-    text(Math.round(f * 100) + '%', VW / 2, by + 44 * s, Math.max(12, 16 * s), '#a8fbff', 'center', null);
+    ctx.save(); if (prep) ctx.globalAlpha *= pulse;
+    text(prep ? 'Preparing the fighters' : Math.round(f * 100) + '%', VW / 2, by + 44 * s, Math.max(12, 16 * s), '#a8fbff', 'center', null);
+    ctx.restore();
     if (NET.role) text(`Opponent: ${Math.round(NET.peerLoad * 100)}%`, VW / 2, by + 74 * s, Math.max(11, 15 * s), ZA.mute, 'center', null);
   };
   return sc;
@@ -723,8 +728,10 @@ BattleScene = function (cfg) {
         if (!m.fainted) hot(x, y, cw, chh, { hover: () => c.sel = i, click: () => { c.sel = i; confirmChoose(); } });
         ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - a) * 30);
         zaGlass(x, y, cw, chh, { r: 16 * s, fill: on ? 'rgba(255,255,255,0.95)' : 'rgba(5,30,80,0.65)', glow: on ? ZA.cyan : null });
-        const im = img(spriteOf(m.sp?.sprite)?.portrait); if (im) { ctx.globalAlpha = a * (m.fainted ? 0.25 : 1); ctx.drawImage(im, x + cw * 0.1, y + 8 * s, cw * 0.8, cw * 0.8); ctx.globalAlpha = a; }
-        text(String(m.sp?.name || '').toUpperCase(), x + cw / 2, y + cw * 0.9 + (C ? 6 : 8 * s), (C ? 11 : Math.max(9, 12 * s)) * Math.min(1, cw / 100), on ? '#06204a' : '#fff', 'center', null);
+        // a fainted one reads as out at a glance: greyed art and a FAINTED tag across it (dimmed colour art looked pickable)
+        const im = img(spriteOf(m.sp?.sprite)?.portrait); if (im) { ctx.globalAlpha = a * (m.fainted ? 0.4 : 1); if (m.fainted) ctx.filter = 'grayscale(1)'; ctx.drawImage(im, x + cw * 0.1, y + 8 * s, cw * 0.8, cw * 0.8); ctx.filter = 'none'; ctx.globalAlpha = a; }
+        if (m.fainted) { ZA.track = 2; text('FAINTED', x + cw / 2, y + cw * 0.5, Math.max(9, 13 * s) * Math.min(1, cw / 100), '#ff8f8f', 'center', '#000'); ZA.track = 0; }
+        text(String(m.sp?.name || '').toUpperCase(), x + cw / 2, y + cw * 0.9 + (C ? 6 : 8 * s), (C ? 11 : Math.max(9, 12 * s)) * Math.min(1, cw / 100), on ? '#06204a' : m.fainted ? '#8a96b0' : '#fff', 'center', null);
         zaBar(x + cw * 0.1, y + chh - 16 * s, cw * 0.8, Math.max(6, 8 * s), clamp(m.hp / m.maxHp, 0, 1), m.fainted ? ['#556', '#445'] : zaHp(m.hp / m.maxHp), 0);
         ctx.restore();
       });

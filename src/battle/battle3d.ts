@@ -74,7 +74,8 @@ export class Battle3D {
       for (const id of (base?.megas ?? []) as string[]) if (window.MEGA_MODELS?.has(id) && (ms === id || (DEX.species[id].requiredMove && (t.moves ?? []).map(toId).includes(toId(DEX.species[id].requiredMove))))) ids.push(id);
     }
     let done = 0;
-    const tick = () => onProgress?.(++done / (ids.length + 1));
+    // files fill the bar to 75%, the shader warm-up below the rest (it sat at 100% for seconds while that ran)
+    const tick = () => onProgress?.((++done / (ids.length + 1)) * 0.75);
     // a different arena replaces the old scenery once the new one is built (the title demo keeps drawing meanwhile)
     const arenaId = cfg.arena?.id ?? 'grove', arenaChanged = arenaId !== this.arenaId;
     if (arenaChanged) {
@@ -99,16 +100,18 @@ export class Battle3D {
       const cam = this.camera.cam, keep = cam.position.clone(), q = cam.quaternion.clone();
       const shots: number[][] = [[fresh.length * 1.5, 3, 12, fresh.length * 1.5, 1, 0]];
       if (arenaChanged || !this.warmed.size) for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; shots.push([0, 4, 0, Math.sin(a) * 10, 1.5, Math.cos(a) * 10]); }
-      for (const s of shots) {
+      for (const [i, s] of shots.entries()) {
         cam.position.set(s[0], s[1], s[2]); cam.lookAt(s[3], s[4], s[5]); cam.updateMatrixWorld();
         this.view.render();
         await this.gpuIdle();
+        onProgress?.(0.75 + 0.25 * (i + 1) / shots.length);
       }
       cam.position.copy(keep); cam.quaternion.copy(q);
       tmp.removeFromParent();
       for (const m of models) m?.anim.dispose();
       for (const id of fresh) this.warmed.add(id);
     }
+    onProgress?.(1);
   }
   private warmed = new Set<string>();
 

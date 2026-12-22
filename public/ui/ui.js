@@ -2,7 +2,7 @@
 // Scenes: title, menu, battle setup, team builder, battle, results. Controller-first, keyboard works too.
 'use strict';
 
-const S = () => Math.min(1, VW / 1400, VH / 800);
+const S = () => Math.min(1.35, VW / 1400, VH / 800);
 function bgFill(top = '#1b1f3a', bottom = '#3a1f3f') {
   const g = ctx.createLinearGradient(0, 0, 0, VH); g.addColorStop(0, top); g.addColorStop(1, bottom);
   ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);

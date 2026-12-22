@@ -445,7 +445,7 @@ MenuScene.draw = function () {
 // Settings: the four option rows plus a Credits row that opens the attribution page (the credits used to be printed over the bottom controls)
 SettingsScene.items = function () {
   // a PC game in a browser tab: fullscreen from the menu (Esc or F11 leaves it; the mouse-aim lock still works in it)
-  const fs = !!document.fullscreenElement, toggleFs = () => { if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); };
+  const fs = !!document.fullscreenElement, toggleFs = () => { if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {}); };
   return [{ label: 'Controls', act: () => { ControlsScene.back = SettingsScene; setScene(ControlsScene); } }, ...settingsItems(),
     ...(document.fullscreenEnabled && !zaTouch() ? [{ label: 'Fullscreen', value: fs ? 'On' : 'Off', cycle: toggleFs, act: toggleFs }] : []),
     { label: 'Credits', act: () => { CreditsScene.back = this; setScene(CreditsScene); } }];

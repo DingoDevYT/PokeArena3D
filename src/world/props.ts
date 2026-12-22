@@ -7,6 +7,7 @@ import {
   texture, vec3, vec4,
 } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 export interface Placement { name: string; x: number; z: number; rot: number; scale: number; tint?: number }
 import { swayNode, withWind } from './wind';
 
@@ -21,7 +22,7 @@ export interface Prop { name: string; parts: Part[]; box: Box3 }
 export type Variant = 'grove' | 'shore' | 'ember' | 'snow' | 'plaza';
 
 export async function loadProps(url: string, variant: Variant = 'grove') {
-  const gltf = await new GLTFLoader().loadAsync(url);
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);   // tools/slim-models.mjs: meshopt, lossless
   const shared = new Map<Material, Material>();
   const props = new Map<string, Prop>();
   for (const root of [...gltf.scene.children]) {

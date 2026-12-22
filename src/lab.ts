@@ -2,6 +2,7 @@
 import { AmbientLight, Box3, Color, DirectionalLight, GridHelper, HemisphereLight, PerspectiveCamera, Scene, Vector3, type Object3D } from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { createRenderer } from './engine/renderer';
 import { SPECIES, spawnModel, p3dClips, type Model } from './engine/models';
@@ -27,7 +28,7 @@ let model: Model | undefined;
 let lastT = performance.now();
 
 if (q.get('glb')) {
-  const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('/draco/'));
+  const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('/draco/')).setMeshoptDecoder(MeshoptDecoder);
   const g = await loader.loadAsync(q.get('glb')!);
   const obj: Object3D = g.scene;
   const s = +(q.get('scale') || 1); obj.scale.setScalar(s);
@@ -59,7 +60,7 @@ if (q.get('glb')) {
   const n = +(q.get('n') ?? 40), cols = +(q.get('cols') ?? 8), page = +(q.get('sv') || 0);
   const stems = Object.keys(idx.files).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).slice(page * n, page * n + n);
   const want = q.get('clip') || 'Idle', t = +(q.get('t') ?? 0.5), turn = +(q.get('turn') ?? 0.5);
-  const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('/draco/'));
+  const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('/draco/')).setMeshoptDecoder(MeshoptDecoder);
   const cells = await Promise.all(stems.map(async (stem, i) => {
     const g = await loader.loadAsync(`/models/${src}/${stem}.glb`);
     if (src === 'p3d') g.animations = p3dClips(g);

@@ -261,7 +261,10 @@ export function quadMaterial(soft = false) {
       .Else(() => { // band: a soft glow strip, even along x (beam sheaths, light shafts)
         f.assign(float(1).sub(abs(y)).mul(smoothstep(1, 0.55, abs(x)))); hard.assign(0); g.assign(f.mul(0.6));
       });
-    // derivatives only out here, in uniform control flow
+    // derivatives only out here, in uniform control flow. The field is clamped first: only its zero crossing matters, and
+    // fields with huge gradients (the flare's rays, divided by a width that shrinks to 0.004 at the quad's edge) made
+    // fwidth so large that the anti-aliasing step gave ~50% coverage far outside the shape: a hard rectangle round it.
+    f.assign(max(f, float(-1)));
     If(g.lessThan(-0.5), () => { g.assign(f); });
     const af = fwidth(f).mul(1.5).add(0.0015), ag = fwidth(g).mul(1.2).add(0.004);
     const cover = mix(f.mul(1.6).clamp(0, 1), smoothstep(af.negate(), af, f), hard);

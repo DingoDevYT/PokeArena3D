@@ -213,6 +213,10 @@ export class Portrait {
     const x0 = pc(X, 0.1), x1 = pc(X, 0.9), y0 = pc(Y, 0.1), y1 = pc(Y, 0.9);
     const share = head.kind === 'body' ? 0.8 : 0.46, asp = rect.w / Math.max(1, rect.h);
     let F = clamp(Math.max((y1 - y0) / share, ((x1 - x0) / share) / asp * 0.85, 0.05), 0.2 * H, 1.25 * H);
+    // the crown (ears, horns, crests, left out of the box so they can't pull the face off centre) still fits under the
+    // tile's top edge: Noivern's ears made a tight close-up of half a face, Garchomp's fin and Goodra's horns were cut.
+    // Widened at most 1.7x, so a giant crest can't shrink the face to nothing.
+    if (head.kind !== 'body' && head.top > 0) F = Math.min(Math.max(F, (head.top + 0.04 * H - (y0 + y1) / 2) / 0.43), F * 1.7, 1.25 * H);
     // the head box's middle 7% of the frame above the tile's middle (eye level reads naturally there), centred across
     this.look.copy(this.rel).add(rootW).addScaledVector(right, (x0 + x1) / 2).addScaledVector(up, (y0 + y1) / 2 - (head.kind === 'body' ? 0 : 0.07 * F));
     // never below the feet: lift the shot until the tile's bottom edge meets the ground under it

@@ -246,7 +246,13 @@ panel = function (x, y, w, h, title, right) {
 avatarTile = function (id, x, y, size, ring) {
   const r = Math.max(5, size * 0.16);
   zaRR(x, y, size, size, r); ctx.fillStyle = '#12407a'; ctx.fill();
-  ctx.save(); zaRR(x + 1.5, y + 1.5, size - 3, size - 3, r); ctx.clip(); drawAvatar(id, x + 1.5, y + 1.5, size - 3); ctx.restore();
+  ctx.save(); zaRR(x + 1.5, y + 1.5, size - 3, size - 3, r); ctx.clip();
+  if (!drawAvatar(id, x + 1.5, y + 1.5, size - 3)) {   // still loading: a faint head-and-shoulders outline, not an empty frame
+    const cx = x + size / 2; ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = Math.max(1.5, size * 0.04);
+    ctx.beginPath(); ctx.arc(cx, y + size * 0.4, size * 0.15, 0, 6.283); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, y + size * 0.95, size * 0.3, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+  }
+  ctx.restore();
   zaRR(x, y, size, size, r); ctx.lineWidth = ring && ring !== '#fff' ? 3 : 1.6; ctx.strokeStyle = zaMap(ring || '#ffffffaa', ZA_STROKE); ctx.stroke();
 };
 portraitTile = function (id, x, y, sz, ring) {
@@ -547,6 +553,7 @@ function zaLineup(x0, y0, pw, yEnd, s, mine, lead, tr) {
     const r = Math.max(5, sz * 0.16), im = img(src);
     zaRR(x, y, sz, sz, r); const g = ctx.createLinearGradient(0, y, 0, y + sz); g.addColorStop(0, '#2a6cc0'); g.addColorStop(1, '#12407a'); ctx.fillStyle = g; ctx.fill();
     if (im) { ctx.save(); zaRR(x + 1.5, y + 1.5, sz - 3, sz - 3, r); ctx.clip(); const k = Math.max(sz / im.naturalWidth, sz / im.naturalHeight) * 1.02; ctx.drawImage(im, x + (sz - im.naturalWidth * k) / 2, y + sz - im.naturalHeight * k, im.naturalWidth * k, im.naturalHeight * k); ctx.restore(); }
+    else { const cx = x + sz / 2; ctx.save(); zaRR(x + 1.5, y + 1.5, sz - 3, sz - 3, r); ctx.clip(); ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = Math.max(1.5, sz * 0.04); ctx.beginPath(); ctx.arc(cx, y + sz * 0.4, sz * 0.15, 0, 6.283); ctx.stroke(); ctx.beginPath(); ctx.arc(cx, y + sz * 0.95, sz * 0.3, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); ctx.restore(); }   // still loading
     zaRR(x, y, sz, sz, r); ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.stroke();
   };
   const row = (y, mons, leadI, right, label, sub, col, avatarId, src) => {

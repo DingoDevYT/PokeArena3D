@@ -438,6 +438,9 @@ const CreditsScene = {
   },
 };
 
+// the player's name beside the YOU tag, unless it is the default "You" (it read "YOU YOU")
+const zaYouName = () => { const n = String(profileName() || '').trim(); return /^you$/i.test(n) ? '' : n.toUpperCase(); };
+
 const _LoadingScene = LoadingScene;
 LoadingScene = function (cfg) {
   const sc = _LoadingScene(cfg); let f = 0;
@@ -528,7 +531,7 @@ function zaLineup(x0, y0, pw, yEnd, s, mine, lead, tr) {
     trainer(right ? x0 + pw - ps : x0, yy, ps, src, avatarId, col);
     mons.slice(0, 6).forEach((m, i) => tile(m, right ? x0 + pw - ps - gap * 2 - step * (i + 1) + gap : x0 + ps + gap * 2 + step * i, yy, i === leadI, i, right));   // the opponent's face the other way
   };
-  row(y0, mine, lead, false, 'YOU', profileName().toUpperCase(), '#7cf0a4', profileAvatar(), null);
+  row(y0, mine, lead, false, 'YOU', zaYouName(), '#7cf0a4', profileAvatar(), null);
   row(y0 + rowH, tr.team, -1, true, tr.name.toUpperCase(), tr.title.toUpperCase(), ZA.pink, null, tr.sprite);
 }
 SetupScene.draw = function () {
@@ -829,7 +832,7 @@ SetupScene.draw = function () {
       const nm = DEX.species[toId(m.species)]?.name || m.species; text(nm.length > 8 ? nm.slice(0, 7) + '.' : nm, x + ps / 2, yy + ps + 9, 10, on ? '#a8fbff' : '#e8f4ff', 'center', null, 'Silkscreen');
     });
   };
-  row('YOU', profileName().toUpperCase(), '#7cf0a4', mine.mons, top + ah + 8, lead);
+  row('YOU', zaYouName(), '#7cf0a4', mine.mons, top + ah + 8, lead);
   row(tr.name.toUpperCase(), tr.title.toUpperCase(), ZA.pink, tr.team, top + ah + 8 + rowH, -1);
   backButton(() => setScene(MenuScene));
 };

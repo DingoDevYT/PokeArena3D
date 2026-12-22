@@ -200,6 +200,7 @@ hint = function (s, y) {
   const sc = S(), fs = Math.max(12, 17 * sc), yy = y ?? VH - Math.max(26, 34 * sc);
   if (zaC()) { ZA.descNow = ''; return; }   // phones: no key hints, no descriptions (they only ever collided with the controls)
   if (ZA.descNow) { text(ZA.descNow, VW / 2, yy, fs, '#fff', 'center', '#000'); ZA.descNow = ''; return; }
+  if (!s || !s.trim()) return;   // nothing to say: no empty pill (a stray dark dot under Controls and Credits)
   const parts = s.split(/(\bleft\/right\b|\b(?:A|B|X|Y|LB|RB|Delete|F2|Enter|Esc)\b)/).filter(Boolean).map(p => HINT_ICONS[p] || p);
   const w = iconRow(parts, 0, -999, Math.max(24, 28 * sc), Math.max(11, 14 * sc), '#fff', 'left', true);
   zaRR(VW / 2 - w / 2 - 18, yy - 17, w + 36, 34, 17); ctx.fillStyle = 'rgba(4,28,72,0.6)'; ctx.fill();

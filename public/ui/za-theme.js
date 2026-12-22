@@ -665,6 +665,9 @@ drawHUD = function () {
     zaRR(x, qy, q, q, 8 * S); ctx.fillStyle = cur ? 'rgba(255,255,255,0.28)' : 'rgba(4,28,72,0.72)'; ctx.fill();
     const tim = img(spriteOf(tm.sp?.sprite)?.portrait);
     if (tim) { ctx.save(); zaRR(x, qy, q, q, 8 * S); ctx.clip(); if (tm.fainted) { ctx.globalAlpha = 0.5; ctx.filter = 'grayscale(1)'; } ctx.drawImage(tim, x + 1, qy + 1, q - 2, q - 2); ctx.restore(); }
+    // a hurt bench Pokemon shows how hurt: a thin HP sliver along the tile's foot (full ones stay clean)
+    const hk = tm.maxHp ? clamp(tm.hp / tm.maxHp, 0, 1) : 1;
+    if (!tm.fainted && hk < 0.999) { const bw = q - 6, bh = Math.max(2, 3 * S); ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(x + 3, qy + q - bh - 3, bw, bh); ctx.fillStyle = hk > 0.5 ? '#4be37a' : hk > 0.2 ? '#ffd23f' : '#ff4f6d'; ctx.fillRect(x + 3, qy + q - bh - 3, Math.max(1, bw * hk), bh); }
     zaRR(x, qy, q, q, 8 * S); ctx.lineWidth = cur ? 3 : 1.5; ctx.strokeStyle = cur ? ZA.cyan : tm.fainted ? 'rgba(255,79,120,0.7)' : 'rgba(255,255,255,0.55)'; ctx.stroke();
     if (!pad && !touch) text(String(i + 1), x + q / 2, qy + q + 8 * S, Math.max(8, 10 * S), '#fff', 'center');
     // touch (touch.js): tap a party tile to swap to it, as the 1-6 keys do (a finger-sized target round the small tile)

@@ -966,6 +966,10 @@ CopyScene.draw = function () {
     text(`${tr.title} ${tr.name}`, x + 14, y + (rh - 4) / 2 + 1, C ? 14 : Math.max(14, 18 * s), '#fff', 'left', null);
     const ps = rh - 12; tr.team.forEach((m, k) => { const im = portrait(toId(m.species)); if (im) ctx.drawImage(im, x + w - 10 - (tr.team.length - k) * (ps + 2), y + 4, ps, ps); });
   });
+  // more teams than fit: say so (the eleventh sat off the bottom with nothing hinting the list scrolls)
+  const more = TRAINERS.length - (off + per), cs = C ? 16 : 18 * s + 4;
+  if (off > 0) ZI.draw(ctx, 'ph-caret-up', VW / 2, top - (C ? 8 : 14 * s), cs, ZA.cyan);
+  if (more > 0) { const yb = top + per * rh + (C ? 4 : 8 * s); ZI.draw(ctx, 'ph-caret-down', VW / 2 - (C ? 34 : 44 * s), yb, cs, ZA.cyan); text(`${more} more`, VW / 2 + 6, yb + 1, C ? 12 : Math.max(11, 14 * s), '#a8fbff', 'center', null); }
   hint('A / click copy   B / right-click back'); backButton(() => setScene(TeamsScene), { top: C });
 };
 

@@ -34,17 +34,24 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
   };
   addEventListener('resize', resize);
   resize();
-  // Dynamic resolution: call once per drawn frame. Sustained frames under ~55 fps drop the render scale (down to 60%),
-  // sustained headroom brings it back. Gaps over 100 ms (tab hidden, a load) are ignored.
-  let last = 0, acc = 0, n = 0, slow = 0, fast = 0;
+  // Dynamic resolution: call once per drawn frame. Sustained frames under ~55 fps drop the render scale (down to 60%);
+  // running at the display's rate again brings it back a step at a time. (It used to wait for 72+ fps, which a 60 Hz
+  // screen never shows: one rough patch - a first-load shader compile, a busy Mega - left the game blurrier for the rest
+  // of the session.) It waits 10 s after a drop before trying higher (30 s if the drop came right after a step up, so a
+  // scale that is truly too heavy doesn't bounce), 8 s between steps up. Gaps over 100 ms (tab hidden, a load) are ignored.
+  let last = 0, acc = 0, n = 0, slow = 0, fast = 0, wait = 8, peak = 0, sec = 0, upAt = -1e9;
   const autoScale = () => {
     const now = performance.now(), dt = now - last; last = now;
     if (dt <= 0 || dt > 100) return;
     acc += dt; n++;
     if (acc < 1000) return;
     const fps = (n * 1000) / acc; acc = 0; n = 0;
-    slow = fps < 55 ? slow + 1 : 0; fast = fps > 72 ? fast + 1 : 0;
-    const next = slow >= 2 ? Math.max(0.6, scale - 0.1) : fast >= 4 ? Math.min(1, scale + 0.05) : scale;
+    // thresholds follow the display: the best rate seen is its refresh (a 50 Hz screen never "fails" at 50 fps)
+    peak = Math.max(peak, fps);
+    slow = fps < Math.min(55, peak * 0.9) ? slow + 1 : 0; fast = fps >= Math.min(57.5, peak * 0.96) ? fast + 1 : 0;
+    let next = scale; sec++;
+    if (slow >= 2) { next = Math.max(0.6, scale - 0.1); wait = sec - upAt < 10 ? 30 : 10; }   // a step up that brought this on: wait longer
+    else if (fast >= wait && scale < 1) { next = Math.min(1, scale + 0.05); upAt = sec; wait = 8; }
     if (next !== scale) { scale = next; slow = fast = 0; resize(); }
   };
   return {

@@ -1,4 +1,4 @@
-// PokeArena src/online.js, copied by tools/import-ui.mjs with patches: own lobby + peer ids. Edit the original or the patch list, not this file.
+// PokeArena src/online.js, copied by tools/import-ui.mjs with patches: own lobby + peer ids, team picker hint. Edit the original or the patch list, not this file.
 // Online play. Matches run peer to peer over WebRTC (PeerJS cloud brokers the handshake; the join code is the peer id).
 // The lobby browser is a retained-message topic on a public MQTT broker. No accounts, no servers of ours. See docs/ONLINE.md.
 // Two data channels per match: 'ctl' (reliable, ordered) for presses, team data, effects and match flow; 'fast' (unordered)

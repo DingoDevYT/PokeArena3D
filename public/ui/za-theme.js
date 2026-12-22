@@ -254,7 +254,14 @@ portraitTile = function (id, x, y, sz, ring) {
   zaRR(x, y, sz, sz, r); ctx.fillStyle = 'rgba(4,34,84,0.6)'; ctx.fill();
   if (ring) { ctx.lineWidth = 1.6; ctx.strokeStyle = zaMap(ring, ZA_STROKE); ctx.stroke(); }
   if (im) ctx.drawImage(im, x + 2, y + 2, sz - 4, sz - 4);
+  else zaBallMark(x + sz / 2, y + sz / 2, sz);   // still streaming in
 };
+// a faint Poke Ball outline: a tile whose picture is still loading reads as loading, not as a missing Pokemon
+function zaBallMark(cx, cy, sz) {
+  const r = sz * 0.26; ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = Math.max(1.5, sz * 0.04);
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.283); ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, r * 0.28, 0, 6.283); ctx.stroke(); ctx.restore();
+}
 
 // ---------- generic vertical menu: dark rounded buttons; the selected one scales up and glows ----------
 // compact = a phone held sideways (or any small window): real-pixel layouts, 12px+ text, 40px+ tap targets, no key hints
@@ -1214,12 +1221,7 @@ SpeciesPicker = function (edit, slot) {
         hot(x, y, w, h, { hover: () => { if (!zaTouch()) st.sel = i; }, click: () => { st.sel = i; choose(ids[i]); }, wheel });
         zaGlass(x, y, w, h, { r: C ? 10 : 14, fill: on ? 'rgba(30,130,210,0.92)' : 'rgba(5,30,80,0.5)', glow: on ? ZA.cyan : null, line: 'rgba(255,255,255,0.2)' });
         const im = portrait(ids[i]), ps = w - (C ? 8 : 14 * u) - (C ? 8 : 16 * u); if (im) ctx.drawImage(im, x + (w - ps) / 2, y + (C ? 3 : 6 * u), ps, ps);
-        else { // still streaming in: a faint Poke Ball outline, so the tile reads as loading rather than empty
-          const cx = x + w / 2, cy = y + (C ? 3 : 6 * u) + ps / 2, r = ps * 0.26;
-          ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = Math.max(1.5, ps * 0.04);
-          ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.283); ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy); ctx.stroke();
-          ctx.beginPath(); ctx.arc(cx, cy, r * 0.28, 0, 6.283); ctx.stroke(); ctx.restore();
-        }
+        else zaBallMark(x + w / 2, y + (C ? 3 : 6 * u) + ps / 2, ps);   // still streaming in
         const nm = sp.name.length > (C ? 8 : 11) ? sp.name.slice(0, C ? 7 : 10) + '.' : sp.name; text(nm, x + w / 2, y + h - (C ? 8 : 12 * u), C ? 9 : Math.round(11 * u), on ? '#fff' : '#dff0ff', 'center', null, 'Silkscreen');
       }
       if (!ids.length) text('No Pokemon match', VW / 2, top + 60, 18, '#fff', 'center', null);

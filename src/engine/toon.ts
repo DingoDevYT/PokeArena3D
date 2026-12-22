@@ -73,20 +73,47 @@ export function toonifyCharacter(root: Object3D, fxOf?: (matName: string) => FxS
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(conv) : conv(mesh.material);
     if (materials(mesh).some((x) => x.userData.fx)) mesh.castShadow = false;
   });
-  // fading needs blending; opaque materials switch to transparent only while fade < 1 (setFade)
-  (fx as ToonFx & { mats: Material[] }).mats = [...made.values()].filter((x) => !x.userData.fx);   // effects are always blended
+  // fading needs blending: the meshes with opaque materials swap to blended twins while fade < 1 (setFade)
+  const meshes: Mesh[] = [];
+  root.traverse((o) => { const mesh = o as Mesh; if (mesh.isMesh && materials(mesh).some((x) => !x.userData.fx && !x.userData.baseTransparent)) meshes.push(mesh); });
+  (fx as FadeFx).meshes = meshes;
   return fx;
 }
 
-/** Opacity for a whole character; flips its opaque materials to blended only while partly faded. */
+type FadeFx = ToonFx & { meshes?: Mesh[]; faded?: boolean };
+const twins = new WeakMap<Material, Material>();
+/** The blended copy of an opaque body material: same nodes and textures, its own compiled pipeline. */
+function twin(m: Material) {
+  if (m.userData.fx || m.userData.baseTransparent) return m;   // effects and glass are always blended
+  let t = twins.get(m);
+  if (!t) {
+    const ud = m.userData; m.userData = {};                    // uniforms in userData: shared, not JSON-copied
+    t = m.clone(); m.userData = ud; t.userData = ud;
+    t.transparent = true;
+    twins.set(m, t);
+  }
+  return t;
+}
+
+/** Opacity for a whole character. While partly faded its opaque meshes draw with blended twins: swapping materials
+ *  keeps both pipelines compiled, where flipping `transparent` rebuilt every shader of the body (the swap-in blink
+ *  flips it 20 times a second: ~90 ms stalls). */
 export function setFade(fx: ToonFx, v: number) {
   if (fx.fade.value === v) return;
   fx.fade.value = v;
-  const want = v < 0.999;
-  for (const m of (fx as ToonFx & { mats: Material[] }).mats ?? []) {
-    const t = want || !!m.userData.baseTransparent;
-    if (m.transparent !== t) { m.transparent = t; m.needsUpdate = true; }
+  const f = fx as FadeFx, want = v < 0.999;
+  if (!!f.faded === want) return;
+  f.faded = want;
+  for (const mesh of f.meshes ?? []) {
+    const u = mesh.userData;
+    if (want) { u.solidMat = mesh.material; u.fadeMat ??= Array.isArray(mesh.material) ? mesh.material.map(twin) : twin(mesh.material); mesh.material = u.fadeMat; }
+    else if (u.solidMat) mesh.material = u.solidMat;
   }
+}
+
+/** Compile a character's blended twins up front (loading screen), so its first fade doesn't stall. */
+export function prepFade(fx: ToonFx) {
+  for (const mesh of (fx as FadeFx).meshes ?? []) mesh.userData.fadeMat ??= Array.isArray(mesh.material) ? mesh.material.map(twin) : twin(mesh.material);
 }
 
 /** Arena props: cel-shaded (so the outline pass inks them) unless outline is false (ground, foliage cards). */

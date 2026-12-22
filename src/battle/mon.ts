@@ -88,6 +88,9 @@ export class MonView {
 
   dispose() { this.root.removeFromParent(); for (const m of this.models.values()) m.anim.dispose(); this.models.clear(); }
 
+  /** Every body this side may show this battle: its team and the Megas built for it (for the pre-battle shader warm-up). */
+  bodies(): Model[] { return [...new Set([...this.models.values(), ...[...this.megaDone.values()].filter((m): m is Model => !!m)])]; }
+
   async preload() {
     await Promise.all([...this.side.team.map((m, i) => this.modelFor(i, m)), ...this.side.team.map((m, i) => { const ms = megaTarget(m); return ms ? this.prepMega(i, ms.id) : null; })]);
   }

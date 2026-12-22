@@ -1,4 +1,4 @@
-import { Group, Scene, Vector3 } from 'three/webgpu';
+import { Group, Scene, Vector3, type Mesh, type Object3D } from 'three/webgpu';
 import type { Renderer, View } from '../engine/renderer';
 import { Input, pollLook, rawSticks } from '../game/input';
 import { PX, sx, sy, wx, wz } from '../game/coords';
@@ -9,6 +9,7 @@ import { Portrait } from './portrait';
 import { Vfx } from './vfx';
 import { groundY } from './terrain';
 import { loadSpecies, spawnModel } from '../engine/models';
+import { prepFade, setFade } from '../engine/toon';
 import roster from '../data/roster.json';
 import hurt from '../data/hurt.json';
 
@@ -92,10 +93,17 @@ export class Battle3D {
       const models = await Promise.all(fresh.map((id) => spawnModel(id).catch(() => null)));
       models.forEach((m, i) => { if (m) { m.root.position.set(i * 3, 0, 0); tmp.add(m.root); } });
       try { await this.R.renderer.compileAsync(this.scene, this.camera.cam); } catch { /* compiles on first draw instead */ }
-      // one real frame for what compileAsync can't see: shadow-depth and ink-outline variants, the post chain
+      // real frames for what compileAsync can't see: shadow-depth and ink-outline variants, the post chain. One at the
+      // bodies, then the arena all round from its centre (scenery behind the first view compiled on the countdown: a
+      // 3 s freeze on a new arena); a yield between shots lets the loading bar move
       const cam = this.camera.cam, keep = cam.position.clone(), q = cam.quaternion.clone();
-      cam.position.set(fresh.length * 1.5, 3, 12); cam.lookAt(fresh.length * 1.5, 1, 0); cam.updateMatrixWorld();
-      this.view.render();
+      const shots: number[][] = [[fresh.length * 1.5, 3, 12, fresh.length * 1.5, 1, 0]];
+      if (arenaChanged || !this.warmed.size) for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; shots.push([0, 4, 0, Math.sin(a) * 10, 1.5, Math.cos(a) * 10]); }
+      for (const s of shots) {
+        cam.position.set(s[0], s[1], s[2]); cam.lookAt(s[3], s[4], s[5]); cam.updateMatrixWorld();
+        this.view.render();
+        await this.gpuIdle();
+      }
       cam.position.copy(keep); cam.quaternion.copy(q);
       tmp.removeFromParent();
       for (const m of models) m?.anim.dispose();
@@ -103,6 +111,39 @@ export class Battle3D {
     }
   }
   private warmed = new Set<string>();
+
+  /* The GPU process compiles the pipelines a draw asks for in order, behind the page; the next call that has to wait on it
+     (any of them, mid-countdown) froze the page until the whole backlog was through: 3-6 s on a fresh load. Awaiting the
+     queue lets that drain while the loading screen still animates. */
+  private gpuIdle() {
+    const d = (this.R.renderer.backend as { device?: { queue: { onSubmittedWorkDone(): Promise<void> } } }).device;
+    return d ? Promise.race([d.queue.onSubmittedWorkDone(), new Promise((r) => setTimeout(r, 10000))]) : Promise.resolve();
+  }
+
+  /* This battle's own copies of the bodies carry their own uniforms, so each builds its node shaders on first draw
+     (~45 per body, ~100 ms a frame at the countdown), and the swap-in blink builds the faded twins. Draw them all once,
+     solid and faded, while the loading screen still covers the canvas. */
+  private warmBodies() {
+    const bodies = this.mons.flatMap((m) => m.bodies()), seen = bodies.map((m) => m.root.visible);
+    for (const m of bodies) { m.root.visible = true; prepFade(m.fx); }
+    // the cameras aren't on their battle poses yet: drawn unculled, so no part of a body is skipped (main view, shadow map)
+    // and with the parts their clips show and hide (Blastoise's cannons, attack-only meshes) shown too
+    const culled: Object3D[] = [], hidden: Object3D[] = [];
+    for (const m of bodies) m.root.traverse((o) => {
+      if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); }
+      if ((o as Mesh).isMesh && !o.visible) { o.visible = true; hidden.push(o); }
+    });
+    // the HUD head-cam draws each body again into its own multisampled tile: its first frame of a body stalled up to 2 s
+    const cams = () => { for (const m of bodies) this.portrait.still(this.R, m, { x: 0, y: 0, w: 64, h: 64 }, 'Normal', 0, 0); };
+    try {
+      this.view.render(); cams();
+      for (const m of bodies) setFade(m.fx, 0.5);
+      this.view.render(); cams();
+    } catch { /* they compile on first draw instead */ }
+    bodies.forEach((m, i) => { setFade(m.fx, 1); m.root.visible = seen[i]; });
+    for (const o of culled) o.frustumCulled = true;
+    for (const o of hidden) o.visible = false;
+  }
 
   attach() {
     const b = B!, gen = ++this.gen;
@@ -118,6 +159,9 @@ export class Battle3D {
       for (const m of this.mons) m.update(0, b);
       this.camera.locked = false;
       this.camera.reset(this.mons[this.me], this.mons[1 - this.me]);
+      this.warmBodies();
+      await this.gpuIdle();
+      if (gen !== this.gen) return;
       this.ready = true; // shaders were warmed by load()
     });
   }

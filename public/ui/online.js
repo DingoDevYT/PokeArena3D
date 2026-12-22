@@ -359,6 +359,7 @@ const OnlineScene = {
       uiBtn(this, 'tup', X(300), Y(104), L(56), L(30), { label: '^', size: L(16), disabled: this.tOff === 0 }, () => wheel(-1));
       uiBtn(this, 'tdn', X(362), Y(104), L(56), L(30), { label: 'v', size: L(16), disabled: this.tOff >= teams.length - vis }, () => wheel(1));
     }
+    if (teams.length < 3) { const y0 = 140 + teams.length * 96, ym = (y0 + 520) / 2; text('More teams you build show up here', X(220), Y(ym - 10), L(15), '#b4c0d8', 'center', null); text('pick which one to bring', X(220), Y(ym + 14), L(13), '#93a0bc', 'center', null); }
     uiBtn(this, 'edit', X(20), Y(530), L(400), L(46), { label: 'EDIT TEAMS', size: L(16) }, () => setScene(TeamsScene));
     text('GOES OUT FIRST', X(20), Y(605), L(14), '#ffde3b', 'left', null);
     team.mons.slice(0, 6).forEach((mn, k) => {

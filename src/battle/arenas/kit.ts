@@ -1,7 +1,7 @@
 import {
   AdditiveBlending, AmbientLight, BackSide, BufferAttribute, BufferGeometry, CircleGeometry, Color, DataTexture, DirectionalLight, DoubleSide, Euler, Float32BufferAttribute,
   Fog, Group, HemisphereLight, InstancedMesh, LinearFilter, Matrix4, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, Object3D, PlaneGeometry, Quaternion,
-  RGBAFormat, Scene, SphereGeometry, SpriteNodeMaterial, UnsignedByteType, Vector3, type Material, type Node,
+  RGBAFormat, Scene, SphereGeometry, SpriteNodeMaterial, UnsignedByteType, Vector3, type Material, type Node, type Texture,
 } from 'three/webgpu';
 import {
   attribute, color, float, fract, mix, mx_noise_float, normalWorld, positionGeometry, positionLocal, positionWorld, sin, smoothstep,
@@ -357,16 +357,31 @@ export function particles(w: World, o: ParticleOpts) {
 }
 
 export function done(w: World, sun: DirectionalLight): ArenaView {
+  // an arena swap freed geometry and materials but not their textures (props, terrain, sky: in material fields and inside
+  // the TSL graphs) nor the sun's 2048^2 shadow map, so every change of arena left ~15 GPU textures behind. A texture an
+  // other scene still uses (the shared toon ramp) is simply uploaded again on its next draw.
+  const texturesOf = (mat: Material, out: Set<Texture>) => {
+    const seenN = new Set<object>();
+    const walk = (n: any) => {   // eslint-disable-line @typescript-eslint/no-explicit-any
+      if (!n || typeof n !== 'object' || seenN.has(n)) return; seenN.add(n);
+      if (n.isTexture) { out.add(n); return; }
+      if (n.isTextureNode && n.value?.isTexture) out.add(n.value);
+      for (const k of Object.keys(n)) { const v = n[k]; if (v && typeof v === 'object' && (v.isNode || v.isTexture || (Array.isArray(v) && v.some((x) => x?.isNode)))) Array.isArray(v) ? v.forEach(walk) : walk(v); }
+    };
+    walk(mat);
+  };
   const dispose = () => {
     w.root.removeFromParent();
-    const seen = new Set<unknown>();
+    const seen = new Set<unknown>(), texs = new Set<Texture>();
     w.root.traverse((o) => {
       const m = o as Mesh;
       (m.userData?.mask as { dispose(): void } | undefined)?.dispose();
       if (m.geometry && !seen.has(m.geometry)) { seen.add(m.geometry); m.geometry.dispose(); }
       const mats = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : [];
-      for (const x of mats) if (!seen.has(x)) { seen.add(x); (x as Material).dispose(); }
+      for (const x of mats) if (!seen.has(x)) { seen.add(x); texturesOf(x as Material, texs); (x as Material).dispose(); }
     });
+    for (const t of texs) t.dispose();
+    sun.shadow.dispose();
   };
   return {
     root: w.root, sun, half: { x: w.HX, z: w.HZ }, soak: w.soak, dispose,

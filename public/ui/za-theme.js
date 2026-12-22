@@ -746,8 +746,9 @@ drawHUD = function () {
   const slot = [0, 0];
   B.callouts.filter(c => c.side >= 0).forEach(c => {
     const sd = B.sides[c.side], mine = c.side === mi0, e = sd && sd.ent; if (!e) return; const p = worldToScreen(e.x, e.y); if (p.x < -900) return;
-    const k = clamp(p.k || 1, 0.8, 1.5) * S, a = clamp(Math.min(c.t * 8, (1.6 - c.t) * 4), 0, 1), up = (mine ? 52 : 74) * k + slot[c.side] * 36 * k; slot[c.side]++;
-    const fs = Math.max(12, 16 * k); ctx.font = `${fs}px Bungee, sans-serif`; ctx.letterSpacing = '0px'; const w = ctx.measureText(c.s).width + 28 * k, h = fs + 12 * k, x = clamp(p.x, w / 2 + 6, VW - w / 2 - 6), y = p.y - up;
+    // the foe's banners stack above its name tag (at 74 they sat right on it, hiding its level and name)
+    const k = clamp(p.k || 1, 0.8, 1.5) * S, a = clamp(Math.min(c.t * 8, (1.6 - c.t) * 4), 0, 1), up = (mine ? 52 : 108) * k + slot[c.side] * 36 * k; slot[c.side]++;
+    const fs = Math.max(12, 16 * k); ctx.font = `${fs}px Bungee, sans-serif`; ctx.letterSpacing = '0px'; const w = ctx.measureText(c.s).width + 28 * k, h = fs + 12 * k, x = clamp(p.x, w / 2 + 6, VW - w / 2 - 6), y = Math.max(h / 2 + 6, p.y - up);
     ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - ZA.ease(c.t * 7)) * 14);
     zaRR(x - w / 2, y - h / 2, w, h, 6 * k); ctx.fillStyle = mine ? '#27b6da' : '#e8456b'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke();
     text(c.s, x, y + 1, fs, '#fff', 'center', null);

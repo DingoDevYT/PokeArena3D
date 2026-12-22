@@ -1539,6 +1539,15 @@ function zaCountdown() {
   ctx.restore();
 }
 { const hud0 = drawHUD; drawHUD = function () { hud0.apply(this, arguments); zaCountdown(); }; }
+// Alt-tab, a click on another window or monitor, a hidden tab: an offline fight pauses itself on the pause menu instead of
+// carrying on unattended (online matches keep running: the other player is still there)
+function zaAutoPause() {
+  if (typeof B === 'undefined' || !B || B.demo || B.over || B.paused || (typeof NET !== 'undefined' && NET.role)) return;
+  const sc = typeof SCENE !== 'undefined' ? SCENE : null; if (!sc || !sc.battle || !sc.pause) return;
+  B.paused = true; sc.pause.sel = 0; sc.pause.arm = -1;
+}
+addEventListener('blur', zaAutoPause);
+document.addEventListener('visibilitychange', () => { if (document.hidden) zaAutoPause(); });
 // The Mega cutscene plays clean, like the games: the HUD (and its head-cam tile) fades out while the sim holds still for
 // the evolution, and back in as the fight resumes
 {

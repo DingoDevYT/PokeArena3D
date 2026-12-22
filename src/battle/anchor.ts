@@ -105,8 +105,11 @@ export function findHead(root: Object3D, spin: Object3D, H: number): Head {
     if (!(sm as unknown as { isMesh?: boolean }).isMesh || !sm.visible) return;
     const pos = sm.geometry.getAttribute('position');
     if (!pos) return;
-    const mat = (Array.isArray(sm.material) ? sm.material[0] : sm.material) as { name?: string } | undefined;
+    const mat = (Array.isArray(sm.material) ? sm.material[0] : sm.material) as { name?: string; userData?: { fx?: string } } | undefined;
     const isEye = EYE_MAT.test(mat?.name ?? '') && !NOT_EYE.test(mat?.name ?? '');
+    // flames and smoke (fxmat.ts) are no part of the head's shape: Ponyta's mane counted as its crown and the head-cam
+    // backed off to fit the fire
+    if (mat?.userData?.fx) return;
     const si = sm.isSkinnedMesh ? sm.geometry.getAttribute('skinIndex') : null, sw = sm.isSkinnedMesh ? sm.geometry.getAttribute('skinWeight') : null;
     if (sm.isSkinnedMesh) sm.skeleton.update();
     const inFam = si && sw ? sm.skeleton.bones.map((b) => fam.has(b)) : null, inCrown = si && sw ? sm.skeleton.bones.map((b) => crown.has(b)) : null;

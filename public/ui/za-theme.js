@@ -262,6 +262,17 @@ portraitTile = function (id, x, y, sz, ring) {
   if (im) ctx.drawImage(im, x + 2, y + 2, sz - 4, sz - 4);
   else zaBallMark(x + sz / 2, y + sz / 2, sz);   // still streaming in
 };
+// a small Poke Ball pip (HUD party counts): red over white, greyed when that Pokemon has fainted, a cyan ring while it's out
+function zaMiniBall(x, y, r, out, cur) {
+  ctx.save(); if (out) ctx.globalAlpha *= 0.5;
+  ctx.beginPath(); ctx.arc(x, y, r, Math.PI, 0); ctx.fillStyle = out ? '#6b7180' : '#ff4f6d'; ctx.fill();
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI); ctx.fillStyle = out ? '#9aa0ad' : '#ffffff'; ctx.fill();
+  ctx.lineWidth = Math.max(1, r * 0.2); ctx.strokeStyle = '#0b1530';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, r * 0.32, 0, 6.283); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.stroke();
+  if (cur) { ctx.lineWidth = Math.max(1.5, r * 0.25); ctx.strokeStyle = ZA.cyan; ctx.beginPath(); ctx.arc(x, y, r + 2.5, 0, 6.283); ctx.stroke(); }
+  ctx.restore();
+}
 // a faint Poke Ball outline: a tile whose picture is still loading reads as loading, not as a missing Pokemon
 function zaBallMark(cx, cy, sz) {
   const r = sz * 0.26; ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = Math.max(1.5, sz * 0.04);
@@ -617,6 +628,12 @@ drawHUD = function () {
   const t = Math.floor(B.time), clock = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`, cw = 118 * S, chh = Math.max(28, 38 * S), tOff = touch ? 64 : 0;
   zaGlass(VW - cw - mg - tOff, mg, cw, chh, { r: chh / 2, fill: 'rgba(4,28,72,0.72)' }); zaClock(VW - cw - mg - tOff + 22 * S, mg + chh / 2, Math.max(7, 9 * S));
   text(clock, VW - mg - tOff - 16 * S, mg + chh / 2 + 1, Math.max(14, 21 * S), '#fff', 'right', null);
+  // the opponent's party, left of the clock: a ball per Pokemon, dim once fainted, ringed while out (nothing showed how
+  // many the other side had left)
+  { const n = foe.team.length, rb = Math.max(5, 8.5 * S), gap = rb * 2 + 5 * S, by = mg + chh / 2, pw = n * gap + 12 * S, px0 = VW - cw - mg - tOff - 8 * S - pw;
+    zaGlass(px0, mg, pw, chh, { r: chh / 2, fill: 'rgba(4,28,72,0.72)' });
+    let bx = px0 + pw - 6 * S - gap / 2;
+    for (let i = n - 1; i >= 0; i--) { const tm = foe.team[i]; zaMiniBall(bx, by, rb, tm.fainted, i === foe.cur && !tm.fainted); bx -= gap; } }
   let fy = mg + chh + 12 * S;
   const fieldPill = (lbl, col) => { const h = Math.max(16, 21 * S); ctx.font = `${h * 0.58}px Bungee, sans-serif`; const w = ctx.measureText(lbl).width + h * 0.9; hudChip(VW - mg - tOff - w, fy, lbl, col, h); fy += h + 6 * S; };
   if (B.field.weather) { const lbl = { sun: 'HARSH SUN', rain: 'RAIN', sand: 'SANDSTORM', snow: 'SNOW' }[B.field.weather]; fieldPill(B.field.weatherT > 1e6 ? lbl : `${lbl} ${Math.ceil(B.field.weatherT)}s`, { sun: '#d4701f', rain: '#2f64b8', sand: '#a68634', snow: '#4a9cb8' }[B.field.weather] || '#555'); }

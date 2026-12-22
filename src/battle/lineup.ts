@@ -1,5 +1,5 @@
 import type { Renderer } from '../engine/renderer';
-import { spawnModel, type Model } from '../engine/models';
+import { disposeModel, spawnModel, type Model } from '../engine/models';
 import { Portrait } from './portrait';
 
 /* The battle setup's team tiles: each Pokemon of both teams as a live head-cam (portrait.ts's shot, idling and blinking on
@@ -32,8 +32,9 @@ export class Lineup {
     return this.cam.still(this.R, m, { x, y, w, h }, type, radius, dt, mirror);
   }
 
-  /** forget models no tile has asked for in 20 s, so a long menu session doesn't hold every species ever shown */
+  /** forget models no tile has asked for in 20 s, so a long menu session doesn't hold every species ever shown (freed with
+   *  their materials and textures: stopping the animation alone left the GPU textures of every team browsed past) */
   private evict(now: number) {
-    for (const [id, s] of this.slots) if (now - s.used > 20000 && s.m) { s.m.anim.dispose(); this.slots.delete(id); }
+    for (const [id, s] of this.slots) if (now - s.used > 20000 && s.m) { disposeModel(s.m); this.slots.delete(id); }
   }
 }

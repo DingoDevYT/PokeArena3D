@@ -33,7 +33,9 @@ type W = Window & { ZA_PORTRAIT_RECT?: Rect | null; ZA_PORTRAIT_LIVE?: boolean; 
 // bodies whose idle holds a wing or arm across the face from the usual front 3/4: filmed from the other front 3/4
 const OTHER_SIDE = new Set(['skarmory']);
 /** A body's head (measured once per model) and which side the head-cam takes. */
-const headOf = (mod: Model): Head => (mod.root.userData.head as Head | undefined) ?? (mod.root.userData.head = Object.assign(findHead(mod.root, mod.spin, mod.height), { side: OTHER_SIDE.has(mod.sp?.id) ? -1 : 1 }));
+// bodies with no head of their own to frame (a star, a clutch of eggs): the whole body, like the head-less rigs
+const WHOLE_BODY = new Set(['staryu', 'starmie', 'exeggcute']);
+const headOf = (mod: Model): Head => (mod.root.userData.head as Head | undefined) ?? (mod.root.userData.head = Object.assign(findHead(mod.root, mod.spin, mod.height, WHOLE_BODY.has(mod.sp?.id)), { side: OTHER_SIDE.has(mod.sp?.id) ? -1 : 1 }));
 
 export class Portrait {
   private cam = new PerspectiveCamera(FOV, 1, 0.02, 80);

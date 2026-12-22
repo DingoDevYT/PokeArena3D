@@ -89,12 +89,13 @@ const EYE_MAT = /Eye|(^|[_\-\s.])eye/, NOT_EYE = /lid|brow|lash/i;
    Pokemon-3D-api *Eye*), which frames every face at the same height, else that box's middle. No head bone (86 HOME
    rigs: Voltorb, Magnemite, Krabby... the body is the head): the whole body (kind 'body') on the spin pivot, so it still
    leans, flips and topples with it. */
-export function findHead(root: Object3D, spin: Object3D, H: number): Head {
+export function findHead(root: Object3D, spin: Object3D, H: number, wholeBody = false): Head {
   root.updateMatrixWorld(true);
   const bones: Bone[] = [];
   root.traverse((o) => { if ((o as Bone).isBone) bones.push(o as Bone); });
   const inv = root.matrixWorld.clone().invert();
-  const head = bones.filter((b) => HEADISH.test(b.name) && !SKIP.test(b.name)).sort((a, b) => a.name.length - b.name.length)[0];
+  // wholeBody: a body whose rig names a limb 'head' (Staryu's top arm) is framed whole, as the head-less rigs are
+  const head = wholeBody ? undefined : bones.filter((b) => HEADISH.test(b.name) && !SKIP.test(b.name)).sort((a, b) => a.name.length - b.name.length)[0];
   const fam = new Set<Bone>();
   const crown = new Set<Bone>(); // the head with its ears, horns and crest: how far up the top of it reaches
   const walk = (b: Object3D, skip: boolean) => { if ((b as Bone).isBone) { skip ||= b !== head && SKIP.test(b.name) && !EYE_MAT.test(b.name); crown.add(b as Bone); if (!skip) fam.add(b as Bone); } for (const c of b.children) walk(c, skip); };

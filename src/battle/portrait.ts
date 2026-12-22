@@ -134,6 +134,7 @@ export class Portrait {
   }
 
   private R?: Renderer['renderer'];
+  private tick = 0;
 
   /* No warm-up pass: drawn cold, every body tested (HOME, Scarlet/Violet, Pokemon-3D-api, Flowery) made its draws on its
      very first head-cam frame, during the send-out flash. (compileAsync can't help anyway: called with a render target
@@ -195,7 +196,8 @@ export class Portrait {
 
     const S = typeof w.zaHudS === 'function' ? w.zaHudS() : rect.w / 92;
     this.u.flip.value = 0;
-    this.pass(R, mod, rect, 18 * S);
+    this.tick = (this.tick + 1) % 2;
+    this.pass(R, mod, rect, 18 * S, snap || this.tick === 0 || m.fainted || this.hurtK > 0);
     w.ZA_PORTRAIT_LIVE = this.live = true;
     return true;
   }
@@ -245,9 +247,15 @@ export class Portrait {
     this.cam.updateProjectionMatrix();
   }
   /** The two draws: the body alone into the target, then the target onto the canvas inside rect (rounded by radius CSS px). */
-  private pass(R: Renderer['renderer'], mod: Model, rect: Rect, radius: number) {
-    // ---- 1: the Pokemon into the tile-sized target
+  private pass(R: Renderer['renderer'], mod: Model, rect: Rect, radius: number, redraw = true) {
+    // ---- 1: the Pokemon into the tile-sized target (the HUD's in-battle tile skips this every other frame: step 2 shows
+    // the last picture again, half the head-cam's cost for a small tile at 30 fps)
     const pr = R.getPixelRatio(), cw = Math.round(rect.w * pr), ch = Math.round(rect.h * pr);
+    if (redraw || cw !== this.lastW || ch !== this.lastH) { this.lastW = cw; this.lastH = ch; this.shoot(R, mod, rect); }
+    this.composite(R, rect, radius, pr, cw, ch);
+  }
+  private lastW = 0; private lastH = 0;
+  private shoot(R: Renderer['renderer'], mod: Model, rect: Rect) {
     this.thick.value = 3.0 / rect.h; // ~1.5 CSS px of ink, a touch heavier than the main view's: the tile is small
     const fade = mod.fx.fade.value;
     mod.fx.fade.value = 1;           // the head-cam keeps a downed or blinking body solid
@@ -268,7 +276,8 @@ export class Portrait {
       this.rig.removeFromParent();
       mod.fx.fade.value = fade;
     }
-
+  }
+  private composite(R: Renderer['renderer'], rect: Rect, radius: number, pr: number, cw: number, ch: number) {
     // ---- 2: onto the canvas, inside the tile only
     this.u.show.value = this.draws > 0 ? 1 : 0;
     this.u.size.value.set(cw, ch); this.u.radius.value = radius * pr;

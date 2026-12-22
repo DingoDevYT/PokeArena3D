@@ -98,7 +98,7 @@ const TitleScene = {
     // portraits slide in from the edges and settle
     const p = ease3(t / 0.4), PW = Math.min(VW * 0.3, VH * 0.5), bob = Math.sin(t * 3) * 3 * s;
     sps.forEach((sp, k) => {
-      const im = portrait(sp.id), x = k ? lerp(VW + PW, VW - PW - VW * 0.08, p) : lerp(-PW * 2, VW * 0.08, p), y = VH * 0.43 - PW * 0.5 + bob * (k ? -1 : 1);
+      const im = portrait(sp.id), x = k ? lerp(VW + PW, VW - PW - VW * 0.08, p) : lerp(-PW * 2, VW * 0.08, p), y = Math.max(VH * 0.43 - PW * 0.5, VH * 0.13 + 100 * Math.min(1, VW / 1100, VH / 620)) + bob * (k ? -1 : 1);
       if (im) { ctx.fillStyle = '#00000055'; ctx.fillRect(x + 6 * s, y + 6 * s, PW, PW); ctx.drawImage(im, x, y, PW, PW); ctx.strokeStyle = '#fff'; ctx.lineWidth = 4 * s; ctx.strokeRect(x, y, PW, PW); }
       const nx = x + PW / 2, ny = y + PW + 30 * s;
       text(sp.name.toUpperCase(), nx, ny, 34 * s, '#fff', 'center', '#000');

@@ -141,7 +141,7 @@ export class TPSCamera {
   orbit(dt: number, a: MonView, b: MonView) {
     this.orbitT = (this.orbitT ?? 0) + dt;
     const pa = a.root.position, pb = b.root.position, mid = this.tmp.copy(pa).add(pb).multiplyScalar(0.5);
-    const d = Math.hypot(pb.x - pa.x, pb.z - pa.z), r = 4.5 + d * 0.75, g0 = (a.gy + b.gy) / 2, h = g0 + 1.4 + d * 0.12 + Math.max(a.height, b.height) * 0.3;
+    const d = Math.hypot(pb.x - pa.x, pb.z - pa.z), r = Math.min(15, 4.5 + d * 0.75), g0 = (a.gy + b.gy) / 2, h = g0 + 1.4 + d * 0.12 + Math.max(a.height, b.height) * 0.3;
     // film from whichever side of the pair has the clearer view (rocks and trees between the lens and the fight)
     const at = (flip: number) => { const s = Math.atan2(pb.x - pa.x, pb.z - pa.z) + flip * Math.PI / 2 + Math.sin(this.orbitT! * 0.12) * 0.5; const x = mid.x + Math.sin(s) * r, z = mid.z + Math.cos(s) * r; return new Vector3(x, Math.max(h, groundY(x, z) + 0.8), z); };
     const blocked = (p: Vector3) => {
@@ -158,11 +158,23 @@ export class TPSCamera {
     const cur = at(this.orbitSide), other = at(-this.orbitSide);
     if (blocked(cur) > 0.3 && blocked(other) < blocked(cur) * 0.5) { this.orbitSide = -this.orbitSide; this.orbitInit = false; }
     const want = at(this.orbitSide);
+    // stay over the arena: with the pair at opposite ends (the opening clash) the orbit backed out ~30 m, into the
+    // plaza's buildings and the grove's trees, and the title opened on a wall. At most 15 m out and within 2 m of the
+    // floor's edge, the lens widens instead to hold both fighters.
+    const ar = B?.arena as { w: number; h: number } | undefined;
+    if (ar) {
+      const hx = ar.w / 2 / PX + 2, hz = ar.h / 2 / PX + 2;
+      want.x = Math.max(-hx, Math.min(hx, want.x)); want.z = Math.max(-hz, Math.min(hz, want.z));
+      want.y = Math.max(want.y, groundY(want.x, want.z) + 0.8);
+    }
+    const D = Math.max(1, Math.hypot(want.x - mid.x, want.z - mid.z)), half = Math.atan((d / 2 + 2.5) / D);
+    const fovWant = Math.min(78, Math.max(this.baseFov, (2 * Math.atan(Math.tan(half) / Math.max(0.5, this.cam.aspect)) * 180) / Math.PI));
     const k = dt >= 1 || !this.orbitInit ? 1 : 1 - Math.exp(-dt * 2.5);
     this.orbitInit = true;
     this.pos.lerp(want, k); this.look.lerp(mid.setY(g0 + Math.max(a.height, b.height) * 0.45), k);
     this.cam.position.copy(this.pos); this.cam.lookAt(this.look);
-    if (this.cam.fov !== this.baseFov) { this.cam.fov = this.baseFov; this.cam.updateProjectionMatrix(); }
+    const fov = this.cam.fov + (fovWant - this.cam.fov) * k;
+    if (Math.abs(fov - this.cam.fov) > 1e-3) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
     this.yaw = Math.atan2(this.look.x - this.pos.x, this.look.z - this.pos.z);
   }
   private orbitT?: number;

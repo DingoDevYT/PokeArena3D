@@ -30,6 +30,11 @@ type W = Window & { ZA_PORTRAIT_RECT?: Rect | null; ZA_PORTRAIT_LIVE?: boolean; 
    No shadows, no bloom, nothing allocated per frame. The camera holds a fixed 3/4 angle to the body's facing and frames
    the head (anchor.ts findHead) by its size, eased so idle bobbing and aim turns don't jitter. On a faint it follows the
    topple part-way, then holds on the downed head, greyed out. */
+// bodies whose idle holds a wing or arm across the face from the usual front 3/4: filmed from the other front 3/4
+const OTHER_SIDE = new Set(['skarmory']);
+/** A body's head (measured once per model) and which side the head-cam takes. */
+const headOf = (mod: Model): Head => (mod.root.userData.head as Head | undefined) ?? (mod.root.userData.head = Object.assign(findHead(mod.root, mod.spin, mod.height), { side: OTHER_SIDE.has(mod.sp?.id) ? -1 : 1 }));
+
 export class Portrait {
   private cam = new PerspectiveCamera(FOV, 1, 0.02, 80);
   // one fixed size, never resized: three kept drawing into the old extent for a while after a setSize (the shot came out
@@ -146,7 +151,7 @@ export class Portrait {
     if (mod !== this.model) {
       this.model = mod; snap = true; this.faintT = -1;
       if (!mod.root.userData.portrait) { mod.root.userData.portrait = true; mod.root.traverse((o: Object3D) => o.layers.enable(PORTRAIT_LAYER)); }
-      this.head = (mod.root.userData.head as Head | undefined) ?? (mod.root.userData.head = findHead(mod.root, mod.spin, mod.height));
+      this.head = headOf(mod);
     }
     const type = (m.sp?.types?.[0] ?? 'Normal') as string;
     if (type !== this.type) { this.type = type; this.tint(type); }
@@ -202,7 +207,8 @@ export class Portrait {
      alike. Then the floor: the shot never reaches below the feet, so nothing floats in an empty tile (the head sits lower
      instead). A Pokemon that is all head (no head bone) is framed whole. */
   private aim(head: Head, H: number, rootW: Vector3, rect: Rect) {
-    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), lx = Math.sin(AZ) * Math.cos(EL), lz = Math.cos(AZ) * Math.cos(EL);
+    const side = (head as Head & { side?: number }).side ?? 1;   // the other front 3/4 for bodies that hide their face (OTHER_SIDE)
+    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), lx = side * Math.sin(AZ) * Math.cos(EL), lz = Math.cos(AZ) * Math.cos(EL);
     this.dir.set(lx * cy + lz * sy, Math.sin(EL), -lx * sy + lz * cy);                 // toward the camera
     const right = this.tmpA2.crossVectors(this.tmpB2.copy(this.dir).negate(), UP).normalize(), up = this.tmpB2.crossVectors(right, this.tmpC2.copy(this.dir).negate());
     // the head's extent across and up the view, about its anchor
@@ -284,7 +290,7 @@ export class Portrait {
     if (rect.w < 8 || rect.h < 8) return false;
     const R = (this.R = Rn.renderer);
     if (!mod.root.userData.portrait) { mod.root.userData.portrait = true; mod.root.traverse((o: Object3D) => o.layers.enable(PORTRAIT_LAYER)); }
-    const head = (mod.root.userData.head as Head | undefined) ?? (mod.root.userData.head = findHead(mod.root, mod.spin, mod.height));
+    const head = headOf(mod);
     if (type !== this.type) { this.type = type; this.tint(type); }
     mod.root.updateMatrixWorld(true);
     const rootW = this.tmpA.setFromMatrixPosition(mod.root.matrixWorld);

@@ -426,7 +426,10 @@ MenuScene.draw = function () {
 };
 // Settings: the four option rows plus a Credits row that opens the attribution page (the credits used to be printed over the bottom controls)
 SettingsScene.items = function () {
+  // a PC game in a browser tab: fullscreen from the menu (Esc or F11 leaves it; the mouse-aim lock still works in it)
+  const fs = !!document.fullscreenElement, toggleFs = () => { if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); };
   return [{ label: 'Controls', act: () => { ControlsScene.back = SettingsScene; setScene(ControlsScene); } }, ...settingsItems(),
+    ...(document.fullscreenEnabled && !zaTouch() ? [{ label: 'Fullscreen', value: fs ? 'On' : 'Off', cycle: toggleFs, act: toggleFs }] : []),
     { label: 'Credits', act: () => { CreditsScene.back = this; setScene(CreditsScene); } }];
 };
 SettingsScene.draw = function () {
@@ -436,7 +439,7 @@ SettingsScene.draw = function () {
   drawMenu(this.items(), this.st, VW / 2, y0, w, 64);
   hint(''); backButton(() => setScene(this.back || MenuScene), { top: C });
 };
-ZA_DESC.Credits = 'Who made the icons and models.'; ZA_DESC['Controls'] = 'See every button and key.';
+ZA_DESC.Credits = 'Who made the icons and models.'; ZA_DESC['Controls'] = 'See every button and key.'; ZA_DESC.Fullscreen = 'Fill the whole screen. Esc or F11 leaves it.';
 const ZA_CREDITS = [
   ['ICONS', 'game-icons.net (CC BY 3.0) \u00B7 Phosphor Icons (MIT) \u00B7 Pok\u00E9mon type icons by duiker101'],
   ['MODELS (CC BY)', '"Fountain" by Poly by Google \u00B7 "Parasol" by Zsky \u00B7 "Red/White Beach Umbrella" and "Orange Chaise Lounge Chair" by S. Paul Michael'],

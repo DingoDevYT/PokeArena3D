@@ -1571,6 +1571,8 @@ function zaCountdown() {
   ctx.restore();
 }
 { const hud0 = drawHUD; drawHUD = function () { hud0.apply(this, arguments); zaCountdown(); }; }
+// Setup: the difficulty reads like the other values ("Champion (default)", not "champion (default)")
+{ const items0 = SetupScene.items; SetupScene.items = function () { const it = items0.apply(this, arguments); for (const x of it) if (x.label === 'Difficulty' && typeof x.value === 'string') x.value = x.value.replace(/^./, (c) => c.toUpperCase()); return it; }; }
 // Alt-tab, a click on another window or monitor, a hidden tab: an offline fight pauses itself on the pause menu instead of
 // carrying on unattended (online matches keep running: the other player is still there)
 function zaAutoPause() {

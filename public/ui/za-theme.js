@@ -454,6 +454,8 @@ const CreditsScene = {
 };
 
 // the player's name beside the YOU tag, unless it is the default "You" (it read "YOU YOU")
+// a Mega / Primal as the games name it: "Mega Charizard X", not the data's "Charizard-Mega-X"
+const zaName = (sp) => { const n = String(sp?.name || ''), m = n.match(/^(.+?)-(Mega|Primal)(?:-([XY]))?$/); return m ? m[2] + ' ' + m[1] + (m[3] ? ' ' + m[3] : '') : n; };
 const zaYouName = () => { const n = String(profileName() || '').trim(); return /^you$/i.test(n) ? '' : n.toUpperCase(); };
 
 const _LoadingScene = LoadingScene;
@@ -618,7 +620,7 @@ drawHUD = function () {
   const ix = px + P + (touch ? 8 : 12 * S), th = touch ? Math.round(18 * kT) : Math.max(16, 21 * S);
   let tx = ix; tx += hudChip(tx, py + (touch ? 0 : 2 * S), `Lv.${m.level}`, 'rgba(4,28,72,0.85)', th);
   for (const ty of typesOf(m)) { if (touch) { zaTypeBadge(ty, tx + th / 2, py + th / 2, th); tx += th + 4; } else tx += hudChip(tx, py + 2 * S, ty.toUpperCase(), TYPE_COLOR[ty], th); }
-  const name = (m.sp.name + (m.vol.as ? ` (${m.vol.as})` : '')).toUpperCase();
+  const name = (zaName(m.sp) + (m.vol.as ? ` (${m.vol.as})` : '')).toUpperCase();
   const fr = clamp(m.hp / m.maxHp, 0, 1); me.hpShow = me.hpShow === undefined ? fr : lerp(me.hpShow, fr, 0.08);
   if (touch) {
     text(name, ix, py + th + Math.round(11 * kT), Math.round(15 * kT), '#fff', 'left', '#000');
@@ -697,7 +699,7 @@ drawHUD = function () {
     const k = clamp(fp.k || 1, 0.8, 1.5) * S * 1.3, w = Math.max(110, 120 * k), x = cl.x, y = cl.y - 26 * k - (cl.out ? 0 : 0);
     ctx.save(); ctx.globalAlpha = fe.hidden ? 0.4 : 1;
     const lvw = hudChip(x - w / 2, y - 32 * k, `Lv.${fm.level}`, 'rgba(4,28,72,0.85)', Math.max(14, 17 * k));
-    text(fm.sp.name.toUpperCase(), x - w / 2 + lvw + 2, y - 32 * k + Math.max(7, 8.5 * k), Math.max(12, 15 * k), '#fff', 'left', '#000');
+    text(zaName(fm.sp).toUpperCase(), x - w / 2 + lvw + 2, y - 32 * k + Math.max(7, 8.5 * k), Math.max(12, 15 * k), '#fff', 'left', '#000');
     const ffr = clamp(fm.hp / fm.maxHp, 0, 1); foe.hpShow = foe.hpShow === undefined ? ffr : lerp(foe.hpShow, ffr, 0.08);
     zaBar(x - w / 2, y - 12 * k, w, Math.max(6, 8 * k), ffr, ffr > 0.5 ? ['#ff8aa6', '#e8456b'] : ['#ff8aa6', '#d92b4b'], foe.hpShow);
     if (cl.out) { const a = Math.atan2(fp.y - cl.y, fp.x - cl.x); ctx.translate(x, y + 20 * k); ctx.rotate(a); ZI.draw(ctx, 'ph-caret-right', 0, 0, 26 * k, ZA.pink); }
@@ -750,7 +752,7 @@ BattleScene = function (cfg) {
         // a fainted one reads as out at a glance: greyed art and a FAINTED tag across it (dimmed colour art looked pickable)
         const im = img(spriteOf(m.sp?.sprite)?.portrait); if (im) { ctx.globalAlpha = a * (m.fainted ? 0.4 : 1); if (m.fainted) ctx.filter = 'grayscale(1)'; ctx.drawImage(im, x + cw * 0.1, y + 8 * s, cw * 0.8, cw * 0.8); ctx.filter = 'none'; ctx.globalAlpha = a; }
         if (m.fainted) { ZA.track = 2; text('FAINTED', x + cw / 2, y + cw * 0.5, Math.max(9, 13 * s) * Math.min(1, cw / 100), '#ff8f8f', 'center', '#000'); ZA.track = 0; }
-        text(String(m.sp?.name || '').toUpperCase(), x + cw / 2, y + cw * 0.9 + (C ? 6 : 8 * s), (C ? 11 : Math.max(9, 12 * s)) * Math.min(1, cw / 100), on ? '#06204a' : m.fainted ? '#8a96b0' : '#fff', 'center', null);
+        text(zaName(m.sp).toUpperCase(), x + cw / 2, y + cw * 0.9 + (C ? 6 : 8 * s), (C ? 11 : Math.max(9, 12 * s)) * Math.min(1, cw / 100), on ? '#06204a' : m.fainted ? '#8a96b0' : '#fff', 'center', null);
         zaBar(x + cw * 0.1, y + chh - 16 * s, cw * 0.8, Math.max(6, 8 * s), clamp(m.hp / m.maxHp, 0, 1), m.fainted ? ['#556', '#445'] : zaHp(m.hp / m.maxHp), 0);
         ctx.restore();
       });
@@ -1526,3 +1528,18 @@ function zaCountdown() {
   ctx.restore();
 }
 { const hud0 = drawHUD; drawHUD = function () { hud0.apply(this, arguments); zaCountdown(); }; }
+// The Mega cutscene plays clean, like the games: the HUD (and its head-cam tile) fades out while the sim holds still for
+// the evolution, and back in as the fight resumes
+{
+  const hud1 = drawHUD; let k = 1, last = performance.now();
+  drawHUD = function () {
+    const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const cine = !!(typeof B !== 'undefined' && B && B.mega && !B.mega.done && !B.demo);
+    k = cine ? Math.max(0, k - dt / 0.25) : Math.min(1, k + dt / 0.45);
+    if (k < 0.6) window.ZA_PORTRAIT_RECT = null;
+    if (k <= 0.001) return;
+    ctx.save(); ctx.globalAlpha *= k;
+    try { hud1.apply(this, arguments); } finally { ctx.restore(); }
+    if (k < 0.6) window.ZA_PORTRAIT_RECT = null;
+  };
+}

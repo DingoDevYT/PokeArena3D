@@ -5,6 +5,7 @@ import { PX, sx, sy, wx, wz } from '../game/coords';
 import { buildArena, type ArenaView } from './arena';
 import { TPSCamera } from './camera';
 import { MonView } from './mon';
+import { TrainerModel, TrainerView, loadTrainer, trainerFor } from './trainer';
 import { Portrait } from './portrait';
 import { Vfx } from './vfx';
 import { groundY } from './terrain';
@@ -28,6 +29,8 @@ export class Battle3D {
   view!: View;
   arena?: ArenaView;
   readonly mons: MonView[] = [];
+  /** each side's trainer at the arena edge (trainer.ts) */
+  readonly trainers: TrainerView[] = [];
   /** the HUD head-cam (portrait.ts), drawn after the main view */
   readonly portrait = new Portrait();
   vfx?: Vfx;
@@ -73,9 +76,11 @@ export class Battle3D {
       const base = DEX.species[toId(t.species)], ms = DEX.items[toId(t.item ?? '')]?.megaStone;
       for (const id of (base?.megas ?? []) as string[]) if (window.MEGA_MODELS?.has(id) && (ms === id || (DEX.species[id].requiredMove && (t.moves ?? []).map(toId).includes(toId(DEX.species[id].requiredMove))))) ids.push(id);
     }
+    // the two trainers (the same pick attach() makes from the sides)
+    const tp = trainerFor({ ...cfg.player }), tids = [tp, trainerFor({ ...cfg.cpu }, tp)];
     let done = 0;
     // files fill the bar to 75%, the shader warm-up below the rest (it sat at 100% for seconds while that ran)
-    const tick = () => onProgress?.((++done / (ids.length + 1)) * 0.75);
+    const tick = () => onProgress?.((++done / (ids.length + tids.length + 1)) * 0.75);
     // a different arena replaces the old scenery once the new one is built (the title demo keeps drawing meanwhile)
     const arenaId = cfg.arena?.id ?? 'grove', arenaChanged = arenaId !== this.arenaId;
     if (arenaChanged) {
@@ -84,15 +89,17 @@ export class Battle3D {
       void Promise.all([old, this.arenaP]).then(([o, n]) => { if (o && o !== n) o.dispose(); }, () => {});
     }
     const mine = this.arenaP!;
-    await Promise.all([mine.then((a) => { if (mine === this.arenaP) this.arena = a; tick(); }), ...ids.map((id) => loadSpecies(id).catch(() => null).then(tick))]);
+    await Promise.all([mine.then((a) => { if (mine === this.arenaP) this.arena = a; tick(); }), ...ids.map((id) => loadSpecies(id).catch(() => null).then(tick)), ...tids.map((id) => loadTrainer(id).catch(() => null).then(tick))]);
     this.vfx ??= new Vfx(this.scene, this.mons, this.view);
     // warm the shader pipelines for the arena, the effects and one body of every species now, behind the loading bar
     // (each copy's materials compile to the same pipelines), so attach() and the first frames have nothing left to build
-    const fresh = ids.filter((id) => !this.warmed.has(id));
-    if (fresh.length || !this.warmed.size || arenaChanged) {
+    const fresh = ids.filter((id) => !this.warmed.has(id)), freshT = [...new Set(tids)].filter((id) => !this.warmed.has('trainer:' + id));
+    if (fresh.length || freshT.length || !this.warmed.size || arenaChanged) {
       const tmp = new Group(); this.scene.add(tmp);
       const models = await Promise.all(fresh.map((id) => spawnModel(id).catch(() => null)));
       models.forEach((m, i) => { if (m) { m.root.position.set(i * 3, 0, 0); tmp.add(m.root); } });
+      const tms = await Promise.all(freshT.map((id) => TrainerModel.spawn(id).catch(() => null)));
+      tms.forEach((m, i) => { if (m) { m.root.position.set(-2 - i * 1.5, 0, 0); tmp.add(m.root); } });
       try { await this.R.renderer.compileAsync(this.scene, this.camera.cam); } catch { /* compiles on first draw instead */ }
       // real frames for what compileAsync can't see: shadow-depth and ink-outline variants, the post chain. One at the
       // bodies, then the arena all round from its centre (scenery behind the first view compiled on the countdown: a
@@ -112,6 +119,7 @@ export class Battle3D {
       // in three's cache for every later copy, where disposing them would release the pipelines and compile them again
       for (const m of models) m?.anim.dispose();
       for (const id of fresh) this.warmed.add(id);
+      for (const id of freshT) this.warmed.add('trainer:' + id);
     }
     onProgress?.(1);
   }
@@ -135,6 +143,8 @@ export class Battle3D {
      solid and faded, while the loading screen still covers the canvas. */
   private warmBodies() {
     const bodies = this.mons.flatMap((m) => m.bodies()), seen = bodies.map((m) => m.root.visible);
+    const people = this.trainers.flatMap((t) => (t.model ? [t.model.root] : []));
+    for (const r of people) r.visible = true;
     for (const m of bodies) { m.root.visible = true; prepFade(m.fx); }
     // the cameras aren't on their battle poses yet: drawn unculled, so no part of a body is skipped (main view, shadow map)
     // and with the parts their clips show and hide (Blastoise's cannons, attack-only meshes) shown too
@@ -143,6 +153,7 @@ export class Battle3D {
       if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); }
       if ((o as Mesh).isMesh && !o.visible) { o.visible = true; hidden.push(o); }
     });
+    for (const r of people) r.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
     // the HUD head-cam draws each body again into its own multisampled tile: its first frame of a body stalled up to 2 s
     const cams = () => { for (const m of bodies) this.portrait.still(this.R, m, { x: 0, y: 0, w: 64, h: 64 }, 'Normal', 0, 0); };
     try {
@@ -151,6 +162,7 @@ export class Battle3D {
       this.frame(); this.view.render(); cams();
     } catch { /* they compile on first draw instead */ }
     bodies.forEach((m, i) => { setFade(m.fx, 1); m.root.visible = seen[i]; });
+    for (const r of people) r.visible = false; // shown from their first update, in place
     for (const o of culled) o.frustumCulled = true;
     for (const o of hidden) o.visible = false;
   }
@@ -160,10 +172,16 @@ export class Battle3D {
     Battle3D.bodies();
     for (const m of this.mons) m.dispose();
     this.mons.length = 0;
+    for (const t of this.trainers) t.dispose();
+    this.trainers.length = 0;
     this.me = Math.max(0, meIdx());
     for (const s of b.sides) this.mons.push(new MonView(s, this.world));
+    // the same picks load() made from the battle's cfg: the player's side first, its pick kept off the other side
+    const order = [...b.sides].sort((p, q) => Number(p.cpu || p.remote) - Number(q.cpu || q.remote)), picks = new Map<Side, string>();
+    for (const s of order) picks.set(s, trainerFor({ ...s, trainerSprite: (s as Side & { trainerSprite?: string }).trainerSprite }, [...picks.values()][0]));
+    for (const s of b.sides) this.trainers.push(new TrainerView(s, this.world, picks.get(s)!));
     this.ready = false;
-    Promise.all(this.mons.map((m) => m.preload())).then(async () => {
+    Promise.all([...this.mons.map((m) => m.preload()), ...this.trainers.map((t) => t.load().catch(() => null))]).then(async () => {
       if (gen !== this.gen) return;
       if (!this.arena) this.arena = await this.arenaP;
       for (const m of this.mons) m.update(0, b);
@@ -241,6 +259,7 @@ export class Battle3D {
     const mg = b.mega as { side: { idx: number } } | null, real = dtIn > 0 ? dtS : 0;
     for (const m of this.mons) m.update(mg && m.side.idx === mg.side.idx ? real : dt, b);
     this.arena.update(dt, b, this.camera.cam.position, me.root.position);
+    for (const t of this.trainers) { const mv = this.mons[t.side.idx]; t.update(dt, b, this.arena.half, mv.root.position); }
     // its camera shot (last frame's: the effects below face the camera they are drawn for) and the arena dim
     const mc = this.vfx!.mega;
     this.camera.cine(mc.w, mc.camPos, mc.camLook);

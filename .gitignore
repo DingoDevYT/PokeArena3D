@@ -43,6 +43,7 @@ tools/*
 !tools/sim-damage.mjs
 !tools/fx-colors.mjs
 !tools/slim-models.mjs
+!tools/build-trainers.py
 !tools/sim-balance.mjs
 !tools/balance-check.mjs
 # --- tools/deploy-ignore.mjs: models the game never loads (generated) ---

@@ -1445,6 +1445,74 @@ ProfileScene.draw = function () {
   backButton(() => setScene(this.back || MenuScene), { top: true });
 };
 
+// ================================================================ 3D trainer picker ================================================================
+// The trainer who stands at your side of the arena (src/battle/trainer.ts): pick one on a turntable and try its poses.
+const TRAINER_POSES = [['', 'Idle'], ['throw', 'Throw'], ['command', 'Command'], ['cheer', 'Cheer'], ['yes', 'Thumbs up'], ['flinch', 'Flinch'], ['sad', 'Defeat'], ['idle_fold', 'Arms folded']];
+const TrainerScene = {
+  back: null, sel: 0, pose: 0,
+  list() { return (window.R3D && R3D.trainers) || []; },
+  enter() {
+    AUDIO.playMusic(MUSIC.menu);
+    const L = this.list(), cur = STORE.get('trainer3d', '');
+    this.sel = Math.max(0, L.findIndex(t => t.id === cur)); this.pose = 0;
+  },
+  pick() { const t = this.list()[this.sel]; if (t) { STORE.set('trainer3d', t.id); uiBlip(880, 0.05); } },
+  step(d) { const n = this.list().length; if (!n) return; this.sel = (this.sel + d + n) % n; this.pose = 0; uiBlip(600, 0.03); },
+  update() {
+    const dir = INPUT.menu, n = TRAINER_POSES.length;
+    if (dir === 'left') this.step(-1);
+    else if (dir === 'right') this.step(1);
+    else if (dir === 'up') { this.pose = (this.pose + n - 1) % n; uiBlip(600, 0.03); }
+    else if (dir === 'down') { this.pose = (this.pose + 1) % n; uiBlip(600, 0.03); }
+    if (okHit()) this.pick();
+    if (backHit()) setScene(this.back || ProfileScene);
+  },
+  draw() {
+    bgFill(); zaHeader('YOUR TRAINER');
+    const C = zaC(), s = S(), L = this.list(), t = L[this.sel], mine = STORE.get('trainer3d', '');
+    const pad = C ? 8 : Math.max(26, VW * 0.04), top = C ? 52 : Math.max(92, 104 * s), bot = VH - (C ? 10 : Math.max(56, 64 * s));
+    const pw = C ? 190 : Math.min(400, Math.max(280, VW * 0.25)), px = VW - pad - pw, sx = pad, sw = px - sx - (C ? 8 : 20), sh = bot - top;
+    // the turntable: the 3D canvas shows through this rect
+    const ok = !!t && !!(window.R3D && R3D.trainer(t.id, sx, top, sw, sh, TRAINER_POSES[this.pose][0]));
+    if (!ok) { ZA.track = 3; text('LOADING', sx + sw / 2, top + sh / 2, C ? 14 : 18 * s, '#fff', 'center', '#000'); ZA.track = 0; }
+    zaRR(sx, top, sw, sh, 18); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.stroke();
+    const ab = C ? 40 : 54 * s;
+    zaBtn(sx + 12, top + sh / 2 - ab / 2, ab, ab, '', () => this.step(-1), { icon: 'ph-caret-left', iconOnly: true, r: ab / 2 });
+    zaBtn(sx + sw - 12 - ab, top + sh / 2 - ab / 2, ab, ab, '', () => this.step(1), { icon: 'ph-caret-right', iconOnly: true, r: ab / 2 });
+    if (t) {
+      // name top-left of the stage, clear of the trainer
+      const nx = sx + (C ? 14 : 24 * s), ny = top + (C ? 24 : 40 * s), nf = C ? 26 : Math.max(30, 44 * s);
+      zaSplash(t.name.toUpperCase(), nx, ny, nf, { glow: ZA.cyan, align: 'left' });
+      text(`${this.sel + 1} / ${L.length}`, nx + 2, ny + nf * 0.72, C ? 10 : Math.max(11, 13 * s), '#fff', 'left', '#000', 'Silkscreen');
+      if (t.id === mine) { const bw = C ? 86 : 120 * s, bh = C ? 22 : 30 * s, bx = sx + sw - bw - (C ? 12 : 20 * s), by = top + (C ? 12 : 22 * s); zaGlass(bx, by, bw, bh, { r: bh / 2, fill: 'rgba(30,130,210,0.92)', glow: ZA.cyan }); text('YOURS', bx + bw / 2, by + bh / 2 + 1, C ? 11 : Math.max(12, 14 * s), '#fff', 'center', null); }
+    }
+    // poses + choose
+    zaGlass(px, top, pw, sh, { r: 16 });
+    const ix = px + 14, iw = pw - 28;
+    ZA.track = 2; text('POSES', ix, top + (C ? 16 : 24 * s), C ? 10 : 12 * s, ZA.cyan, 'left', null); ZA.track = 0;
+    const bh = C ? 30 : Math.min(46 * s, (sh - 170 * s) / TRAINER_POSES.length - 8), gap = C ? 5 : 8;
+    TRAINER_POSES.forEach(([, label], i) => zaBtn(ix, top + (C ? 28 : 42 * s) + i * (bh + gap), iw, bh, label.toUpperCase(), () => { this.pose = i; uiBlip(600, 0.03); }, { on: i === this.pose, size: C ? 11 : Math.max(12, 15 * s) }));
+    const cbh = C ? 38 : 54 * s, chosen = t && t.id === mine;
+    zaBtn(ix, bot - cbh - 14, iw, cbh, chosen ? 'YOUR TRAINER' : 'CHOOSE', () => this.pick(), { on: chosen, icon: chosen ? 'ph-check' : 'ph-user', size: C ? 13 : Math.max(14, 18 * s) });
+    hint(INPUT.usingPad ? '\u2190 \u2192 trainer   \u2191 \u2193 pose   A choose   B back' : 'Arrows: trainer and pose   Enter: choose   Esc: back');
+    backButton(() => setScene(this.back || ProfileScene), { top: C });
+  },
+};
+// the Profile opens it: a button under the name, or Y on a pad
+{
+  const _pd = ProfileScene.draw, _pu = ProfileScene.update;
+  ProfileScene.update = function () { if (INPUT.hit('Y')) { TrainerScene.back = this; uiBlip(880, 0.05); setScene(TrainerScene); return; } _pu.call(this); };
+  ProfileScene.draw = function () {
+    _pd.call(this);
+    const L = (window.R3D && R3D.trainers) || [], cur = L.find(t => t.id === STORE.get('trainer3d', ''));
+    const label = '3D TRAINER' + (cur ? ': ' + cur.name.toUpperCase() : '');
+    const open = () => { TrainerScene.back = this; uiBlip(880, 0.05); setScene(TrainerScene); };
+    if (zaC()) { const lw = 214, ny = 52 + 92 + 40; zaBtn(16, ny + 100, lw - 16, 38, label, open, { icon: 'ph-user', size: 11 }); return; }
+    const { X, Y, L: LL } = layout();
+    zaBtn(X(30), Y(652), LL(380), LL(52), label, open, { icon: 'ph-user', size: Math.max(12, LL(17)) });
+  };
+}
+
 const _OnlineDraw = OnlineScene.draw;
 OnlineScene.draw = function () {
   if (!zaC()) { _OnlineDraw.call(this); return; }

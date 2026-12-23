@@ -2,6 +2,7 @@ import type { Renderer } from './engine/renderer';
 import { Battle3D } from './battle/battle3d';
 import { Stage } from './battle/stage';
 import { Lineup } from './battle/lineup';
+import { TRAINER_LIST } from './battle/trainer';
 
 /* window.R3D: what the original PokeArena UI (public/ui/*.js, patched by tools/import-ui.mjs) calls to show its battle
    in 3D. The 2D game's scenes, menus, HUD and online code run unchanged on the overlay canvas above this one. */
@@ -28,6 +29,9 @@ export function createR3D(R: Renderer) {
     showcase: (id: string, x: number, y: number, w: number, h: number) => st().showcase(id, x, y, w, h),
     /** battle setup's team tiles: a live head-cam of species id in the rect (false while it loads) */
     headcam: (id: string, type: string, x: number, y: number, w: number, h: number, radius: number, mirror = false) => (lineup ??= new Lineup(R)).draw(id, type, x, y, w, h, radius, mirror),
+    /** the 3D trainers (trainer.ts): their list, and one on a turntable in the rect playing clip (false while it loads) */
+    trainers: TRAINER_LIST,
+    trainer: (id: string, x: number, y: number, w: number, h: number, clip = '') => st().trainer(id, x, y, w, h, clip),
   };
   window.PRE_UPDATE = (dt) => battle.preUpdate(dt);
   window.R3D = api;

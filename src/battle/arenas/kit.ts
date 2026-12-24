@@ -55,7 +55,8 @@ export interface ArenaView {
    *  line (trainer.ts place) */
   trainerSpot?(side: number, def: XZ, half: XZ): XZ | null;
   /** how strong the HUD's navy corner seats are over this arena (za-theme zaHudSeat through R3D.hudSeat, premium E2): HUD_SEAT
-   *  by default, up to 0.46 on pale ground, down to about 0.24 on dark scenes */
+   *  by default, up to 0.46 on pale ground, down to about 0.24 on dark scenes. Above the default it also deepens the label scrims
+   *  (zaScrimA) and the match panel's navy underlay; set it from QA.hudContrast (?hudqa) */
   hudSeat: number;
   update(dt: number, b: Battle, camPos: Vector3, focus: Vector3): void;
   /** Arenas build detached (bug-audit B02: the next bout's arena builds while this one is fought): this puts its scenery, lights,

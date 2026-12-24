@@ -170,5 +170,5 @@ export async function buildGrove(ar: any): Promise<ArenaView> {
     root.add(instanceProps(camp, [{ name: 'den', x: dx, z: dz, rot: 0.6, scale: 1.4 }], heightAt));
   }
   tallGrass(w);
-  return done(w, sun, { react: REACT.leaves });
+  return done(w, sun, { react: REACT.leaves, hudSeat: 0.4 });   // the bright sky behind the match panel and clock (E1 sweep)
 }

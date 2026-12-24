@@ -53,31 +53,49 @@
     QA.state.running = false;
   };
   /** The HUD contrast probe (premium E1; PLAN X). Needs ?hudqa, so za-theme.js fills window.ZA_HUD_RECTS with every HUD text box
-   *  (CSS px) each frame. Draws one frame, copies #view3d alone (no HUD) in that same task, and for each box reads the 3D picture
-   *  under it: the mean and 90th-percentile relative luminance, and white text's contrast against both (WCAG). A box fails when white
-   *  on its brightest tenth is under 3:1 (the HUD's large-text floor). Rows go to reports/hudqa/<tag>.txt as CSV (the dev /__save);
-   *  returns { rows, fails }. Failures are what S2's per-arena hudSeat values are for. */
+   *  (CSS px) each frame. Call it in the same task as a rendered 3D frame (WebGPU drops the picture after the task). For each box it
+   *  reads two pictures:
+   *  - the 3D alone (#view3d): meanL, p90L and white's contrast on them, the arena's raw brightness under the words;
+   *  - what the words actually sit on: the 3D under a "bare" HUD pass, the HUD drawn again with every text strip (canvases za-theme
+   *    marks zaText) and fillText / strokeText left out, so its seats, label scrims and slabs count but not the glyphs or their outline
+   *    (which gets no credit, as E1 asks). Its p90 is underP90L / whiteOnUnder. Pixels where the bare HUD is opaque (alpha 0.9 or more:
+   *    the Lv pill, a pennant, the HP bar the numbers straddle) are left out: those are token pairs, the same on every arena. A box
+   *    mostly on such a plate is "plate", not judged.
+   *  A box fails when white on its brightest tenth (whiteOnUnder) is under 3:1, the HUD's large-text floor. Rows go to
+   *  reports/hudqa/<tag>.txt as CSV (the dev /__save); returns { rows, fails }. The per-arena dial is S2's hudSeat (src/battle/arenas). */
   QA.hudContrast = async (tag = 'hud') => {
     if (!/[?&]hudqa\b/.test(location.search)) throw new Error('load the page with ?hudqa');
     draw();
-    const v = document.getElementById('view3d'), W = innerWidth, H = innerHeight, o = document.createElement('canvas');
-    o.width = W; o.height = H; const x = o.getContext('2d', { willReadFrequently: true }); x.drawImage(v, 0, 0, W, H);
-    const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    const v = document.getElementById('view3d'), g = document.getElementById('game'), W = innerWidth, H = innerHeight;
+    const pic = () => { const o = document.createElement('canvas'); o.width = W; o.height = H; return o.getContext('2d', { willReadFrequently: true }); };
+    const x = pic(); x.drawImage(v, 0, 0, W, H);
+    const rects = (window.ZA_HUD_RECTS || []).map((r) => ({ ...r }));
+    // the bare pass: the HUD with its words left out
+    const c = g.getContext('2d'), di = c.drawImage;
+    c.fillText = c.strokeText = () => {}; c.drawImage = function (im, ...a) { return im && im.zaText ? undefined : di.call(this, im, ...a); };
+    const hb = pic();
+    try { c.clearRect(0, 0, g.width, g.height); SCENE.draw(); hb.drawImage(g, 0, 0, W, H); } finally { delete c.fillText; delete c.strokeText; delete c.drawImage; }
+    const xb = pic(); xb.drawImage(v, 0, 0, W, H); xb.drawImage(hb.canvas, 0, 0);
+    draw();   // the real frame back
+    const lin = (k) => { k /= 255; return k <= 0.04045 ? k / 12.92 : Math.pow((k + 0.055) / 1.055, 2.4); };
+    const lum = (d, i) => 0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2]);
     const cr = (L) => 1.05 / (L + 0.05);   // white (L 1) on L
+    const p90 = (Ls) => (Ls.sort((a, b) => a - b), Ls[Math.floor(Ls.length * 0.9)]);
     const rows = [], arena = (B && B.arena && (B.arena.id || B.arena.name)) || '';
-    for (const r of (window.ZA_HUD_RECTS || [])) {
+    for (const r of rects) {
       const rx = Math.max(0, Math.floor(r.x)), ry = Math.max(0, Math.floor(r.y)), rw = Math.min(W - rx, Math.ceil(r.w)), rh = Math.min(H - ry, Math.ceil(r.h));
       if (rw < 1 || rh < 1) continue;
-      const d = x.getImageData(rx, ry, rw, rh).data, Ls = [];
-      for (let i = 0; i < d.length; i += 4 * 3) Ls.push(0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2]));
-      Ls.sort((a, b) => a - b);
-      const mean = Ls.reduce((a, b) => a + b, 0) / Ls.length, p90 = Ls[Math.floor(Ls.length * 0.9)];
-      rows.push({ tag, arena, s: String(r.s || '').replace(/[,\n]/g, ' ').slice(0, 40), x: rx, y: ry, w: rw, h: rh, mean: +mean.toFixed(3), p90: +p90.toFixed(3), crMean: +cr(mean).toFixed(2), crP90: +cr(p90).toFixed(2), pass: cr(p90) >= 3 });
+      const d = x.getImageData(rx, ry, rw, rh).data, db = xb.getImageData(rx, ry, rw, rh).data, da = hb.getImageData(rx, ry, rw, rh).data, Ls = [], Lb = [];
+      let n = 0, opaque = 0;
+      for (let i = 0; i < d.length; i += 4 * 3) { n++; Ls.push(lum(d, i)); if (da[i + 3] >= 230) opaque++; else Lb.push(lum(db, i)); }
+      const mean = Ls.reduce((a, b) => a + b, 0) / Ls.length, P = p90(Ls), plate = opaque / n > 0.5, U = Lb.length ? p90(Lb) : P;
+      rows.push({ tag, arena, s: String(r.s || '').replace(/[,\n]/g, ' ').slice(0, 40), x: rx, y: ry, w: rw, h: rh, mean: +mean.toFixed(3), p90: +P.toFixed(3), crMean: +cr(mean).toFixed(2), crP90: +cr(P).toFixed(2),
+        under: +U.toFixed(3), crUnder: +cr(U).toFixed(2), plate: +(opaque / n).toFixed(2), pass: plate ? 'plate' : cr(U) >= 3 });
     }
-    const head = 'tag,arena,box,x,y,w,h,meanL,p90L,whiteOnMean,whiteOnP90,pass';
-    const csv = [head, ...rows.map((r) => [r.tag, r.arena, r.s, r.x, r.y, r.w, r.h, r.mean, r.p90, r.crMean, r.crP90, r.pass ? 'yes' : 'NO'].join(','))].join('\n');
+    const head = 'tag,arena,box,x,y,w,h,meanL,p90L,whiteOnMean,whiteOnP90,underP90L,whiteOnUnder,plateFrac,pass';
+    const csv = [head, ...rows.map((r) => [r.tag, r.arena, r.s, r.x, r.y, r.w, r.h, r.mean, r.p90, r.crMean, r.crP90, r.under, r.crUnder, r.plate, r.pass === 'plate' ? 'plate' : r.pass ? 'yes' : 'NO'].join(','))].join('\n');
     await fetch('/__save?name=hudqa/' + tag + '.txt', { method: 'POST', body: csv });
-    return { rows, fails: rows.filter((r) => !r.pass) };
+    return { rows, fails: rows.filter((r) => r.pass === false) };
   };
   /** problems only, compact */
   QA.report = () => QA.state.results.filter((r) => r.fatal || r.errs?.length || r.missing?.length || r.noClips?.length || r.partial?.length || !r.over)

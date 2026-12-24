@@ -2643,7 +2643,8 @@ function zaClampScreen(p, mx, my, yMax) { const yb = Math.min(VH - my * 2, yMax 
 // The fight HUD (H.P1, docs/improve/PLAN.md UI-7; visual-hud §4c.0-5, §4c.10, §4d.5-10; the real ref za_battles.jpg). Every size is in u,
 // every position measured from the real screen edges (zaHU: it hugs the edges at any aspect ratio), inside the 48u / 36u safe area. Flat:
 // no glow, no gloss, no rims but the rhombus and portrait ones, the HUD text through zaHudText's thin shade outline only. Bottom to top:
-//   seats      two soft navy darkenings under the bottom corners, so white text holds on pale stone and snow (§4c.0)
+//   seats      two soft navy darkenings under the bottom corners, so white text holds on pale stone and snow (§4c.0); and per word
+//              over open 3D a feathered label scrim (zaHudScrim), both as strong as the arena asks (R3D.hudSeat)
 //   foe block  over the foe: Lv + name, its move banner, a short bar on the HP ramp, the numbers you deal at the bar's end (§4c.6)
 //   log        H.P0's, at the right edge, out of the way of the foe block and your banner
 //   top right  the timer (no pill, cyan halo, hidden until GO), the foe's six pips, the field tags (§4c.10)
@@ -2753,13 +2754,17 @@ function zaPip(x, y, r, out, cur, u) {
 // name (body face 20u, fitted to 150u) at x 100, six Poké Ball pips (r 6u, pitch 16u) from x 270: grey once fainted, the one out ringed.
 // Rows slide in from −40u (300 ms easeOutCubic, 60 ms apart) with the HUD; a faint pops its pip 1.3 → 1 over 160 ms with a coral ring
 // (the KO beat, §6d.3). It replaces the foe's pips under the timer; phones keep those (§7)
+// Over a pale sky the side slab washed out to a tint (the names fell to 2:1 on the shore): a navy copy of the slab (ZA.shade's rgb, the
+// same stops) goes under it, from nothing at the default seat (0.34) to full at 0.465 (R3D.hudSeat), so a pale arena's rows read as a
+// dark one's do
 function zaMatchPanel(H, me, foe, mi, now, tE) {
-  const u = H.u, A0 = ctx.globalAlpha, h = 40 * u;
+  const u = H.u, A0 = ctx.globalAlpha, h = 40 * u, r3 = window.R3D || {}, nk = clamp(((r3.hudSeat ?? 0.34) - 0.34) * 8, 0, 1);
   for (let r = 0; r < 2; r++) {
     const sd = r ? foe : me, y = H.T(r ? 84 : 36), e = ZA.calm ? ZA.c01((tE - r * 0.06) / 0.12) : ZA.ease((tE - r * 0.06) / 0.3);
     if (e <= 0 || !sd.team) continue;
     const P = sd._zaPips || (sd._zaPips = { f: [], t: [] }), ax = H.L(48);
     ctx.save(); ctx.globalAlpha = A0 * ZA.c01(e * 1.4); if (!ZA.calm) ctx.translate((1 - e) * -40 * u, 0);
+    if (nk > 0) { ctx.save(); ctx.globalAlpha *= nk; zaSideSlab(0, y, 420 * u, h, '#010e22', 1, false, 0); ctx.restore(); }
     zaSideSlab(0, y, 420 * u, h, r ? ZA.foeD : ZA.youD, 1, false, 0);
     zaRR(ax, y, h, h, 6 * u); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill();
     ctx.save(); zaRR(ax, y, h, h, 6 * u); ctx.clip(); if (!zaBust(zaSideBust(sd), ax + h / 2, y + h * 1.55, h * 1.65, 'r')) zaBustBlank(ax + h / 2, y + h * 1.08, h * 1.15); ctx.restore();
@@ -2915,6 +2920,29 @@ function zaHudSeat(H, touch) {
   ctx.fillStyle = _zaSeat.t; ctx.fillRect(VW - 300 * u, 0, 300 * u, 300 * u);
   ctx.restore();
 }
+// ---- label scrims (premium E1-E2, after the per-arena contrast sweep): the seats are corner vignettes, and the words far from a corner
+// (the palette's outer labels, the card's numbers, the foe's line, the clock) still sat on bare sand, sky or a beam. Each gets a pool of
+// the outline's own navy (ZA.shade's rgb) under it: a soft-edged stadium, full inside the text's box plus 4u, feathered to nothing
+// over ~2f, round-ended, no edge to read as a pill. One alpha for the HUD, from the arena's seat: 0.3 on the dark arenas (where it only
+// shows under a beam: your own beam crosses the card), up to 0.56 on the palest; a flash adds 0.12 like the seats. Baked once per size
+// (to 8 x 2 px): a stadium's blurred shadow (shadowBlur, so no ctx.filter), the stadium drawn off the canvas
+const _zaScr = new Map();
+function zaScrimA() { const r3 = window.R3D || {}; return clamp(0.3 + 2 * ((r3.hudSeat ?? 0.34) - 0.34), 0.3, 0.56) + 0.12 * (r3.flashK ?? 0); }
+function zaHudScrim(x, y, w, h, a, f) {
+  if (!(a > 0.004) || !(w > 0) || !(h > 0)) return;
+  const dpr = (typeof DPR === 'number' && DPR) || 1, qw = Math.ceil(w / 8) * 8, qh = Math.ceil(h / 2) * 2, F = Math.max(4, Math.round(f ?? clamp(h * 0.7, 8, 20))), E = Math.ceil(F * 1.8);
+  const key = qw + 'x' + qh + 'x' + F + 'x' + dpr; let c = _zaScr.get(key);
+  if (!c) {
+    const W = qw + 2 * E, Hh = qh + 2 * E, g = (c = document.createElement('canvas')).getContext('2d'), k = dpr;
+    c.width = Math.ceil(W * k); c.height = Math.ceil(Hh * k);
+    // the box grown by F/2 and blurred by F (σ F/2): ~0.85 at the box's edge, full inside it, gone ~1.3F outside
+    g.shadowColor = 'rgb(1,14,34)'; g.shadowBlur = F * k; g.shadowOffsetX = c.width; g.fillStyle = '#000';
+    g.beginPath(); g.roundRect((E - F / 2) * k - c.width, (E - F / 2) * k, (qw + F) * k, (qh + F) * k, (qh + F) / 2 * k); g.fill();
+    if (_zaScr.size > 48) _zaScr.delete(_zaScr.keys().next().value);
+    _zaScr.set(key, c);
+  }
+  ctx.save(); ctx.globalAlpha *= Math.min(1, a); ctx.drawImage(c, x - (qw - w) / 2 - E, y - (qh - h) / 2 - E, qw + 2 * E, qh + 2 * E); ctx.restore();
+}
 
 // ---- shared pieces ----
 // digits in fixed cells (the faces' figures are proportional), right-aligned at xr, so the HP numbers don't jitter. Returns the width
@@ -2926,7 +2954,7 @@ function zaTabNum(s, xr, y, px, col = '#fff') {
   if (!c) {
     const cw = zaTW('0', px), n = s.length, xs = _zaTabX, pad = Math.ceil(px * 0.2) + 2; let w = 0;
     for (let i = 0; i < n; i++) { const ch = s.charCodeAt(i); w += ch >= 48 && ch <= 57 ? cw : zaTW(s[i], px); }
-    c = document.createElement('canvas'); c.w = Math.ceil(w + pad * 2); c.h = Math.ceil(px * 1.5) + 4; c.pad = pad; c.tw = w; c.width = Math.ceil(c.w * dpr); c.height = Math.ceil(c.h * dpr);
+    c = document.createElement('canvas'); c.w = Math.ceil(w + pad * 2); c.h = Math.ceil(px * 1.5) + 4; c.pad = pad; c.tw = w; c.zaText = true; c.width = Math.ceil(c.w * dpr); c.height = Math.ceil(c.h * dpr);
     const g = c.getContext('2d'); g.scale(dpr, dpr); g.font = ZA.fB(px); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     let x = pad; for (let i = 0; i < n; i++) { const ch = s.charCodeAt(i), cwi = ch >= 48 && ch <= 57 ? cw : zaTW(s[i], px); xs[i] = x + cwi / 2; x += cwi; }
     g.lineWidth = Math.max(1.5, px * 0.09); g.strokeStyle = ZA.shade; for (let i = 0; i < n; i++) g.strokeText(s[i], xs[i], c.h / 2 + px * 0.05);
@@ -3015,6 +3043,10 @@ function zaHudCard(me, m, H, now, dt, touch, tE) {
   const shake = !ZA.calm && ht >= 0 && ht < 0.18 ? 4 * u * Math.sin(ht * 18 * 2 * Math.PI) * Math.exp(-ht / 0.06) : 0;
   const dx = (ZA.calm ? 0 : (1 - e) * -24 * u) + shake;
   ctx.save(); ctx.globalAlpha = A0 * e; ctx.translate(dx, 0);
+  // one label scrim under the name, the bar and its numbers (y 671-735), x 158 to past the longer of name and bar; its feather stops
+  // short of the portrait (the head-cam shows through there). At least 0.4 on every arena: the camera sits behind you, so your own
+  // beams start behind this card (a Hyper Beam left the name at 1.2:1 on the dark crater)
+  { const w = Math.max(zaTW(zaPk(zaName(m.sp)), 28 * u), 232 * u), t = H.B(193), b = H.B(129); zaHudScrim(H.L(158), t, w + 10 * u, b - t, Math.max(0.4, zaScrimA()), 12 * u); }
   // portrait: 96u at (48, 636), r 6u (VISUAL-PLAN §1.4); the head-cam renders under it on the 3D canvas
   const P = 96 * u, px = ZA.px(H.L(48)), py = ZA.px(H.B(228)), r = ZA.r.sm * u, live = !!window.ZA_PORTRAIT_LIVE, ty = typesOf(m);
   window.ZA_PORTRAIT_RECT = { x: px + dx, y: py, w: P, h: P, r };
@@ -3144,6 +3176,15 @@ function zaTouchPrompts(me, m, kT, now) {
 // cooldown's end; the move in use tints its label mint with a chevron for 1.2 s. Choice-locked: dark with a lock. The key cap sits on
 // each outer tip; the label 8u past it (top / bottom centred, left / right aligned), fitted to 150u. Recharge: all dim, one slab
 const _zaOrd = (ox, oy) => oy < 0 ? 0 : ox < 0 ? 1 : ox > 0 ? 2 : 3;   // the entrance order: top, left, right, bottom
+// one slot's key cap and label: the cap on the rhombus' outer tip (24u: §4c.4's 22u left its letters under 10 px; half in, half out),
+// the label 8u past it (top / bottom centred, left / right aligned), fitted to 150u; the right one stops at the 48u edge, the rings
+// sit below it (§4c.5; labels never collide: ui-code #13). Measures with the current font (zaMoves sets the body face 20u)
+function _zaMvLabel(mv, i, [ox, oy], cx, cy, R, hd, pad, H) {
+  const u = H.u, kh = 24 * u, gl = (pad ? _zaPadI : _zaPcI)[i], vx = cx + ox * R + ox * hd, vy = cy + oy * R + oy * hd, kw = iconW(gl, kh);
+  const off = (ox ? kw : kh) / 2 + 8 * u, lx = ox ? vx + ox * off : vx, ly = oy ? vy + oy * (off + 2 * u) : vy, al = ox > 0 ? 'left' : ox < 0 ? 'right' : 'center';
+  const room = ox > 0 ? Math.min(150 * u, H.R(48) - lx) : 150 * u, nm = zaFit(mv.name, Math.max(40 * u, room)), nw = zaTW(nm, 20 * u);
+  return { gl, vx, vy, kh, lx, ly, al, nm, nw, bx: al === 'left' ? lx : al === 'right' ? lx - nw : lx - nw / 2 };
+}
 function zaMoves(me, m, H, pad, now, tE, cdN) {
   const u = H.u, hd = 36 * u, R = hd + 6 * u / Math.SQRT2, cx = H.R(330), cy = H.B(164), pos = pad ? _zaPosPad : _zaPosPC, A0 = ctx.globalAlpha;
   const st = me._zaMv || (me._zaMv = { press: [0, 0, 0, 0], rdy: [0, 0, 0, 0], cdp: [0, 0, 0, 0], cd0: 0, act: null, full: [0, 0, 0, 0] });
@@ -3152,6 +3193,12 @@ function zaMoves(me, m, H, pad, now, tE, cdN) {
   st.cd0 = cdN;
   if (act && act !== st.act && act.slot >= 0) st.press[act.slot] = now;   // a move began: its press dip and "in use"
   st.act = act || null;
+  // the labels' layout, once: the label scrims go down first, under the rhombi and caps (a feather reaches the key cap)
+  ctx.save(); ctx.font = ZA.fB(20 * u); ctx.letterSpacing = '0px';
+  const LB = m.moves.slice(0, 4).map((mv, i) => _zaMvLabel(mv, i, pos[i] || [0, 0], cx, cy, R, hd, pad, H));
+  ctx.restore();
+  const sa = zaScrimA() * ZA.c01((tE - 0.2) / 0.2);
+  for (const L of LB) zaHudScrim(L.bx - 4 * u, L.ly - 12 * u, L.nw + 8 * u, 24 * u, sa);
   for (let i = 0; i < m.moves.length && i < 4; i++) {
     const mv = m.moves[i], [ox, oy] = pos[i] || [0, 0], ord = _zaOrd(ox, oy), x = cx + ox * R, y = cy + oy * R;
     const cd = m.cds[i] || 0, max = cooldownFor(mv, m) || 1, locked = me.choice >= 0 && me.choice !== i, cooling = cdN > 0 || cd > 0;
@@ -3179,17 +3226,13 @@ function zaMoves(me, m, H, pad, now, tE, cdN) {
     // the ready ping: the outline 1 → 1.25, 2u accent, fading over 260 ms
     const rp = now - st.rdy[i];
     if (st.rdy[i] && rp >= 0 && rp < 260 && !ZA.calm) { const p = rp / 260; ctx.save(); ctx.globalAlpha = A0 * 0.8 * (1 - p); zaDiamond(x, y, hd * (1 + 0.25 * ZA.ease(p))); ctx.lineWidth = 2 * u; ctx.strokeStyle = ZA.accent; ctx.stroke(); ctx.restore(); }
-    // the key cap on the outer tip (24u: §4c.4's 22u left its letters under 10 px; half in and half out), the label 8u past it
-    const kh = 24 * u, gl = (pad ? _zaPadI : _zaPcI)[i], vx = x + ox * hd, vy = y + oy * hd, la = ZA.c01((tE - 0.2) / 0.2);
+    // the key cap on the outer tip, the label 8u past it (_zaMvLabel)
+    const { gl, vx, vy, kh, lx, ly, al, nm, nw, bx } = LB[i], la = ZA.c01((tE - 0.2) / 0.2);
     ctx.save(); ctx.globalAlpha = A0 * pa; icon(gl, vx, vy, kh); ctx.restore();
-    const kw = iconW(gl, kh), off = (ox ? kw : kh) / 2 + 8 * u, lx = ox ? vx + ox * off : vx, ly = oy ? vy + oy * (off + 2 * u) : vy, al = ox > 0 ? 'left' : ox < 0 ? 'right' : 'center';
     const used = st.press[i] && pt < 1200, fresh = st.rdy[i] && rp >= 0 && rp < 200;
-    // a label stops 8u short of the MEGA ring (right slot) or 48u from the edge (labels never collide: ui-code #13)
-    const room = ox > 0 ? Math.min(150 * u, H.R(48) - lx) : 150 * u;   // the right one stops at the 48u edge; the rings sit below it (§4c.5)
-    ctx.save(); ctx.globalAlpha = A0 * la * (ready || used ? 1 : 0.6) * (locked ? 0.83 : 1); ctx.font = ZA.fB(20 * u); ctx.letterSpacing = '0px';
-    const nm = zaFit(mv.name, Math.max(40 * u, room)), nw = zaTW(nm, 20 * u);
+    ctx.save(); ctx.globalAlpha = A0 * la * (ready || used ? 1 : 0.6) * (locked ? 0.83 : 1);
     zaHudText(nm, lx, ly, 20 * u, used || fresh ? ZA.cueM : '#fff', al);
-    ctx.restore(); zaQA(al === 'left' ? lx : al === 'right' ? lx - nw : lx - nw / 2, ly - 10 * u, nw, 20 * u, nm);
+    ctx.restore(); zaQA(bx, ly - 10 * u, nw, 20 * u, nm);
     if (used) {   // Z-A's ▶ label ◀◆: a 9u mint chevron at the label's far side, pointing back at the rhombus; it fades over the last 300 ms
       const a = A0 * la * (1 - ZA.c01((pt - 900) / 300));
       if (ox > 0) zaChev(lx + nw + 10 * u, ly, -1, 0, 9 * u, a); else zaChev((ox < 0 ? lx - nw : lx - nw / 2) - 10 * u, ly, 1, 0, 9 * u, a);
@@ -3271,7 +3314,9 @@ function zaTimer(H, touch, cdN, tE, foe, now) {
   if (cdN <= 0) {
     const go = ZA.calm ? 1 : ZA.ease(tE / 0.26), t = Math.floor(B.time), s = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'), px = 30 * u, c = zaClockStrip(s, px);
     ctx.save(); ctx.globalAlpha *= go; ctx.translate(0, ZA.calm ? 0 : (1 - go) * -12 * u);
-    const dw = c.w - 2 * c.pad; ctx.drawImage(c, ZA.px(xr - dw - c.pad), ZA.px(H.T(52) - c.h / 2), c.w, c.h);
+    const dw = c.w - 2 * c.pad;
+    zaHudScrim(xr - dw - 36 * u, H.T(52) - px / 2 - 2 * u, dw + 40 * u, px + 4 * u, zaScrimA());   // under the glyph and digits: the seat alone left them on a pale sky
+    ctx.drawImage(c, ZA.px(xr - dw - c.pad), ZA.px(H.T(52) - c.h / 2), c.w, c.h);
     ZI.draw(ctx, 'ph-timer', xr - dw - 20 * u, H.T(52), 26 * u, ZA.accent);
     ctx.restore(); zaQA(xr - dw, H.T(52) - px / 2, dw, px, s);
   }
@@ -3299,7 +3344,7 @@ function zaClockStrip(s, px) {
   const dpr = (typeof DPR === 'number' && DPR) || 1, C = _zaClk;
   if (C.c && C.s === s && C.px === px && C.dpr === dpr) return C.c;
   const pad = Math.ceil(px * 0.5), cw = zaTW('0', px); let w = 0; for (const ch of s) w += ch >= '0' && ch <= '9' ? cw : zaTW(ch, px);
-  const W = Math.ceil(w + pad * 2), Hh = Math.ceil(px * 1.6), c = C.c || document.createElement('canvas'); c.width = Math.ceil(W * dpr); c.height = Math.ceil(Hh * dpr); c.w = W; c.h = Hh; c.pad = pad;
+  const W = Math.ceil(w + pad * 2), Hh = Math.ceil(px * 1.6), c = C.c || document.createElement('canvas'); c.width = Math.ceil(W * dpr); c.height = Math.ceil(Hh * dpr); c.w = W; c.h = Hh; c.pad = pad; c.zaText = true;
   const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, Hh); g.font = ZA.fB(px); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
   const xs = []; let x = pad; for (const ch of s) { const cww = ch >= '0' && ch <= '9' ? cw : zaTW(ch, px); xs.push(x + cww / 2); x += cww; }
   g.lineWidth = Math.max(1.5, px * 0.09); g.strokeStyle = ZA.shade; [...s].forEach((ch, i) => g.strokeText(ch, xs[i], Hh / 2 + px * 0.05));
@@ -3342,6 +3387,7 @@ function zaFoeDraw(F, foe) {
   if (ko.a <= 0.004) return;
   ctx.save(); ctx.globalAlpha *= ko.a * (fe.hidden ? 0.4 : 1) * (typeof ZIS !== 'undefined' ? ZIS.foeK : 1);   // a foe underground or in the sky (Dig, Fly): its whole block at 40%; P's intro holds it back until GO (ZIS.foeK)
   const bx = F.x - F.bw / 2;
+  zaHudScrim(F.x - F.lw / 2 - 4 * K, F.lineY - F.lh / 2 - 2 * K, F.lw + 8 * K, F.lh + 4 * K, zaScrimA(), 10 * K);   // under the line, which rides the 3D
   if (window.ZA_LOCK) { ctx.lineWidth = 1.5 * u; ctx.strokeStyle = ZA.foe; ctx.strokeRect(bx - 2 * u - 0.75 * u, F.by - 2 * u - 0.75 * u, F.bw + 4 * u + 1.5 * u, F.bh + 4 * u + 1.5 * u); }
   zaHpBar(bx, F.by, F.bw, F.bh, hp, 0, 0, u);
   // the line: [pennant] Lv. 80  Name, centred on the block
@@ -3383,7 +3429,7 @@ function zaHudText(s, x, y, px, col = '#fff', align = 'left', face = 'B') {
   if (c) { _zaHT.delete(key); _zaHT.set(key, c); }
   else {
     const f = face === 'D' ? ZA.fD(q) : face === 'R' ? ZA.fBR(q) : ZA.fB(q), pad = Math.ceil(q * 0.2) + 2, tw = zaW(s, f);
-    c = document.createElement('canvas'); c.w = Math.ceil(tw + pad * 2); c.h = Math.ceil(q * 1.5) + 4; c.pad = pad; c.tw = tw;
+    c = document.createElement('canvas'); c.w = Math.ceil(tw + pad * 2); c.h = Math.ceil(q * 1.5) + 4; c.pad = pad; c.tw = tw; c.zaText = true;   // zaText: ?hudqa's bare pass leaves it out
     c.width = Math.ceil(c.w * dpr); c.height = Math.ceil(c.h * dpr);
     const g = c.getContext('2d'); g.scale(dpr, dpr); g.font = f; g.textAlign = 'left'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     g.lineWidth = Math.max(1.5, q * 0.09); g.strokeStyle = ZA.shade; g.strokeText(s, pad, c.h / 2 + q * 0.05);

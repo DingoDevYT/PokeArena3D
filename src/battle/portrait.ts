@@ -66,7 +66,7 @@ export class Portrait {
   private tmpB = new Vector3();
   private tmpC = new Vector3();
   private tmpA2 = new Vector3(); private tmpB2 = new Vector3(); private tmpC2 = new Vector3(); private tmpD = new Vector3();
-  private px = new Float32Array(0); private py = new Float32Array(0);
+  private px = new Float32Array(0); private py = new Float32Array(0); private srt = new Float32Array(0);
   private F = 1;
   private look = new Vector3();
   private dir = new Vector3();
@@ -163,8 +163,8 @@ export class Portrait {
     if (type !== this.type) { this.type = type; this.tint(type); }
     const head = this.head!, H = mod.height;
 
-    // ---- follow: body position exactly, the head's offset from it and the facing eased
-    mon.root.updateMatrixWorld();
+    // ---- follow: body position exactly, the head's offset from it and the facing eased. The matrices are this frame's
+    // already (MonView.update, then the main render): no second walk of the side here (perf-audit P13)
     const rootW = this.tmpA.setFromMatrixPosition(mon.root.matrixWorld);
     const headW = this.tmpB.copy(head.off).applyMatrix4(head.node.matrixWorld);
     const rel = headW.sub(rootW);
@@ -222,8 +222,7 @@ export class Portrait {
     const node = head.node, M = node.matrixWorld, anchor = this.tmpC2.copy(head.off).applyMatrix4(M), n = head.cloud.length;
     const X = this.px.length >= n ? this.px : (this.px = new Float32Array(n)), Y = this.py.length >= n ? this.py : (this.py = new Float32Array(n));
     for (let i = 0; i < n; i++) { const p = this.tmpD.copy(head.cloud[i]).applyMatrix4(M).sub(anchor); X[i] = p.dot(right); Y[i] = p.dot(up); }
-    const pc = (a: Float32Array, q: number) => { const s = Array.from(a.subarray(0, n)).sort((u, v) => u - v); return s[Math.floor((n - 1) * q)] ?? 0; };
-    const x0 = pc(X, 0.1), x1 = pc(X, 0.9), y0 = pc(Y, 0.1), y1 = pc(Y, 0.9);
+    const x0 = this.pct(X, n, 0.1), x1 = this.pct(X, n, 0.9), y0 = this.pct(Y, n, 0.1), y1 = this.pct(Y, n, 0.9);
     const share = head.kind === 'body' ? 0.8 : 0.46, asp = rect.w / Math.max(1, rect.h);
     let F = clamp(Math.max((y1 - y0) / share, ((x1 - x0) / share) / asp * 0.85, 0.05), 0.2 * H, 1.25 * H);
     // the crown (ears, horns, crests, left out of the box so they can't pull the face off centre) still fits under the
@@ -250,6 +249,13 @@ export class Portrait {
     this.cam.near = Math.max(0.02, dist - H * 2); this.cam.far = dist + H * 3;
     this.cam.aspect = asp;
     this.cam.updateProjectionMatrix();
+  }
+  /** The q-th quantile of a[0..n): a sorted copy in a scratch typed array (numeric order, nothing allocated a frame) */
+  private pct(a: Float32Array, n: number, q: number) {
+    if (this.srt.length < n) this.srt = new Float32Array(n);
+    const s = this.srt.subarray(0, n);
+    s.set(a.subarray(0, n)); s.sort();
+    return s[Math.floor((n - 1) * q)] ?? 0;
   }
   /** The two draws: the body alone into the target, then the target onto the canvas inside rect (rounded by radius CSS px). */
   private pass(R: Renderer['renderer'], mod: Model, rect: Rect, radius: number, redraw = true) {

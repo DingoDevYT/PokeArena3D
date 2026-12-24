@@ -42,11 +42,38 @@ function devTools(): Plugin {
   };
 }
 
+/* Site weight (perf-audit P19): what the game never loads stays out of dist, so out of the 1 GB Pages site.
+   - three's default Draco decoders: DRACOLoader names them with new URL('../libs/draco/...', import.meta.url), which copies
+     ~1.3 MB into dist/assets, yet every loader here sets its own decoder path (public/draco/). The defaults become ''.
+   - public files only the tools read: sim/core.js and sim/sprites.js (tools/sim-check.mjs, balance-check.mjs and
+     terrain-check.mjs load both; import-ui.mjs reads sim/sprites.js) and the Let's Go props in arena/*.glb (nothing loads
+     them; lab.html opens a GLB only from ?glb=). They stay in the repo. */
+const NOT_DEPLOYED = ['sim/core.js', 'sim/sprites.js'];
+function siteWeight(): Plugin {
+  let outDir = '';
+  return {
+    name: 'site-weight',
+    apply: 'build',
+    enforce: 'pre',
+    configResolved(c) { outDir = path.resolve(c.root, c.build.outDir); },
+    transform(code, id) {
+      if (!/[\\/]DRACOLoader\.js$/.test(id)) return null;
+      const out = code.replace(/new URL\(\s*'\.\.\/libs\/draco\/[^']+',\s*import\.meta\.url\s*\)\.toString\(\)/g, "''");
+      return out === code ? null : { code: out, map: null };
+    },
+    closeBundle() {
+      for (const f of NOT_DEPLOYED) fs.rmSync(path.join(outDir, f), { force: true });
+      const arena = path.join(outDir, 'arena');
+      if (fs.existsSync(arena)) for (const f of fs.readdirSync(arena)) if (f.endsWith('.glb')) fs.rmSync(path.join(arena, f), { force: true });
+    },
+  };
+}
+
 const pages = ['index', 'lab', 'bake'].filter((p) => fs.existsSync(path.join(root, `${p}.html`)))
   .reduce<Record<string, string>>((all, p) => ({ ...all, [p]: path.join(root, `${p}.html`) }), {});
 
 export default defineConfig({
-  plugins: [devTools()],
+  plugins: [devTools(), siteWeight()],
   build: { rollupOptions: { input: pages }, chunkSizeWarningLimit: 4000 },
   server: { port: 5190 },
 });

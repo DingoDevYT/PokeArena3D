@@ -1,5 +1,5 @@
-import { NeutralToneMapping, Color, PCFShadowMap, RenderPipeline, Vector2, WebGPURenderer, type Camera, type Scene } from 'three/webgpu';
-import { abs, atan, dot, float, floor, fract, length, mix, renderOutput, saturation, screenSize, screenUV, sin, smoothstep, step, uniform, vec2, vec3, vec4, toonOutlinePass } from 'three/tsl';
+import { NeutralToneMapping, Color, PCFShadowMap, RenderPipeline, UnsignedByteType, Vector2, WebGPURenderer, type Camera, type Scene } from 'three/webgpu';
+import { abs, atan, dot, float, floor, fract, length, mix, renderOutput, rtt, saturation, screenSize, screenUV, sin, smoothstep, step, uniform, vec2, vec3, vec4, toonOutlinePass } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { PERF, perfSwitch } from './perf';
@@ -29,6 +29,17 @@ export interface View {
   render(): void;
 }
 
+/** The graphics presets (Settings > Graphics, OPTS.gfx; R3D.setQuality). budget: the most pixels drawn (the browser scales
+ *  the canvas up); floor: how far autoScale may lower the render scale when frames run slow; auto: whether it does at all.
+ *  Auto is the game as it always was; Performance draws 720p worth of pixels and may drop to half that; Quality draws up to
+ *  1440p worth and never trims (flow-audit R7). */
+export type Quality = 'auto' | 'performance' | 'quality';
+const PRESETS: Record<Quality, { budget: number; floor: number; auto: boolean }> = {
+  auto: { budget: 1920 * 1080 * 1.35, floor: 0.6, auto: true },
+  performance: { budget: 1280 * 720, floor: 0.5, auto: true },
+  quality: { budget: 2560 * 1440, floor: 1, auto: false },
+};
+
 // WebGPURenderer falls back to WebGL 2 on its own when navigator.gpu is missing.
 export async function createRenderer(canvas: HTMLCanvasElement) {
   // ?perf (engine/perf.ts): GPU timestamp queries for the overlay's GPU ms
@@ -40,11 +51,12 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
   renderer.shadowMap.type = PCFShadowMap;
   await renderer.init();
   const cams = new Set<Camera>();
-  // Render at most ~1080p-at-125% worth of pixels whatever the screen (a 1440p / 4K window at full DPR costs 2-4x for little
-  // visible gain under outlines + bloom + FXAA); the browser scales the canvas up. autoScale() trims further if it's still slow.
-  const BUDGET = 1920 * 1080 * 1.35;
+  // Render at most the preset's budget of pixels whatever the screen (Auto: ~1080p-at-125%; a 1440p / 4K window at full DPR
+  // costs 2-4x for little visible gain under outlines + bloom + FXAA); the browser scales the canvas up. autoScale() trims
+  // further if it's still slow.
+  let quality: Quality = 'auto', preset = PRESETS.auto;
   let scale = 1;
-  const ratio = (w: number, h: number) => Math.max(0.5, Math.min(devicePixelRatio, 1.5, Math.sqrt(BUDGET / (w * h)))) * scale;
+  const ratio = (w: number, h: number) => Math.max(0.5, Math.min(devicePixelRatio, 1.5, Math.sqrt(preset.budget / (w * h)))) * scale;
   const resize = () => {
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
     renderer.setPixelRatio(ratio(w, h));
@@ -53,28 +65,43 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
   };
   addEventListener('resize', resize);
   resize();
-  // Dynamic resolution: call once per drawn frame. Sustained frames under ~55 fps drop the render scale (down to 60%);
+  // Dynamic resolution: call once per drawn frame. It measures the frame rate (R3D.fps) under every preset; under Auto and
+  // Performance, sustained frames under ~55 fps drop the render scale (down to the preset's floor: 60%, 50%);
   // running at the display's rate again brings it back a step at a time. (It used to wait for 72+ fps, which a 60 Hz
   // screen never shows: one rough patch - a first-load shader compile, a busy Mega - left the game blurrier for the rest
   // of the session.) It waits 10 s after a drop before trying higher (30 s if the drop came right after a step up, so a
   // scale that is truly too heavy doesn't bounce), 8 s between steps up. Gaps over 100 ms (tab hidden, a load) are ignored.
-  let last = 0, acc = 0, n = 0, slow = 0, fast = 0, wait = 8, peak = 0, sec = 0, upAt = -1e9;
+  let last = 0, acc = 0, n = 0, slow = 0, fast = 0, wait = 8, peak = 0, sec = 0, upAt = -1e9, fpsNow = 0;
   const autoScale = () => {
     const now = performance.now(), dt = now - last; last = now;
     if (dt <= 0 || dt > 100) return;
     acc += dt; n++;
     if (acc < 1000) return;
-    const fps = (n * 1000) / acc; acc = 0; n = 0;
+    const fps = fpsNow = (n * 1000) / acc; acc = 0; n = 0;
+    if (!preset.auto) return;
     // thresholds follow the display: the best rate seen is its refresh (a 50 Hz screen never "fails" at 50 fps)
     peak = Math.max(peak, fps);
     slow = fps < Math.min(55, peak * 0.9) ? slow + 1 : 0; fast = fps >= Math.min(57.5, peak * 0.96) ? fast + 1 : 0;
     let next = scale; sec++;
-    if (slow >= 2) { next = Math.max(0.6, scale - 0.1); wait = sec - upAt < 10 ? 30 : 10; }   // a step up that brought this on: wait longer
+    if (slow >= 2) { next = Math.max(preset.floor, scale - 0.1); wait = sec - upAt < 10 ? 30 : 10; }   // a step up that brought this on: wait longer
     else if (fast >= wait && scale < 1) { next = Math.min(1, scale + 0.05); upAt = sec; wait = 8; }
     if (next !== scale) { scale = next; slow = fast = 0; resize(); }
   };
+  /** Switch the graphics preset (an unknown name is Auto); the render scale starts again from 1. Returns the preset now on. */
+  const setQuality = (q: string): Quality => {
+    const k: Quality = q === 'performance' || q === 'quality' ? q : 'auto';
+    if (k === quality) return k;
+    quality = k; preset = PRESETS[k];
+    scale = 1; slow = fast = 0; upAt = -1e9; wait = 8;
+    resize();
+    return k;
+  };
   return {
     autoScale,
+    setQuality,
+    get quality() { return quality; },
+    /** frames per second over the last second the battle drew (autoScale's measurement); 0 before the first */
+    get fps() { return fpsNow; },
     get scale() { return scale; },
     renderer,
     backend: (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2',
@@ -126,10 +153,12 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
       // letterbox: the bars slide in from the top and bottom edges (their height is the uniform), the ZA navy
       const barsAmt = uniform(0), bh = barsAmt.mul(0.09), edge = float(1).sub(abs(screenUV.y.sub(0.5)).mul(2)).mul(0.5);
       out = mix(out, vec3(0.008, 0.03, 0.09), step(edge, bh).mul(step(0.001, bh)));
-      // FXAA on the finished (tone-mapped, sRGB) frame instead of 4x MSAA on the whole scene pass: far cheaper with this post chain
+      // FXAA on the finished (tone-mapped, sRGB) frame instead of 4x MSAA on the whole scene pass: far cheaper with this post chain.
+      // The finished frame is display-referred 8-bit from here on, so FXAA reads it from an 8-bit target, not the half-float
+      // one fxaa() makes by default: half the bandwidth of a full-resolution pass (perf-audit P18)
       const pipeline = new RenderPipeline(renderer);
       pipeline.outputColorTransform = false;
-      pipeline.outputNode = fxaa(renderOutput(vec4(out, 1)));
+      pipeline.outputNode = fxaa(rtt(renderOutput(vec4(out, 1)), null, null, { type: UnsignedByteType }));
       // the scene pass draws once per node frame: a second scene through the same chain within one frame would get the first
       // one's picture, so a render of another scene + camera than the last one this frame starts a node frame of its own
       const nf = (renderer as unknown as { _nodes: { nodeFrame: { frameId: number; update(): void } } })._nodes.nodeFrame;

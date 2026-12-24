@@ -7,6 +7,7 @@ import { autoRig, hasSkeleton, hideEffectMeshes, type Arch } from './anim/autoRi
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { bindGameFreakClips, fetchGameFreakClips } from './anim/gameFreakClips';
 import { INDEX_CACHE, quiet, withTimeout } from './timeout';
+import { ANISO } from './tex';
 import { borrowClips } from './anim/borrow';
 import { fxFor } from './fxmat';
 import { AnimationController } from './anim/AnimationController';
@@ -194,7 +195,7 @@ export function loadSpecies(id: string): Promise<SpeciesAsset> {
           for (const m of materials(o as Mesh) as MeshStandardMaterial[]) {
             if (!/^M_Flowery_/.test(m.name)) continue;
             jobs.push(loadTex(`${BASE}models/flowery/${m.name}.png`).then((t) => {
-              t.colorSpace = SRGBColorSpace; t.flipY = false; t.anisotropy = 8;
+              t.colorSpace = SRGBColorSpace; t.flipY = false; t.anisotropy = ANISO;
               m.map = t; m.color.set(0xffffff); m.transparent = m.name === 'M_Flowery_Hair'; m.alphaTest = 0.4; m.needsUpdate = true;
             }));
           }
@@ -410,7 +411,7 @@ async function applyHomeMaps(root: Object3D, maps: Record<string, string>, homeR
       m.userData.home = src;
       const old = m.map;
       jobs.push(texLoader.loadAsync(`${BASE}${src}`).then((t) => {
-        t.colorSpace = SRGBColorSpace; t.flipY = false; t.anisotropy = 8;
+        t.colorSpace = SRGBColorSpace; t.flipY = false; t.anisotropy = ANISO;
         const img = t.image as HTMLImageElement;
         let doubled: boolean;
         if (old) { t.channel = old.channel; const a = (i: { width: number; height: number }) => i.width / i.height; doubled = Math.abs(a(old.image as HTMLImageElement) - 2 * a(img)) < 0.01; old.dispose(); }
@@ -460,7 +461,7 @@ function glowFor(sp: Species): [number, number, number] {
 async function applyHomeBinding(root: Object3D, bind: Record<string, HomeBind>, glow: [number, number, number] = [1.5, 1.35, 0.7]) {
   const imgs = new Map<string, Promise<Texture>>();
   const load = (p: string) => imgs.get(p) ?? imgs.set(p, texLoader.loadAsync(`${BASE}${p}`)).get(p)!;
-  const prep = (t: Texture, ch: number) => { t.colorSpace = SRGBColorSpace; t.flipY = false; t.wrapS = MirroredRepeatWrapping; t.wrapT = RepeatWrapping; t.channel = ch; t.anisotropy = 8; t.needsUpdate = true; return t; };
+  const prep = (t: Texture, ch: number) => { t.colorSpace = SRGBColorSpace; t.flipY = false; t.wrapS = MirroredRepeatWrapping; t.wrapT = RepeatWrapping; t.channel = ch; t.anisotropy = ANISO; t.needsUpdate = true; return t; };
   const jobs: Promise<void>[] = [];
   root.traverse((o) => {
     if (!(o as Mesh).isMesh) return;

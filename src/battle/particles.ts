@@ -2,8 +2,11 @@ import { Vector3, type Camera, type Object3D } from 'three/webgpu';
 import { QuadBatch, SH } from './fx/quads';
 import { cssRGB, type RGB } from './fx/style';
 
-/* CPU-simulated, GPU-drawn particles and one-shot flat effects. Everything lands in two instanced quad batches
-   (src/battle/fx/quads.ts): GROUND (decals, rings and shockwaves on the floor, telegraphs) and AIR (everything else).
+/* CPU-simulated, GPU-drawn particles and one-shot flat effects. Everything lands in instanced quad batches
+   (src/battle/fx/quads.ts): GROUND (decals, rings and shockwaves on the floor, telegraphs) and AIR (everything else). AIR is
+   two batches: the soft shapes (SOFT: glows, smoke, flames, powder, bands, pillars, swirls), which fade where they meet the
+   scene and so read its depth, and every other shape, drawn just after them. A frame with no soft quad draws no soft batch,
+   and so makes no depth copy (perf-audit P7).
    A particle is either a camera billboard, a velocity-stretched streak, a flat ground quad, a quad on two fixed axes
    (slash planes, rings facing along a shot) or a pillar (stands up, turns to face the camera). Per-frame visuals that
    are not simulated (reticles, glows round a projectile) are pushed straight into a batch with bill() / flat() /
@@ -38,10 +41,16 @@ export class Pt {
 export type EmitOpts = Partial<Omit<Pt, 'col' | 'toward' | 'reset'>> & { col?: string | number | RGB; col2?: string | RGB; additive?: boolean; k?: number };
 
 const R = new Vector3(), U = new Vector3(), F = new Vector3();
+/** the shapes the soft batch draws (quads.ts quadMaterial(true) fades exactly these): shape id -> 1 */
+const SOFT = new Uint8Array(64);
+for (const s of [SH.glow, SH.smoke, SH.flame, SH.powder, SH.band, SH.pillar, SH.swirl]) SOFT[s] = 1;
 
 export class Particles {
   readonly ground: QuadBatch;
+  /** the air layer's hard-edged shapes */
   readonly air: QuadBatch;
+  /** the air layer's soft shapes (SOFT), drawn just before air */
+  readonly soft: QuadBatch;
   readonly list: Pt[] = [];
   private free: Pt[] = [];
   readonly cap: number;
@@ -54,8 +63,9 @@ export class Particles {
   constructor(parent: Object3D, cap = 2600) {
     this.cap = cap;
     this.ground = new QuadBatch(700, 4);
-    this.air = new QuadBatch(cap + 600, 40, true);
-    parent.add(this.ground.mesh, this.air.mesh);
+    this.soft = new QuadBatch(cap + 600, 40, true);
+    this.air = new QuadBatch(cap + 600, 40.5);
+    parent.add(this.ground.mesh, this.soft.mesh, this.air.mesh);
   }
 
   /** Start a frame: camera basis for billboards, empty batches. */
@@ -64,33 +74,33 @@ export class Particles {
     const e = cam.matrixWorld.elements;
     R.set(e[0], e[1], e[2]).normalize(); U.set(e[4], e[5], e[6]).normalize(); F.set(-e[8], -e[9], -e[10]).normalize();
     this.camPos.set(e[12], e[13], e[14]);
-    this.ground.n = 0; this.air.n = 0;
+    this.ground.n = 0; this.air.n = 0; this.soft.n = 0;
     const load = this.list.length / this.cap;
     this.density = load > 0.85 ? 0.35 : load > 0.65 ? 0.65 : 1;
   }
 
   // ------------------------------------------------------------ immediate quads (this frame only)
-  private batch(layer: number) { return layer === 0 ? this.ground : this.air; }
+  private batch(layer: number, shape: number) { return layer === 0 ? this.ground : SOFT[shape | 0] ? this.soft : this.air; }
   /** camera-facing quad; w, h half sizes; rot in screen space */
   bill(layer: number, x: number, y: number, z: number, w: number, h: number, rot: number, shape: number, t: number, aux: number, c: RGB, k: number, add: number, c2: RGB, k2: number, alpha: number, seed = 0) {
     const cs = Math.cos(rot), sn = Math.sin(rot);
     const ux = (R.x * cs + U.x * sn) * w, uy = (R.y * cs + U.y * sn) * w, uz = (R.z * cs + U.z * sn) * w;
     const vx = (-R.x * sn + U.x * cs) * h, vy = (-R.y * sn + U.y * cs) * h, vz = (-R.z * sn + U.z * cs) * h;
-    return this.batch(layer).push(x, y, z, ux, uy, uz, vx, vy, vz, shape + seed, t, aux, c[0] * k, c[1] * k, c[2] * k, add, c2[0] * k2, c2[1] * k2, c2[2] * k2, alpha);
+    return this.batch(layer, shape).push(x, y, z, ux, uy, uz, vx, vy, vz, shape + seed, t, aux, c[0] * k, c[1] * k, c[2] * k, add, c2[0] * k2, c2[1] * k2, c2[2] * k2, alpha);
   }
   /** flat on the floor (or any horizontal plane at y); rot = yaw of the quad's U axis */
   flat(layer: number, x: number, y: number, z: number, w: number, h: number, rot: number, shape: number, t: number, aux: number, c: RGB, k: number, add: number, c2: RGB, k2: number, alpha: number, seed = 0) {
     const cs = Math.cos(rot), sn = Math.sin(rot);
-    return this.batch(layer).push(x, y, z, cs * w, 0, sn * w, sn * h, 0, -cs * h, shape + seed, t, aux, c[0] * k, c[1] * k, c[2] * k, add, c2[0] * k2, c2[1] * k2, c2[2] * k2, alpha);
+    return this.batch(layer, shape).push(x, y, z, cs * w, 0, sn * w, sn * h, 0, -cs * h, shape + seed, t, aux, c[0] * k, c[1] * k, c[2] * k, add, c2[0] * k2, c2[1] * k2, c2[2] * k2, alpha);
   }
   /** on two given (already scaled) axes */
   axes(layer: number, x: number, y: number, z: number, ux: number, uy: number, uz: number, vx: number, vy: number, vz: number, shape: number, t: number, aux: number, c: RGB, k: number, add: number, c2: RGB, k2: number, alpha: number, seed = 0) {
-    return this.batch(layer).push(x, y, z, ux, uy, uz, vx, vy, vz, shape + seed, t, aux, c[0] * k, c[1] * k, c[2] * k, add, c2[0] * k2, c2[1] * k2, c2[2] * k2, alpha);
+    return this.batch(layer, shape).push(x, y, z, ux, uy, uz, vx, vy, vz, shape + seed, t, aux, c[0] * k, c[1] * k, c[2] * k, add, c2[0] * k2, c2[1] * k2, c2[2] * k2, alpha);
   }
   /** upright quad standing on (x, y, z), turned to the camera: beams of light, lightning from the sky */
   pillar(layer: number, x: number, y: number, z: number, w: number, h: number, shape: number, t: number, aux: number, c: RGB, k: number, add: number, c2: RGB, k2: number, alpha: number, seed = 0) {
     let rx = R.x, rz = R.z; const l = Math.hypot(rx, rz) || 1; rx /= l; rz /= l;
-    return this.batch(layer).push(x, y + h, z, rx * w, 0, rz * w, 0, h, 0, shape + seed, t, aux, c[0] * k, c[1] * k, c[2] * k, add, c2[0] * k2, c2[1] * k2, c2[2] * k2, alpha);
+    return this.batch(layer, shape).push(x, y + h, z, rx * w, 0, rz * w, 0, h, 0, shape + seed, t, aux, c[0] * k, c[1] * k, c[2] * k, add, c2[0] * k2, c2[1] * k2, c2[2] * k2, alpha);
   }
   /** a streak / bolt between two points, its flat side turned to the camera */
   line(layer: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, w: number, shape: number, t: number, c: RGB, k: number, add: number, c2: RGB, k2: number, alpha: number, seed = 0) {
@@ -99,7 +109,7 @@ export class Particles {
     const vx0 = this.camPos.x - (x0 + dx), vy0 = this.camPos.y - (y0 + dy), vz0 = this.camPos.z - (z0 + dz);
     let sx = dy * vz0 - dz * vy0, sy = dz * vx0 - dx * vz0, sz = dx * vy0 - dy * vx0;
     const sl = Math.hypot(sx, sy, sz) || 1; sx = (sx / sl) * w; sy = (sy / sl) * w; sz = (sz / sl) * w;
-    return this.batch(layer).push(x0 + dx, y0 + dy, z0 + dz, dx, dy, dz, sx, sy, sz, shape + seed, t, 0, c[0] * k, c[1] * k, c[2] * k, add, c2[0] * k2, c2[1] * k2, c2[2] * k2, alpha);
+    return this.batch(layer, shape).push(x0 + dx, y0 + dy, z0 + dz, dx, dy, dz, sx, sy, sz, shape + seed, t, 0, c[0] * k, c[1] * k, c[2] * k, add, c2[0] * k2, c2[1] * k2, c2[2] * k2, alpha);
   }
 
   // ------------------------------------------------------------ simulated particles
@@ -158,7 +168,7 @@ export class Particles {
       this.write(p);
     }
     L.length = n;
-    this.ground.flush(); this.air.flush();
+    this.ground.flush(); this.soft.flush(); this.air.flush();
   }
 
   private write(p: Pt) {
@@ -168,7 +178,7 @@ export class Particles {
     const fade = (p.fadeIn > 0 ? Math.min(1, p.age / p.fadeIn) : 1) * (1 - t ** p.fadePow);
     let r = p.r, g = p.g, b = p.b;
     if (p.er >= 0) { const k = t; r += (p.er - r) * k; g += (p.eg - g) * k; b += (p.eb - b) * k; }
-    const B = p.layer === 0 ? this.ground : this.air;
+    const B = this.batch(p.layer, p.shape);
     const shape = p.shape + p.seed;
     switch (p.mode) {
       case 0: { // billboard

@@ -121,7 +121,7 @@ export class MonView {
   rebind(side: Side) {
     this.side = side; this.cur = -1; this.act = null; this.actClip = ''; this.faintT = -1; this.hidePhase = 0; this.landT = -9;
     this.endGhost();
-    for (const m of this.models.values()) m.root.visible = false;
+    for (const m of this.models.values()) { m.root.visible = false; m.root.removeFromParent(); }
     this.model = undefined;
   }
 
@@ -134,6 +134,17 @@ export class MonView {
   /** Every body this side may show this battle: its team and the Megas built for it (for the pre-battle shader warm-up). */
   bodies(): Model[] { return [...new Set([...this.models.values(), ...[...this.megaDone.values()].filter((m): m is Model => !!m)])]; }
 
+  /* Only the body on the field (and a recalling ghost) is in the scene graph: a benched body hidden in it still cost a
+     matrix walk every frame in the scene pass, the head-cam and update() (perf-audit P13). It joins this.root on its
+     swap-in and leaves when its recall ends, a newer swap hides it, or the Mega replaces it. */
+  /** Battle3D.warmBodies: every body in the scene graph for the warm-up frames (on), then only the ones on the field again. */
+  warm(on: boolean) {
+    for (const m of this.bodies()) {
+      if (on) this.root.add(m.root);
+      else if (m !== this.model && m !== this.ghost?.m) m.root.removeFromParent();
+    }
+  }
+
   async preload() {
     await Promise.all([...this.side.team.map((m, i) => this.modelFor(i, m)), ...this.side.team.map((m, i) => { const ms = megaTarget(m); return ms ? this.prepMega(i, ms.id) : null; })]);
   }
@@ -145,8 +156,7 @@ export class MonView {
       // one failed body left the whole fight unready, so invisible (bug-audit B07)
       const id = m.sp.isMega ? m.sp.baseSpecies : m.sp.id;
       mod = this.own(await spawnModel(id).catch((e) => { console.warn('model', id, e); return spawnModel('missing:' + id, speciesById(id)?.height); }));
-      mod.root.visible = false;
-      this.root.add(mod.root);
+      mod.root.visible = false;   // out of the scene graph until it is sent out (update)
       this.models.set(i, mod);
       measureSpecies(mod);
       faceSetup(mod);
@@ -163,12 +173,13 @@ export class MonView {
     if (s.cur !== this.cur) {
       this.endGhost(); // a recall still shrinking when the next swap comes would be left behind, small and red
       if (this.model && this.cur >= 0 && !this.model.root.userData.fainted) this.ghost = { m: this.model, t: 0 };
-      else if (this.model) this.model.root.visible = false;
+      else if (this.model) { this.model.root.visible = false; this.model.root.removeFromParent(); }
       this.cur = s.cur;
       this.model = this.models.get(s.cur);
       this.act = null; this.actClip = ''; this.faintT = -1; this.hidePhase = 0; this.moveK = 0; this.bank = 0;
       if (this.model) {
         if (this.ghost?.m === this.model) this.endGhost(); // swapped straight back in
+        this.root.add(this.model.root);
         this.model.root.visible = true; this.model.root.userData.fainted = false;
         setFade(this.model.fx, 1); this.model.body.rotation.set(0, 0, 0); this.model.body.position.set(0, 0, 0);
         this.model.spin.rotation.set(0, 0, 0); this.model.body.scale.setScalar(1);
@@ -203,7 +214,8 @@ export class MonView {
     let lift = e.z / PX; // hover / hop / dodge arc from the sim
     if (e.dodge) lift += Math.sin((1 - e.dodge.t / (e.dodge.T || 0.33)) * Math.PI) * 0.45; // the dodge reads as a real jump
     // wading: grounded fighters sink into a pond (the floor dips under the water)
-    const pond = b.puddles.find((p) => Math.hypot(p.x - e.x, p.y - e.y) < p.r * 0.92);
+    let pond = false;
+    for (const p of b.puddles) if (Math.hypot(p.x - e.x, p.y - e.y) < p.r * 0.92) { pond = true; break; }
     this.wade += ((pond && e.z < 2 ? Math.min(0.22, this.height * 0.09) : 0) - this.wade) * (1 - Math.exp(-dt * 6));
     lift -= this.wade;
 
@@ -369,8 +381,12 @@ export class MonView {
     fx.rimAmt.value += ((near ? 2.2 * Math.min(1, this.nearT / 0.08) : tellType ? 1.6 + (act?.pow ?? 0) * 1.6 : low ? 1.1 : 0.32) - fx.rimAmt.value) * (1 - Math.exp(-rk * (near ? 40 : 14)));
     // status glow
     const st = m.status, pulse = 0.5 + 0.5 * Math.sin(b.time * 6);
-    const tint = st === 'frz' ? [0.45, 0.75, 1.0, 0.55] : st === 'psn' || st === 'tox' ? [0.6, 0.15, 0.8, 0.35 * pulse] : st === 'brn' ? [1, 0.3, 0.05, 0.3 * (Math.random() < 0.3 ? 1 : 0.4)] : st === 'par' ? [1, 0.9, 0.2, Math.random() < 0.06 ? 0.7 : 0] : [0, 0, 0, 0];
-    fx.tint.value.setRGB(tint[0], tint[1], tint[2]); fx.tintAmt.value = tint[3];
+    const tint = fx.tint.value;
+    if (st === 'frz') { tint.setRGB(0.45, 0.75, 1.0); fx.tintAmt.value = 0.55; }
+    else if (st === 'psn' || st === 'tox') { tint.setRGB(0.6, 0.15, 0.8); fx.tintAmt.value = 0.35 * pulse; }
+    else if (st === 'brn') { tint.setRGB(1, 0.3, 0.05); fx.tintAmt.value = 0.3 * (Math.random() < 0.3 ? 1 : 0.4); }
+    else if (st === 'par') { tint.setRGB(1, 0.9, 0.2); fx.tintAmt.value = Math.random() < 0.06 ? 0.7 : 0; }
+    else { tint.setRGB(0, 0, 0); fx.tintAmt.value = 0; }
     // iframes blink (swap-in invulnerability, not the dodge)
     const blink = e.iframes > 0 && !e.dodge && e.enterT <= 0 && Math.floor(b.time * 20) % 2 === 0;
     if (!m.fainted) setFade(fx, blink ? 0.45 : 1);
@@ -394,8 +410,9 @@ export class MonView {
     eyes.expression = face; eyes.mouth = mouth; eyes.jaw = jaw; eyes.blinking = !m.fainted && st !== 'frz';
     eyes.update(dt);
 
-    // ---- anchors for effects
-    this.root.updateMatrixWorld(true);
+    // ---- anchors for effects (this body's matrices only: a recalling ghost's are the render's)
+    this.root.updateWorldMatrix(false, false);
+    mod.root.updateMatrixWorld(true);
     const gy = this.gy;
     this.centre.set(this.root.position.x, gy + py + H * 0.5, this.root.position.z);
     this.head.set(this.root.position.x, gy + py + H * 1.02, this.root.position.z);
@@ -437,9 +454,13 @@ export class MonView {
     // (the ground it stands on included)
     // where shots leave (sim px): the move's own fire point, else the mouth; the sim fires through the crosshair from here
     const fire = this.originMove ? this.originW : am ? this.mouthW : null;
-    ((window as unknown as { BODYV3D?: object[] }).BODYV3D ??= [])[this.side.idx] = { foot: (gy + py) * PX, top: (gy + py + H) * PX, mouth: (fire ? Math.max(gy + 0.2, fire.y) : Math.max(gy + 0.45, this.centre.y + H * 0.12)) * PX,
-      ...(fire ? { mx: simX(fire.x), my: simY(fire.z) } : {}) };
+    const bv = this.bv;
+    bv.foot = (gy + py) * PX; bv.top = (gy + py + H) * PX; bv.mouth = (fire ? Math.max(gy + 0.2, fire.y) : Math.max(gy + 0.45, this.centre.y + H * 0.12)) * PX;
+    bv.mx = fire ? simX(fire.x) : undefined; bv.my = fire ? simY(fire.z) : undefined;   // the sim reads mx only when it is a number
+    ((window as unknown as { BODYV3D?: object[] }).BODYV3D ??= [])[this.side.idx] = bv;
   }
+  /** this side's BODYV3D entry, rewritten every frame (one object for the battle, not one a frame) */
+  private bv: { foot: number; top: number; mouth: number; mx: number | undefined; my: number | undefined } = { foot: 0, top: 0, mouth: 0, mx: undefined, my: undefined };
 
   /* The hit vibration (game-feel 4.1, a fighting game's hit shake). Every hit the sim logs against this side (a B.jx 'hit'
      record that is neither a laser tick nor a KO) shakes the body at 32 Hz of wall time for that hit's freeze, HITSTOP by
@@ -499,7 +520,7 @@ export class MonView {
         const mm = this.own(m0); if (this.gone) return null;
         // measured and face-rigged now, at load: faceSetup poses the body back to idle, which on the swap frame would cut off
         // the special-attack flourish the Mega picks up from its base form
-        mm.root.visible = false; this.root.add(mm.root); measureSpecies(mm); faceSetup(mm);
+        mm.root.visible = false; measureSpecies(mm); faceSetup(mm);   // joins the scene graph at the swap (megaSwap)
         try { mm.root.userData.mouth = findMouth(mm.root); mm.root.userData.back = findBack(mm.root); } catch { /* guess */ }
         this.megaDone.set(i, mm); return mm;
       }, () => { this.megaDone.set(i, null); return null; });
@@ -514,6 +535,7 @@ export class MonView {
     const nm = this.megaDone.get(i);
     if (!nm) { this.speciesId = m.sp.id; return; } // no model for it: the base body stays
     const was = old.anim.current ? this.clipName(old.anim.current) : CLIP.idle, t = old.anim.current?.time ?? 0;
+    this.root.add(nm.root);
     nm.root.visible = old.root.visible; nm.root.userData.fainted = false; setFade(nm.fx, 1);
     nm.body.position.copy(old.body.position); nm.body.rotation.copy(old.body.rotation); nm.body.scale.copy(old.body.scale);
     nm.anim.play(nm.anim.actions.has(was) ? was : CLIP.idle, 0);
@@ -547,6 +569,7 @@ export class MonView {
     const g = this.ghost;
     if (!g) return;
     g.m.root.visible = false; g.m.fx.tintAmt.value = 0; g.m.body.scale.setScalar(1); g.m.body.position.y = 0;
+    if (g.m !== this.model) g.m.root.removeFromParent();
     this.ghost = undefined;
   }
 

@@ -295,6 +295,9 @@ function flatMaterial(src: MeshStandardMaterial, prop: string, m: MeshStandardNo
 // Instancing: one InstancedMesh per prop part, sharing a list of placements.
 // ------------------------------------------------------------------------------------------------
 const TINTS = ['#ffffff', '#ffe2c4', '#ffd0a6', '#fff2d8', '#ffc69a'].map((h) => new Color(h));
+/** a prop group whose tallest copy stands under this (m) casts no shadow: path stones, ferns, mushrooms and small plants put
+ *  a speck on the floor they stand on, for a whole instanced draw in the shadow pass (perf-audit P8) */
+const SHADOW_MIN = 0.35;
 
 export function instanceProps(props: Map<string, Prop>, list: Placement[], heightAt: (x: number, z: number) => number) {
   const group = new Group();
@@ -306,6 +309,8 @@ export function instanceProps(props: Map<string, Prop>, list: Placement[], heigh
     const prop = props.get(name);
     if (!prop) { console.warn(`world: no prop "${name}"`); continue; }
     const ys = items.map((it) => heightAt(it.x, it.z) - 0.02 * it.scale);
+    let top = 0;
+    for (const it of items) top = Math.max(top, prop.box.max.y * it.scale);
     for (const part of prop.parts) {
       const geo = part.material.userData.wind ? withWind(part.geometry, items.map((it, i) => [it.x, ys[i], it.z, prop.box.max.y * it.scale])) : part.geometry;
       const im = new InstancedMesh(geo, part.material, items.length);
@@ -316,7 +321,7 @@ export function instanceProps(props: Map<string, Prop>, list: Placement[], heigh
         im.setMatrixAt(i, m.compose(t, q, s.setScalar(it.scale)));
         if (it.tint !== undefined && isFoliage(part.material.name)) im.setColorAt(i, TINTS[it.tint % TINTS.length]);
       });
-      im.castShadow = !/^(Pebble|Grass|Clover|Tall_Grass|Flower)/.test(name);
+      im.castShadow = top >= SHADOW_MIN && !/^(Pebble|Grass|Clover|Tall_Grass|Flower)/.test(name);
       im.receiveShadow = true;
       im.computeBoundingSphere();
       group.add(im);

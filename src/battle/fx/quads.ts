@@ -321,9 +321,12 @@ export class QuadBatch {
     return true;
   }
 
+  /** Upload this frame's quads. An empty batch is hidden, not drawn with 0 instances: the soft layer's depth read
+   *  (viewportLinearDepth) ends the scene pass and copies the depth buffer even for a draw of nothing (perf-audit P7). */
   flush() {
     const n = this.n;
     (this.mesh as Mesh & { count: number }).count = n;
+    this.mesh.visible = n > 0;
     if (!n) return;
     for (const a of this.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, n * 4); a.needsUpdate = true; }
   }

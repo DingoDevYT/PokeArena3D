@@ -317,6 +317,7 @@ export class Battle3D {
      (~45 per body, ~100 ms a frame at the countdown), and the swap-in blink builds the faded twins. Draw them all once,
      solid and faded, while the loading screen still covers the canvas. */
   private warmBodies() {
+    for (const m of this.mons) m.warm(true);   // benched bodies stay out of the scene graph, but for these frames (mon.ts)
     const bodies = this.mons.flatMap((m) => m.bodies()), seen = bodies.map((m) => m.root.visible);
     const folk = this.trainers.flatMap((t) => (t.model ? [t.model] : [])), people = folk.map((t) => t.root);
     for (const r of people) r.visible = true;
@@ -351,6 +352,7 @@ export class Battle3D {
     for (const r of people) r.visible = false; // shown from their first update, in place
     for (const o of culled) o.frustumCulled = true;
     for (const o of hidden) o.visible = false;
+    for (const m of this.mons) m.warm(false);
     // with no loading screen over it (a Rematch, a Restart) the last warm-up frame stays on the canvas until the fight draws: one
     // clean frame from the battle camera last, so no half-faded bodies or head-cam tiles show meanwhile
     try { this.frame(); this.view.render(); } catch { /* the fight draws over it */ }

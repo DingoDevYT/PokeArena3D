@@ -159,6 +159,8 @@ export function lights(w: World, o: { sky: string; ground: string; hemi: number;
   sun.position.copy(dir).multiplyScalar(80); sun.target.position.set(0, 0, 0);
   sun.castShadow = true; sun.shadow.mapSize.set(o.mapSize ?? 2048, o.mapSize ?? 2048);
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035;
+  // (perf-audit P8 step 3, the court + 8 m, was measured and left out: no shadow caster fell outside it, so no draw was saved,
+  // while the plaza's facades lost the shadows the buildings cast on each other)
   Object.assign(sun.shadow.camera, { left: -w.HX - 10, right: w.HX + 10, top: w.HZ + 14, bottom: -w.HZ - 14, near: 1, far: o.shadowFar ?? 180 });
   sun.shadow.camera.updateProjectionMatrix();
   w.hemi = new HemisphereLight(o.sky, o.ground, o.hemi);
@@ -437,7 +439,17 @@ export function tallGrass(w: World, o: { lo: string; mid: string; hi: string; he
   spots.forEach(([x, z], i) => mesh.setMatrixAt(i, m.compose(new Vector3(x, ys[i], z), q.setFromEuler(e.set(0, R() * 6.28, 0)), new Vector3(sizes[i], sizes[i], sizes[i]))));
   mesh.receiveShadow = true; mesh.castShadow = false; mesh.computeBoundingSphere(); mesh.name = 'tall-grass'; // too many clumps for the shadow pass
   w.root.add(mesh);
-  w.tick.push((_dt, b) => setPushers(b.sides.filter((s: any) => !activeMon(s).fainted).map((s: any) => ({ x: w.wx(s.ent.x), z: w.wz(s.ent.y), radius: 1.3 }))));
+  // the fighters part the grass: their points rewritten in place every frame (no arrays a frame: perf-audit P16)
+  const pts: { x: number; z: number; radius: number }[] = [], live: typeof pts = [];
+  w.tick.push((_dt, b) => {
+    live.length = 0;
+    for (const s of b.sides) {
+      if (activeMon(s).fainted) continue;
+      const p = pts[live.length] ??= { x: 0, z: 0, radius: 1.3 };
+      p.x = w.wx(s.ent.x); p.z = w.wz(s.ent.y); live.push(p);
+    }
+    setPushers(live);
+  });
   return mesh;
 }
 

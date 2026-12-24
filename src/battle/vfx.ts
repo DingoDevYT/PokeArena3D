@@ -190,7 +190,7 @@ export class Vfx {
     const fdt = b.mega ? dt : b.hitstop > 0 ? dt * 0.25 : dt;
     P.begin(cam);
     this.nGlow = 0; this.bigHits.length = 0;
-    b.sides.forEach((s, i) => { const e = s.ent, mv = e.act?.move ?? e.dash?.move ?? e.laser?.move; if (mv) this.lastType[i] = mv.type; });
+    for (let i = 0; i < b.sides.length; i++) { const e = b.sides[i].ent, mv = e.act?.move ?? e.dash?.move ?? e.laser?.move; if (mv) this.lastType[i] = mv.type; }
     for (const o of b.proj) this.projectile(this.st(o, f), o, fdt);
     for (const o of b.beams) o.laser ? this.laser(this.st(o, f), o, fdt, b) : this.beam(this.st(o, f), o, fdt);
     for (const o of b.areas) this.area(this.st(o, f), o, fdt);
@@ -384,7 +384,8 @@ export class Vfx {
     this.warm--;
     const K = this.K, P = this.P;
     P.bill(0, 0, -50, 0, 0.001, 0.001, 0, SH.glow, 0, 0, WHITE, 1, 1, WHITE, 1, 0.003);
-    P.bill(1, 0, -50, 0, 0.001, 0.001, 0, SH.glow, 0, 0, WHITE, 1, 1, WHITE, 1, 0.003);
+    P.bill(1, 0, -50, 0, 0.001, 0.001, 0, SH.glow, 0, 0, WHITE, 1, 1, WHITE, 1, 0.003);    // the air layer's soft batch
+    P.bill(1, 0, -50, 0, 0.001, 0.001, 0, SH.spark, 0, 0, WHITE, 1, 1, WHITE, 1, 0.003);   // ... and its hard one
     K.orbs.push(0, -50, 0, 0.001, 1, 0, 0, 0, 0, 0, 0, 0, WHITE, 1, 1, WHITE, 1, 0.003);
     K.crystals.push(0, -50, 0, 0.001, 1, 0, 0, 0, OV.crystal, 0, 0, 0, WHITE, 1, 1, WHITE, 1, 0.003);
     K.rocks.push(0, -50, 0, 0.001, 1, this.tq.identity(), WHITE);
@@ -1432,15 +1433,15 @@ export class Vfx {
     this.stT -= dt;
     const tick = this.stT <= 0; if (tick) this.stT = 0.05;
     const K = this.K, P = this.P;
-    b.sides.forEach((s, i) => {
-      const e = s.ent, m = activeMon(s), mv = this.mons[i];
-      if (!mv || m.fainted) { this.dodging[i] = false; this.dodgeAfter[i] = 0; return; }
+    for (let i = 0; i < b.sides.length; i++) {
+      const s = b.sides[i], e = s.ent, m = activeMon(s), mv = this.mons[i];
+      if (!mv || m.fainted) { this.dodging[i] = false; this.dodgeAfter[i] = 0; continue; }
       const c = mv.centre, H = mv.height, rad = mv.radius, rx = mv.root.position.x, rz = mv.root.position.z;
       if (e.protect > 0) {
         const pc = rgb(PROTECT_COL[m.vol.protectId] ?? '#8ff0ff');
         K.orbs.push(c.x, c.y, c.z, Math.max(H * 0.62, rad * 1.25) * (1 + Math.sin(b.time * 20) * 0.015), 1, 0, 0, 0, OV.shield, 0, 0, 0, pc, 1.5, 1, WHITE, 1, 1);
       }
-      if (e.hidden > 0) { this.dodging[i] = false; this.dodgeAfter[i] = 0; return; }
+      if (e.hidden > 0) { this.dodging[i] = false; this.dodgeAfter[i] = 0; continue; }
       // dodge (game-feel 4.13): an afterimage ribbon along the jump, a white core to an accent edge at 30%, and a dust ring
       // where it lands (r 0.3 -> 1 m over 0.25 s; a trunk wider than 0.7 m, its hitbox radius plus 0.3 m, so the ring shows
       // past it). On landing the ribbon draws back into the body and fades within 0.1 s. A near miss on your own Pokemon rings
@@ -1527,8 +1528,8 @@ export class Vfx {
           const p = K.pt(SH.spark, c.x + e.aimX * rad * 0.8, c.y + rnd(-0.2, 0.3), c.z + e.aimY * rad * 0.8, 0.18, 0.3, 0.05, WHITE, S.main, 2.2); if (p) p.rot = Math.random() * 6;
         }
       }
-      if (!tick) return;
-      const at = (k: number) => { this.tv.set(rx + rnd(-k, k) * rad, c.y + rnd(-0.35, 0.45) * H, rz + rnd(-k, k) * rad); return this.tv; };
+      if (!tick) continue;
+      const at = (k: number) => this.tv.set(rx + rnd(-k, k) * rad, c.y + rnd(-0.35, 0.45) * H, rz + rnd(-k, k) * rad);
       if (m.status === 'brn' && Math.random() < 0.6) { const v = at(0.7); const p = K.pt(SH.flame, v.x, v.y, v.z, rnd(0.35, 0.55), 0.22, 0.05, PAL.Fire.main, PAL.Fire.edge, 1.35); if (p) { p.vy = 1.4; p.toward(PAL.Fire.edge, 1.5); } }
       if (m.status === 'par' && Math.random() < 0.35) { const v = at(0.8); const a = Math.random() * 6.28, L = rnd(0.3, 0.6); K.bolt(v.x, v.y, v.z, v.x + Math.cos(a) * L, v.y + rnd(-0.3, 0.3), v.z + Math.sin(a) * L, 0.12, PAL.Electric.main, 0.1); }
       if ((m.status === 'psn' || m.status === 'tox') && Math.random() < 0.45) { const v = at(0.6); const p = K.pt(SH.bubble, v.x, v.y, v.z, 0.7, 0.06, m.status === 'tox' ? 0.16 : 0.12, PAL.Poison.main, PAL.Poison.edge, 1.5); if (p) p.vy = 0.7; }
@@ -1536,7 +1537,7 @@ export class Vfx {
       if (m.status === 'slp' && Math.random() < 0.12) { const p = K.pt(SH.zzz, rx + rad * 0.3, mv.head.y, rz, 1.4, 0.1, 0.22, WHITE, rgb('#6a7aff'), 1, 0); if (p) { p.vy = 0.45; p.vx = 0.15; p.fadeIn = 0.25; p.rot = 0.2; } }
       // wading: rings spread on the water round a fighter moving through a pond
       if (mv.wade > 0.05 && Math.hypot(e.vx, e.vy) > 30 && Math.random() < 0.45) { const p = K.pt(SH.ring, rx, mv.gy - 0.05, rz, 0.7, rad * 0.6, rad * 2.2, WHITE, rgb('#e8fbff'), 1.2, 1, 0); if (p) { p.mode = MODE.ground; p.a = 0.55; } }
-    });
+    }
   }
 
   // ================================================================ weather + terrain

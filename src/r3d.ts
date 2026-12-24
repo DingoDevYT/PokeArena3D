@@ -1,5 +1,6 @@
 import type { Renderer } from './engine/renderer';
 import { perf } from './engine/perf';
+import { opts } from './game/input';
 import { Battle3D } from './battle/battle3d';
 import { STAGE, Stage } from './battle/stage';
 import { Lineup } from './battle/lineup';
@@ -25,6 +26,12 @@ export function createR3D(R: Renderer) {
     /** ?perf only (engine/perf.ts): p50 / p95 over 300 frames of GPU and frame ms, JS spans, draws, triangles, node builds
      *  (per frame, since GO!, in all), renderer memory and the render scale; null without ?perf */
     get perf() { return perf.report(); },
+    /** Settings > Graphics: 'auto' | 'performance' | 'quality' (renderer.ts PRESETS); returns the preset now on. Read from
+     *  OPTS.gfx at boot and on every zaSetOpt('gfx', ...) */
+    setQuality: (q: string) => R.setQuality(q),
+    get quality() { return R.quality; },
+    /** Settings > Show FPS: frames per second over the last second of battle (renderer.ts autoScale); 0 before one is drawn */
+    get fps() { return Math.round(R.fps); },
     /** before a fight (LoadingScene, the title demo): arena + both teams' models. The menus' studio lets its models go. */
     load: (cfg: unknown, onProgress?: (f: number) => void) => { stage?.release(); return battle.load(cfg, onProgress); },
     /** right after startBattle */
@@ -62,6 +69,9 @@ export function createR3D(R: Renderer) {
       show: (look: Look, x: number, y: number, w: number, h: number, clip = '', yaw = 0) => st().avatar(look, x, y, w, h, clip, yaw),
     },
   };
+  // the graphics preset the player chose (OPTS.gfx), now and whenever it changes
+  R.setQuality(String(opts().gfx ?? 'auto'));
+  addEventListener('za-opt', (e) => { const d = (e as CustomEvent<{ k: string; v: unknown }>).detail; if (d?.k === 'gfx') R.setQuality(String(d.v)); });
   // the creator's textures go to the GPU as soon as they load, not on the frame that first draws them
   avatarGPU.upload = (t) => R.renderer.initTexture(t);
   window.PRE_UPDATE = (dt) => battle.preUpdate(dt);

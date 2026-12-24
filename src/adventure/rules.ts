@@ -34,6 +34,17 @@ export const EARLY: Record<string, string[]> = {
   tauros: ['tackle', 'tailwhip', 'hornattack', 'rage'],
   ponyta: ['tackle', 'growl', 'tailwhip', 'ember'],
   mareep: ['tackle', 'growl', 'thundershock', 'thunderwave'],
+  // the Ringbarrow (08 §4.1's d01a and d01b lists, Lv 7-11) and its two Delvers (12 §3.6)
+  zubat: ['leechlife', 'supersonic', 'astonish', 'bite'],
+  cubone: ['mudslap', 'tailwhip', 'headbutt', 'boneclub'],
+  diglett: ['scratch', 'sandattack', 'mudslap', 'astonish'],
+  mimikyu: ['scratch', 'astonish', 'shadowsneak', 'babydolleyes'],
+  clefairy: ['pound', 'disarmingvoice', 'growl', 'encore'],
+  kabuto: ['scratch', 'absorb', 'harden', 'mudshot'],
+  omanyte: ['watergun', 'constrict', 'withdraw', 'mudshot'],
+  paras: ['scratch', 'absorb', 'poisonpowder', 'furycutter'],
+  // the Lintel Hall's Onix (04 S08): Rock and Ground, so Psyduck, Oddish and Machop crack it (the hint Wynn gives)
+  onix: ['rockthrow', 'bind', 'harden', 'rocktomb'],
 };
 const SAFE_STATUS = new Set(['growl', 'tailwhip', 'leer', 'sandattack', 'poisonpowder', 'stringshot', 'growth', 'defensecurl', 'harden', 'withdraw', 'focusenergy', 'supersonic', 'disable']);
 
@@ -96,6 +107,7 @@ export const RATE: Record<string, number> = {
   psyduck: 190, doduo: 190, mankey: 190, caterpie: 255, bellsprout: 255, pidgey: 255, nidoranf: 235, nidoranm: 235, farfetchd: 45,
   geodude: 255, machop: 180, spearow: 255, tauros: 45, eevee: 45, meowth: 255, goldeen: 225, ponyta: 190, oddish: 255, vulpix: 190,
   gastly: 190, mareep: 235, abra: 200, zubat: 255, clefairy: 150, drowzee: 190,
+  cubone: 190, diglett: 255, mimikyu: 45, kabuto: 45, omanyte: 45, paras: 190, onix: 45,
 };
 const STATUS_MULT: Record<string, number> = { slp: 2, frz: 2, par: 1.5, psn: 1.5, tox: 1.5, brn: 1.5 };
 /** a = ADVP.catchA: clamp(1, 255, floor(floor((3M - 2H) R ball skill / 3M) S)) */
@@ -117,12 +129,18 @@ export function throwBall(a: number, rnd: () => number = Math.random) {
 }
 
 // ---------------------------------------------------------------- the bag and money (15) ----------------------------------------------------------------
-export type ItemId = 'potion' | 'pokeball';
-export interface ItemDef { id: ItemId; name: string; pocket: 'medicine' | 'balls'; price: number; heal?: number; glyph: string; desc: string }
+export type ItemId = 'potion' | 'pokeball' | 'k_rubbing';
+export interface ItemDef { id: ItemId; name: string; pocket: 'medicine' | 'balls' | 'key'; price: number; heal?: number; glyph: string; desc: string }
 export const ITEMS: Record<ItemId, ItemDef> = {
   potion: { id: 'potion', name: 'Potion', pocket: 'medicine', price: 300, heal: 200, glyph: 'ph-fill-heart', desc: 'A spray-type medicine. It restores 200 HP to one Pok\u00E9mon, in a fight or out of one.' },
   pokeball: { id: 'pokeball', name: 'Pok\u00E9 Ball', pocket: 'balls', price: 200, glyph: 'ph-target', desc: 'A ball for catching wild Pok\u00E9mon. Weaken one first, then throw: aim with the crosshair, or lock on.' },
+  // 04 S08: the key item from the ninth lintel (15 §1.10: key items never sell)
+  k_rubbing: { id: 'k_rubbing', name: 'Blank Rubbing', pocket: 'key', price: 0, glyph: 'ph-scroll', desc: 'Charcoal on paper, from the ninth lintel in the Ringbarrow. The line was chiselled off long ago, and its far end had broken away before that.' },
 };
+/** 15 §4.1-§4.2: the Brambleford Mart at 0 badges, at the base prices (town k 1.00). Selling pays half the base, always */
+export const MART = { id: 'mart.t01', stock: ['pokeball', 'potion'] as ItemId[], k: 1 };
+export const buyPrice = (id: ItemId) => Math.round((ITEMS[id].price * MART.k) / 10) * 10;
+export const sellPrice = (id: ItemId) => Math.floor(ITEMS[id].price / 2);
 /** 15 E13: a New Journey starts with 3,000 */
 export const START_MONEY = 3000;
 /** 15 §5.1's purse bases; a win pays base x the team's top level */
@@ -168,21 +186,48 @@ export const TRAINERS: TrainerDef[] = [
   // 27 DB1's lever, inside 12 §3.2's 1-2 members at 0 badges. Tauros 9 alone: 81-83 % (tools/adv-balance.mjs)
   { id: 'r02.drover.bryony', cls: 'Drover', name: 'Bryony', who: 'bryony', tier: 'easy', team: [['tauros', 9]], pay: 'local', sight: { ...SIGHT, scan: [-0.45, -2.95, 2.4] },
     lines: { say: 'Up here the wind tells you who\u2019s coming. It said you\u2019d want a battle.', lose: 'The wind was right about the battle. Wrong about the winner.', after: 'The Old Ring\u2019s just over the rise. Moray keeps it like his own kitchen.' } },
-  { id: 'juno_1', cls: 'Rival', name: 'Juno', who: 'juno', tier: 'easy', team: [['ponyta', 6]], pay: null, mayLose: true,
+  // Juno's First Ring, tuned to 27 §2.3's rival target (45-70 % for the median persona) with its levers: 04 §3.4's Ponyta 6 on easy won
+  // 100 % of fights, and a lone Ponyta stayed at 99-100 % up to Lv 12, normal or hard. Her second member (12 §3.2 allows 2 at 0 badges)
+  // is the Geodude of her juno_2 team, and the tier juno_2's normal: Geodude 11, Ponyta 12 -> 66 % against a Lv 8 partner (38 % at 7,
+  // 67 % at 9; 30 fights a cell, tools/adv-balance.mjs). Vulpix and Eevee partners mostly lose it: mayLose, so no blackout
+  { id: 'juno_1', cls: 'Rival', name: 'Juno', who: 'juno', tier: 'normal', team: [['geodude', 11], ['ponyta', 12]], pay: null, mayLose: true,
     lines: { say: 'Ketterings have rung at this stone for five generations. I won\u2019t be the first who loses.', lose: 'That\u2019s one to you. Write it down, Warden. I\u2019ll want it back.', after: 'One-nil. Don\u2019t get used to it.' } },
 ];
+/** D01's two Delvers (12 §3.6): easy at 0 badges, `skilled` purses, scanning with their torches up */
+TRAINERS.push(
+  { id: 'd01a.delver.hollis', cls: 'Delver', name: 'Hollis', who: 'hollis', tier: 'easy', team: [['zubat', 8], ['geodude', 9]], pay: 'skilled', sight: { ...SIGHT, scan: [1.2, 1.95, 2.6] },
+    lines: { say: 'Seal\u2019s broken, isn\u2019t it? Finders keepers. Whatever\u2019s down here is ours.', lose: 'Right. You can keep the finding. I\u2019ll keep my torch.', lose2: 'Mind the gallery. Marn doesn\u2019t share either.', after: 'Somebody dug clean through the floor down there. Wasn\u2019t us. Probably.' } },
+  { id: 'd01a.delver.marn', cls: 'Delver', name: 'Marn', who: 'marn', tier: 'easy', team: [['zubat', 9], ['diglett', 10]], pay: 'skilled', sight: { ...SIGHT, scan: [1.35, 2.45, 2.2] },
+    lines: { say: 'Eight lintels and an empty slot. Somebody\u2019s been at the ninth. Not you, I hope.', lose: 'Fine. Read your lintels. They don\u2019t say anything about treasure.', after: 'The orange-coats went down the ramp at the end. Then something down there roared, and they came back up a lot faster.' } },
+);
 export const trainer = (id: string) => TRAINERS.find((t) => t.id === id)!;
+/** S08's Lintel Hall Onix (04 §3.4 `d01_onix`): catchable, no fleeing, normal tier (27 §3 boss at 0 badges); a loss blacks out.
+ *  Kept as a TrainerDef so tools/adv-balance.mjs measures it with the rest (27 §2.3: boss 45-70 % on Standard). 04's Lv 12 won 79 %
+ *  for the median persona at a Lv 10 lead; Lv 13 is 67 % (57 % at 9, 76 % at 11; 30 fights a cell) */
+export const BOSS: TrainerDef = { id: 'd01_onix', cls: 'Wild', name: 'Onix', who: '', tier: 'normal', team: [['onix', 13]], pay: null,
+  lines: { say: '', lose: '', after: '' } };
+/** S04's lunch thief: Meowth Lv 3 with Scratch only (04 §3.4 `tut_meowth`), run by adventure.js's side script, never a tier */
+export function tutMeowth(): PartyMon {
+  const set: PartyMon = { species: 'meowth', level: 3, moves: ['scratch'], ability: (DEX.species.meowth?.abilities as Record<string, string> | undefined)?.['0'] ?? '', nature: 'Hardy', hp: 0 };
+  set.hp = maxHp(set);
+  return set;
+}
 /** the team a trainer sends out: the sets the sim gets, seeded per member so a rematch is the same team */
 export const teamOf = (t: TrainerDef) => t.team.map(([id, lv], k) => setFor(id, lv, k + 2));
 export const purseOf = (t: TrainerDef) => (t.pay ? PURSE[t.pay] * Math.max(...t.team.map(([, lv]) => lv)) : 0);
 
 // ---------------------------------------------------------------- encounter tables (08 §4.1, day lists) ----------------------------------------------------------------
 /** [species, weight]; the band (03: R01 3-5, R02 5-8) plus 08 §3's bonus: weight <= 5 +2 levels, <= 14 +1 */
-export const TABLES: Record<'R01' | 'R02', { lo: number; hi: number; rows: [string, number][] }> = {
+export type WildZone = 'R01' | 'R02' | 'D01A' | 'D01B';
+export const TABLES: Record<WildZone, { lo: number; hi: number; rows: [string, number][] }> = {
   R01: { lo: 3, hi: 5, rows: [['psyduck', 25], ['doduo', 20], ['mankey', 10], ['caterpie', 10], ['bellsprout', 8], ['pidgey', 8], ['nidoranf', 7], ['nidoranm', 7], ['farfetchd', 5]] },
   R02: { lo: 5, hi: 8, rows: [['doduo', 25], ['geodude', 20], ['machop', 15], ['mankey', 10], ['nidoranm', 10], ['spearow', 10], ['tauros', 5], ['eevee', 5]] },
+  // the Ringbarrow, all hours: d01a the barrow (7-9), d01b the wet chambers (9-11, 04 §6's change: Psyduck 25 and Geodude 10, a
+  // catchable 4x counter to S08's Onix on its own floor)
+  D01A: { lo: 7, hi: 9, rows: [['zubat', 30], ['cubone', 20], ['gastly', 20], ['geodude', 15], ['diglett', 10], ['mimikyu', 5]] },
+  D01B: { lo: 9, hi: 11, rows: [['zubat', 25], ['psyduck', 25], ['clefairy', 15], ['geodude', 10], ['kabuto', 10], ['omanyte', 10], ['paras', 5]] },
 };
-export function rollTable(zone: 'R01' | 'R02', ok: (id: string) => boolean, r: () => number = Math.random) {
+export function rollTable(zone: WildZone, ok: (id: string) => boolean, r: () => number = Math.random) {
   const T = TABLES[zone], rows = T.rows.filter(([id]) => DEX.species[id] && ok(id));
   let t = r() * rows.reduce((s, [, w]) => s + w, 0), pick = rows[0] ?? T.rows[0];
   for (const row of rows) { if ((t -= row[1]) <= 0) { pick = row; break; } }

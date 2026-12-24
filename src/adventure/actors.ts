@@ -78,6 +78,8 @@ export class Person {
   hidden = false;
   /** a script's fade (0..1), on top of the lens fade */
   fadeK = 1;
+  /** which ground they stand on (index.ts draws and moves only the walker's zone) */
+  zone: M.Zone = 'over';
   private ready: Promise<this>;
   constructor(look: Look | Promise<Look> | undefined, parent: Object3D, readonly name = 'person') {
     parent.add(this.root);
@@ -102,7 +104,7 @@ export class Person {
       this.yaw += d * Math.min(1, dt * 10);
       if (Math.abs(d) < 0.01) this.yaw = this.wantYaw;
     }
-    this.y = M.standY(this.x, this.z);
+    this.y = settle(this.y, M.standY(this.x, this.z), dt);
     const b = this.body;
     if (!b) return;
     this.gait?.restore();
@@ -116,6 +118,9 @@ export class Person {
   fade(v: number) { if (this.body) { setFade(this.body.fx, v); this.body.root.visible = v > 0.02; } }
   dispose() { this.body?.dispose(); this.root.removeFromParent(); }
 }
+
+/** feet on the ground: a step up or down (the grotto stair's treads, a kerb) eases over a few frames; a big change (a warp) snaps */
+function settle(y: number, want: number, dt: number) { return Math.abs(want - y) > 1.2 || dt <= 0 ? want : y + (want - y) * Math.min(1, dt * 14); }
 
 /** a townsperson: one of the creator's generic presets, with its colours changed */
 export function presetLook(id: string, dye: Record<string, string | null> = {}): Promise<Look> {
@@ -131,6 +136,7 @@ export class Mon {
   pose = '';
   /** not in the world now */
   hidden = false;
+  zone: M.Zone = 'over';
   private clip = '';
   private ready: Promise<this>;
   constructor(readonly id: string, parent: Object3D) {
@@ -148,7 +154,7 @@ export class Mon {
   head(out = new Vector3()) { return out.set(this.x, this.y + this.height + 0.3, this.z); }
   update(dt: number) {
     const m = this.model;
-    this.y = M.standY(this.x, this.z) + (m?.flying ? 0.4 : 0);
+    this.y = settle(this.y, M.standY(this.x, this.z) + (m?.flying ? 0.4 : 0), dt);
     this.root.position.set(this.x, this.y, this.z);
     this.root.rotation.y = this.yaw;
     if (!m) return;
@@ -172,6 +178,8 @@ export class Follower {
     this.mon?.dispose(); this.mon = null;
     if (id) { this.mon = new Mon(id, this.parent).at(x, z); this.trail = []; }
   }
+  /** the walker went through a door: the lead comes out of it just behind */
+  warp(x: number, z: number, zone: M.Zone) { if (!this.mon) return; this.mon.at(x, z); this.mon.zone = zone; this.mon.y = M.standY(x, z); this.trail = []; }
   /** take a body already in the world (the partner leaves the pen at heel) */
   adopt(m: Mon) { if (this.mon && this.mon !== m) this.mon.dispose(); this.mon = m; this.trail = []; }
   update(dt: number, lx: number, lz: number, solids: M.Circle[]) {

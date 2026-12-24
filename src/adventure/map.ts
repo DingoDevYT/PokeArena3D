@@ -112,9 +112,16 @@ export const BUILDINGS: Building[] = [
 export const BRIDGE = { x0: 28, x1: 50, z: -110, hw: 2.6 };
 /** the Partner Pen (04 S04): a fenced pen of the six partners, open on its east side */
 export const PEN = { x: -12, z: -114, hx: 7, hz: 5 };
+/** Brambleford's Mart (15 §4.2: T01 has a Mart): an open counter under a striped awning on the Centre's east side, its front to
+ *  the west (rot, as a building's: the way the front faces), the clerk behind it */
+export const MART_STALL = { x: 5.5, z: 64.5, rot: -Math.PI / 2, hw: 1.9, hd: 0.75 };
+/** R01's grotto (03: D01's second mouth, the critical lane's second loop): a cleft in a rock knoll on the meadows' west side,
+ *  and the short lane into it. The cave behind it is D01's lower floor */
+export const GROTTO = { x: -21, z: -50 };
+export const GROTTO_LANE: number[][] = [[-12, -49], [-20.4, -50]];
 
-/** where people stand (story.ts puts them there) */
-export const SPOTS: Record<string, XZ & { yaw: number }> = {
+/** where people stand (story.ts puts them there); zone 'cave': inside the Ringbarrow (CAVE below) */
+export const SPOTS: Record<string, XZ & { yaw: number; zone?: Zone }> = {
   start: { x: 15, z: 63, yaw: Math.PI / 2 },
   edda: { x: 18.2, z: 62.2, yaw: -Math.PI / 2 },
   slowbro: { x: 19, z: 56, yaw: 0.4 },
@@ -144,6 +151,25 @@ export const SPOTS: Record<string, XZ & { yaw: number }> = {
   heal: { x: -6, z: 70.5, yaw: Math.PI },
   blackout: { x: -6, z: 70.5, yaw: Math.PI },
   'blackout@bothy': { x: -58.5, z: -62, yaw: Math.PI / 2 },
+  // the Mart's clerk behind the counter; S04's lunch thief by Tamsin's satchel
+  clerk: { x: MART_STALL.x + 1.35, z: MART_STALL.z, yaw: -Math.PI / 2 },
+  'meowth@yard': { x: 1.6, z: -110.8, yaw: -1.9 },
+  // S09 (04 §4.2): Tamsin waits outside whichever mouth the walker is nearer, the barrow door on the Spur or the R01 grotto
+  'tamsin@barrow': { x: -83.4, z: -14.8, yaw: -1.85 },
+  'tamsin@grotto': { x: -14.2, z: -47.4, yaw: -1.75 },
+  // where a walker stands on coming out of each mouth
+  'barrow@out': { x: -85.2, z: -16.6, yaw: Math.PI / 2 },
+  'grotto@out': { x: -17.2, z: -49.8, yaw: Math.PI / 2 },
+  // ---- the Ringbarrow (zone 'cave'): where each mouth lets you in, the Delvers, Wynn and the Onix in the Lintel Hall
+  'cave@door': { x: 55.5, z: 0, yaw: -Math.PI / 2, zone: 'cave' },
+  'cave@grotto': { x: 38.6, z: 42.6, yaw: -2.2, zone: 'cave' },
+  hollis: { x: 41, z: -1.6, yaw: 1.55, zone: 'cave' },
+  marn: { x: 5, z: 4.6, yaw: 1.9, zone: 'cave' },
+  'wynn@hall': { x: -21.4, z: 44.6, yaw: 1.2, zone: 'cave' },
+  'onix@hall': { x: -16.2, z: 46.2, yaw: -1.9, zone: 'cave' },
+  'player@hall': { x: -7.5, z: 47.2, yaw: -1.6, zone: 'cave' },
+  'breck@ramp': { x: -17.5, z: 12.5, yaw: 0.9, zone: 'cave' },
+  'lintel9@hall': { x: -20.2, z: 47.8, yaw: -1.6, zone: 'cave' },
 };
 /** the partners in the pen, each on its spot */
 export const PARTNERS = ['vulpix', 'psyduck', 'oddish', 'eevee', 'machop', 'gastly'];
@@ -159,11 +185,123 @@ export const SIGNS: Sign[] = [
   { x: -26, z: 46, yaw: -0.6, title: 'Shepherd\u2019s Spur', text: 'SHEPHERD\u2019S SPUR. Up the grazing ridge to the <k>Old Ring</k>. Close the stiles behind you.' },
   { x: -79, z: -46, yaw: -1.0, title: 'The Old Ring', text: 'THE OLD RING. Two walk in, and the ring keeps both. Kept by M. Dunlin, Ring Keeper.' },
   { x: -27, z: -104, yaw: -2.1, title: 'Shepherd\u2019s Spur', text: 'SHEPHERD\u2019S SPUR. The Old Ring and Moray\u2019s bothy, up the hill. Brambleford by the stile.' },
+  { x: -13.4, z: -53.2, yaw: -1.2, title: 'Wend Grotto', text: 'WEND GROTTO. Limestone caves, west under the Spur to the Ringbarrow. Keep out by Warden order.' },
 ];
 
+// ---------------------------------------------------------------- zones ----------------------------------------------------------------
+/** Which ground the walker is on: the overworld (T01, R01, R02) or the Ringbarrow (D01, behind a dark door: 07's exclusive zones).
+ *  The cave is laid out in the overworld's own x / z and is never drawn with it, so every query below (heights, the walk's edge,
+ *  the colliders, the place) answers for ZONE.cur. */
+export type Zone = 'over' | 'cave';
+export const ZONE = { cur: 'over' as Zone };
+
+// ---------------------------------------------------------------- D01 the Ringbarrow ----------------------------------------------------------------
+/** A way through the cave: a polyline of half width hw whose floor eases from y0 to y1 along it (steps: cut into that many treads) */
+export interface CaveLane { pts: number[][]; hw: number; y0: number; y1: number; steps?: number; floor: 'a' | 'b' }
+/** A chamber: a circle of radius r, or a box of half sizes hx, hz (r 0) */
+export interface CaveRoom { x: number; z: number; r: number; y: number; floor: 'a' | 'b'; hx?: number; hz?: number }
+/** 03 §4.3's D01 at slice scale (01 §6.2's two-level cave; 04 S07-S09). d01a, the barrow (floor y 0): the passage in from the door
+ *  on the Spur, the lintel gallery with its eight carved lintels, a side chamber; at the gallery's west end the floor under the
+ *  ninth lintel's empty slot has fallen into a ramp. d01b, the wet limestone chambers (floor y -6): the pool passage, the Lintel
+ *  Hall (S08's boss scene), a crystal nook, and the stair up to the grotto mouth on R01. */
+export const CAVE = {
+  lanes: [
+    { pts: [[60.5, 0], [33, 0]], hw: 3.1, y0: 0, y1: 0, floor: 'a' },                                  // the barrow passage
+    { pts: [[16.2, -5], [17, -12.5]], hw: 2.3, y0: 0, y1: 0, floor: 'a' },                             // to the side chamber
+    { pts: [[-1, 0], [-11, 1], [-20, 10]], hw: 3.6, y0: 0, y1: -6, floor: 'b' },                       // the fallen floor: the ramp
+    { pts: [[-20, 10], [-23.5, 22], [-19, 34]], hw: 4, y0: -6, y1: -6, floor: 'b' },                   // the wet passage, by the pool
+    { pts: [[-1, 47], [13, 53.5], [26, 50]], hw: 3.4, y0: -6, y1: -6, floor: 'b' },                    // the hall to the grotto
+    { pts: [[13.5, 53.5], [15.5, 59.5]], hw: 2.4, y0: -6, y1: -6, floor: 'b' },                        // to the crystal nook
+    { pts: [[26, 50], [35, 44.5], [41.5, 40.5]], hw: 3, y0: -6, y1: -1.6, steps: 7, floor: 'b' },      // the grotto stair
+  ] as CaveLane[],
+  rooms: [
+    { x: 15.5, z: 0, r: 0, hx: 17.5, hz: 6.5, y: 0, floor: 'a' },                                     // the lintel gallery
+    { x: 17.5, z: -18, r: 6, y: 0, floor: 'a' },                                                       // the side chamber
+    { x: -12, z: 46, r: 13, y: -6, floor: 'b' },                                                       // the Lintel Hall
+    { x: 16, z: 64, r: 6, y: -6, floor: 'b' },                                                         // the crystal nook
+  ] as CaveRoom[],
+  /** the pool off the wet passage, its water at y */
+  pool: { x: -30.5, z: 24, r: 4.6, y: -6.35 },
+  /** walking into the door (d01a -> R02) or the grotto mouth (d01b -> R01) leaves */
+  door: { x: 61.4, z: 0 }, mouth: { x: 43.4, z: 39.2 },
+  /** the eight lintels in the gallery walls (04 S07), in walking order; the ninth's empty frame over the ramp's head */
+  lintels: [] as (XZ & { n: number; side: number })[],
+  ninth: { x: -1.6, z: 0 },
+  /** the ninth lintel itself, fallen into the Lintel Hall (S08) */
+  fallen: { x: -24.2, z: 47.6, yaw: 0.3 },
+  /** cracks overhead: daylight falls through each (x, z, radius) */
+  shafts: [[14.5, -1.5, 2.2], [18, -18.5, 2.8], [-27.5, 24, 2.4], [-12, 45.5, 4.6], [16.5, 64.5, 2.4], [40.5, 41.5, 3.2]] as [number, number, number][],
+  /** the walls' height over the floor */
+  wallH: 9,
+};
+for (let k = 0; k < 4; k++) for (const side of [-1, 1]) CAVE.lintels.push({ x: 29.5 - k * 8.7, z: side * 6.5, n: k * 2 + (side < 0 ? 1 : 2), side });
+
+/** the cave's walk without the pool's cut, the piece nearest (x, z) and the floor height there */
+function caveNear(x: number, z: number) {
+  let d = Infinity, y = 0, floor: 'a' | 'b' = 'a', lane = -1;
+  CAVE.lanes.forEach((l, i) => {
+    // the nearest point's place along the whole polyline (0..1), for the floor's ease
+    let best = Infinity, at = 0, run = 0, total = 0;
+    for (let k = 1; k < l.pts.length; k++) total += Math.hypot(l.pts[k][0] - l.pts[k - 1][0], l.pts[k][1] - l.pts[k - 1][1]);
+    for (let k = 1; k < l.pts.length; k++) {
+      const [ax, az] = l.pts[k - 1], [bx, bz] = l.pts[k], sx = bx - ax, sz = bz - az, L = Math.hypot(sx, sz) || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / (L * L))), e = Math.hypot(x - (ax + sx * t), z - (az + sz * t));
+      if (e < best) { best = e; at = (run + t * L) / total; }
+      run += L;
+    }
+    const sd = best - l.hw;
+    if (sd < d) {
+      d = sd; floor = l.floor; lane = i;
+      const t = l.steps ? Math.min(1, Math.floor(at * l.steps + 0.5) / l.steps) : at;
+      y = l.y0 + (l.y1 - l.y0) * (l.steps ? t : t * t * (3 - 2 * t));
+    }
+  });
+  for (const r of CAVE.rooms) {
+    const sd = r.hx ? sdBox(x, z, r.x, r.z, r.hx, r.hz!) : Math.hypot(x - r.x, z - r.z) - r.r;
+    if (sd < d) { d = sd; y = r.y; floor = r.floor; lane = -1; }
+  }
+  return { d, y, floor, lane };
+}
+/** signed distance to the cave's walkable floor (the pool's bank stops it) */
+export function sdCave(x: number, z: number) {
+  const P = CAVE.pool;
+  return Math.max(caveNear(x, z).d, P.r + 0.55 - Math.hypot(x - P.x, z - P.z));
+}
+/** the cave's ground: the floor, a lip where it meets the walls, the walls rising CAVE.wallH over it, the pool's basin */
+export function heightCave(x: number, z: number) {
+  const n = caveNear(x, z), d = n.d;
+  let h = n.y + vnoise(x * 0.45, z * 0.45) * 0.05 + smooth(-1.6, 0, d) * 0.28;
+  const wall = CAVE.wallH * (0.8 + 0.35 * (vnoise(x * 0.06 + 3, z * 0.06) * 0.5 + 0.5));
+  h += smooth(0, 1.1, d) * 2.2 + smooth(0.6, 5.5, d) * (wall - 2.2) + fbm2(x * 0.3, z * 0.3) * 0.9 * smooth(0.1, 2.2, d);
+  const P = CAVE.pool, dp = Math.hypot(x - P.x, z - P.z) - P.r;
+  if (dp < 1.6) h = Math.min(h, P.y - 0.9 + (n.y + 0.05 - (P.y - 0.9)) * smooth(-2.2, 1.6, dp));
+  return h;
+}
+/** the cave's ceiling: rock 7.6 m over the floor, coming down over the walls' tops; cave.ts draws it, the camera stays under it */
+export function ceilCave(x: number, z: number) {
+  const n = caveNear(x, z);
+  return n.y + 7.6 - 2.8 * smooth(0, 6, n.d) + vnoise(x * 0.11 + 7, z * 0.11) * 0.9 + fbm2(x * 0.4 + 3, z * 0.4) * 0.35;
+}
+/** where the cave's wild Pokemon live (08 §4.1's d01a and d01b lists), or null: none by the door, on the ramp, the stair or in the
+ *  Lintel Hall */
+export function caveWild(x: number, z: number): 'D01A' | 'D01B' | null {
+  const n = caveNear(x, z);
+  if (n.d > 0 || x > 48 || n.lane === 2 || n.lane === 6 || Math.hypot(x - CAVE.rooms[2].x, z - CAVE.rooms[2].z) < CAVE.rooms[2].r + 3) return null;
+  return n.floor === 'a' ? 'D01A' : 'D01B';
+}
+/** the floor's height under (x, z), walls left out: the nearest chamber's or way's (cave.ts sets its masonry on it) */
+export const caveFloorY = (x: number, z: number) => caveNear(x, z).y;
+/** which floor of the cave a point is on */
+export const caveFloor = (x: number, z: number) => caveNear(x, z).floor;
+
+/** signed distance (m) to the walkable ground of the zone the walker is in: negative inside */
+export function sdWalk(x: number, z: number) { return ZONE.cur === 'cave' ? sdCave(x, z) : sdWalkOver(x, z); }
+/** the ground's height (m) at (x, z), in the walker's zone */
+export function heightAt(x: number, z: number) { return ZONE.cur === 'cave' ? heightCave(x, z) : heightOver(x, z); }
+
 // ---------------------------------------------------------------- shapes ----------------------------------------------------------------
-/** signed distance (m) to the walkable ground: negative inside */
-export function sdWalk(x: number, z: number) {
+/** signed distance (m) to the overworld's walkable ground: negative inside */
+export function sdWalkOver(x: number, z: number) {
   let d = sdBox(x, z, (TOWN.x0 + TOWN.x1) / 2, (TOWN.z0 + TOWN.z1) / 2, (TOWN.x1 - TOWN.x0) / 2, (TOWN.z1 - TOWN.z0) / 2);
   d = Math.min(d, lineDist(x, z, ROUTE) - ROUTE_HW);
   d = Math.min(d, sdBox(x, z, (YARD.x0 + YARD.x1) / 2, (YARD.z0 + YARD.z1) / 2, (YARD.x1 - YARD.x0) / 2, (YARD.z1 - YARD.z0) / 2));
@@ -174,6 +312,7 @@ export function sdWalk(x: number, z: number) {
     d = Math.min(d, Math.hypot(x - RING.x, z - RING.z) - (RING.r + 6));
     d = Math.min(d, lineDist(x, z, BARROW_LANE) - 4);
     d = Math.min(d, Math.hypot(x - (BOTHY.x - 6), z - BOTHY.z) - 6);
+    d = Math.min(d, lineDist(x, z, GROTTO_LANE) - 2.4);
   }
   // the bank: nobody walks into the river but on the jetty
   const bank = RIVER_X - 4.5 - x;
@@ -197,9 +336,9 @@ export function sdPath(x: number, z: number) {
 /** a point `k` metres out from a building's door */
 export function front(b: Building, k: number): XZ { return { x: b.x + Math.sin(b.rot) * k, z: b.z + Math.cos(b.rot) * k }; }
 
-/** the ground's height (m) at (x, z): gentle meadows where people walk, hills to the west and north, the riverbed and the shore */
-export function heightAt(x: number, z: number) {
-  const out = sdWalk(x, z);
+/** the overworld's ground height (m) at (x, z): gentle meadows where people walk, hills to the west and north, the riverbed and the shore */
+export function heightOver(x: number, z: number) {
+  const out = sdWalkOver(x, z);
   let h = vnoise(x * 0.06, z * 0.06) * 0.25;
   // hills climb away from the walk, but never toward the river; round the Old Ring they stay low, so the spur top is open
   const westK = smooth(24, 4, x), dRing = Math.hypot(x - RING.x, z - RING.z), open = 0.35 + 0.65 * smooth(28, 70, dRing);
@@ -209,6 +348,9 @@ export function heightAt(x: number, z: number) {
   h += 7 * smooth(95, 18, dRing);
   const dB = Math.hypot(x - BARROW.x, z - BARROW.z);
   if (dB < BARROW.r) h += BARROW.h * Math.cos((dB / BARROW.r) * Math.PI / 2) ** 1.2;
+  // the grotto's knoll: the rock the R01 mouth is cut into rises behind it
+  const dG = Math.hypot(x - (GROTTO.x - 5), z - GROTTO.z);
+  if (dG < 14) h += 4.2 * smooth(14, 4, dG) * smooth(-2, 1, GROTTO.x - x) * smooth(0.2, 2.2, out);
   // the riverbed and the sea
   const w = sdWater(x, z);
   h = h * smooth(-1, 6, w) - smooth(4, -2.5, w) * 1.5;
@@ -216,17 +358,18 @@ export function heightAt(x: number, z: number) {
 }
 /** where a body stands: the ground, or a deck over it */
 export function standY(x: number, z: number) {
+  if (ZONE.cur === 'cave') return heightCave(x, z);
   if (x >= JETTY.x0 - 0.2 && x <= JETTY.x1 && z >= JETTY.z0 - 0.2 && z <= JETTY.z1 + 0.2) return Math.max(DECK_Y, heightAt(x, z));
   return heightAt(x, z);
 }
 
 // ---------------------------------------------------------------- colliders ----------------------------------------------------------------
-/** what blocks a walker besides the walk's edge: building footprints, fences, rocks, trunks, people (story.ts adds those live) */
-export const SOLID_CIRCLES: Circle[] = [];
-export const SOLID_BOXES: Box[] = [];
-/** world.ts registers each building's footprint once it knows the model's size */
-export function addSolid(c: Circle) { SOLID_CIRCLES.push(c); }
-export function addBox(b: Box) { SOLID_BOXES.push(b); }
+/** what blocks a walker besides the walk's edge, per zone: building footprints, fences, rocks, trunks, the cave's pillars (people
+ *  are added live) */
+export const SOLIDS: Record<Zone, { c: Circle[]; b: Box[] }> = { over: { c: [], b: [] }, cave: { c: [], b: [] } };
+/** world.ts and cave.ts register each footprint once they know the model's size (into the zone they build) */
+export function addSolid(c: Circle, zone: Zone = 'over') { SOLIDS[zone].c.push(c); }
+export function addBox(b: Box, zone: Zone = 'over') { SOLIDS[zone].b.push(b); }
 
 function boxPush(p: XZ, r: number, b: Box) {
   const c = Math.cos(b.rot), s = Math.sin(b.rot);
@@ -247,6 +390,7 @@ function boxPush(p: XZ, r: number, b: Box) {
 
 /** Move a walker of radius r from p by (dx, dz), sliding along whatever it meets. Returns the new point (p is changed). */
 export function moveWalker(p: XZ, dx: number, dz: number, r: number, extra: Circle[] = []) {
+  const { c: SOLID_CIRCLES, b: SOLID_BOXES } = SOLIDS[ZONE.cur];
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.25));
   for (let s = 0; s < steps; s++) {
     p.x += dx / steps; p.z += dz / steps;
@@ -267,6 +411,11 @@ export function moveWalker(p: XZ, dx: number, dz: number, r: number, extra: Circ
 
 /** which place a point is in (the HUD's location pennant) */
 export function placeAt(x: number, z: number) {
+  if (ZONE.cur === 'cave') {
+    const H = CAVE.rooms[2];
+    if (Math.hypot(x - H.x, z - H.z) < H.r + 2) return { id: 'D01', name: 'The Lintel Hall' };
+    return caveFloor(x, z) === 'a' ? { id: 'D01', name: 'The Ringbarrow' } : { id: 'D01', name: 'Ringbarrow Depths' };
+  }
   if (z > TOWN.z0 - 2) return { id: 'T01', name: 'Brambleford' };
   if (Math.hypot(x - RING.x, z - RING.z) < RING.r + 8) return { id: 'R02', name: 'The Old Ring' };
   if (x < YARD.x0 - 1 && (lineDist(x, z, SPUR) < SPUR_HW + 2 || x < -60)) return { id: 'R02', name: 'Shepherd\u2019s Spur' };
@@ -274,5 +423,5 @@ export function placeAt(x: number, z: number) {
   return { id: 'R01', name: 'Wend Meadows' };
 }
 /** the tall-grass patch a point is in (its route's table), or null */
-export const grassAt = (x: number, z: number) => GRASS.find((g) => Math.hypot(x - g.x, z - g.z) < g.r - 0.4) ?? null;
+export const grassAt = (x: number, z: number) => ZONE.cur === 'cave' ? null : GRASS.find((g) => Math.hypot(x - g.x, z - g.z) < g.r - 0.4) ?? null;
 export const inGrass = (x: number, z: number) => !!grassAt(x, z);

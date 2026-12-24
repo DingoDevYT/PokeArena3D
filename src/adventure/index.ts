@@ -1,4 +1,4 @@
-import { Group, Scene, Vector3, type Mesh } from 'three/webgpu';
+import { Frustum, Group, Matrix4, Scene, Sphere, Vector3, type Mesh } from 'three/webgpu';
 import type { Renderer } from '../engine/renderer';
 import type { Battle3D } from '../battle/battle3d';
 import { Input, pollLook } from '../game/input';
@@ -9,16 +9,21 @@ import { buildWorld, type SliceWorld } from './world';
 import { FollowCam } from './camera';
 import { Follower, Mon, Person, presetLook } from './actors';
 import { BallThrow } from './throw';
+import { buildCave, PICKUPS, type CaveWorld } from './cave';
+import { SightCones } from './sight';
 import * as M from './map';
 import * as S from './story';
-import type { ItemId, PartyMon, SaveV1, TrainerDef } from './story';
+import type { ItemId, PartyMon, SaveV1, TrainerDef, WildZone } from './story';
 
 /* Adventure mode, vertical slice (docs/adventure/README.md §5, cut to a town and two routes): Brambleford, Wend Meadows and
    Shepherd's Spur in 3D on the battle's renderer, post chain and light rig; the player's own trainer walking with a follow camera;
    the townsfolk to talk to; the Partner Pen at Kingpost; tall grass that starts a wild fight and route trainers who spot you, in
    the real-time battle (cfg, startBattle, R3D.load / attach and the BattleScene, through public/ui/adventure.js); the First Ring
    at the Old Ring against Juno, and the Stakehold's stake; the party's HP carried in and out of every fight, a bag (Potions and
-   Poke Balls), money from trainer wins, two heal points, a blackout, and a save in localStorage.
+   Poke Balls), money from trainer wins, two heal points, a blackout, and a save in localStorage. Slice 3: S04's tutorial fight
+   with Tamsin's lunch thief, Brambleford's Mart, the trainers' sight cones, and D01 the Ringbarrow (S07-S09): its own zone
+   behind the barrow door and the R01 grotto, with its Delvers, the eight lintels, Breck running, Wynn and the Onix in the Lintel
+   Hall, and Tamsin waiting outside whichever mouth you come out of.
    This module is the world and the story; public/ui/adventure.js is the AdventureScene (the classic scene core.js runs) and every
    2D piece of UI, drawn with the Z-A kit. They talk through R3D.adventure (this object, once loaded) and window.ADVUI. */
 
@@ -26,6 +31,8 @@ type Who = { name: string; short: string; plate?: string } | null;
 type FightResult = 'win' | 'lose' | 'run' | 'caught';
 interface UI {
   say(who: Who, text: string): Promise<void>;
+  /** the Mart (15 §4.4): resolves when it is closed */
+  shop(o: { title: string }): Promise<void>;
   ask(who: Who, text: string, options: string[], o?: { card?: unknown; cancel?: number }): Promise<number>;
   name(title: string, value: string): Promise<string | null>;
   banner(title: string, sub?: string): void;
@@ -42,7 +49,7 @@ const num = (n: number) => Math.round(n).toLocaleString('en-US');
 
 /** UD-05 is still open (no original music): the game's own tracks stand in, through AUDIO.playMusic (src/audio/music.ts), the
  *  overworld on the menu's town theme (adventure.js), the fights on these */
-const MUSIC = { wild: 'assets/music/hgss-kanto-trainer.mp3', trainer: 'assets/music/xy-trainer.mp3', rival: 'assets/music/bw-rival.mp3' };
+const MUSIC = { wild: 'assets/music/hgss-kanto-trainer.mp3', trainer: 'assets/music/xy-trainer.mp3', rival: 'assets/music/bw-rival.mp3', boss: 'assets/music/bw2-kanto-gym-leader.mp3' };
 
 interface Talkable { id: string; x: number; z: number; r: number; verb: string; label: string; run: () => Promise<void> }
 interface Emote { at: () => Vector3; glyph: string; t0: number; foe?: boolean; life: number }
@@ -107,6 +114,16 @@ export class Slice {
   private throwRig?: BallThrow;
   /** each townsperson's look, once resolved: a trainer wears it in the fight too (trainer.ts peerTrainer) */
   private looks: Record<string, unknown> = {};
+  /** the ground the walker is on (map.ts ZONE): the overworld, or the Ringbarrow */
+  zone: M.Zone = 'over';
+  /** the Ringbarrow, built the first time a door is walked through (behind the black) */
+  cave?: CaveWorld;
+  private caveP?: Promise<CaveWorld>;
+  private cones?: SightCones;
+  /** S04's lunch thief and S08's Onix: bodies in the world while their beats are on */
+  private meowth?: Mon;
+  private onix?: Mon;
+  private caveAcc = 0;
 
   constructor(private R: Renderer, private battle: Battle3D) {
     this.scene.add(this.root);
@@ -136,8 +153,12 @@ export class Slice {
     this.dog = new Mon('arcanine', this.root); this.dog.pose = 'Sleep';
     this.ponyta = new Mon('ponyta', this.root);
     const flock = [new Mon('mareep', this.root).at(-84.5, -65.5, 0.6), new Mon('mareep', this.root).at(-81.5, -69, 2.2)];
-    this.extras = [this.dog, this.ponyta, ...flock];
+    // S04's Meowth (by Tamsin's satchel while the tutorial runs) and S08's Onix (coiled in the Lintel Hall until it is beaten)
+    this.meowth = new Mon('meowth', this.root);
+    this.onix = new Mon('onix', this.root); this.onix.zone = 'cave';
+    this.extras = [this.dog, this.ponyta, ...flock, this.meowth, this.onix];
     this.follower = new Follower(this.root);
+    this.cones = new SightCones(this.root);
     this.placeAll();
     let n = 0;
     const all = [this.player.load(), ...Object.values(this.people).map((p) => p.load()), ...this.pen.map((m) => m!.load()), this.slowbro.load(), ...this.extras.map((m) => m.load())];
@@ -166,24 +187,44 @@ export class Slice {
   private spotOf(id: string): string | null {
     const f = this.flags, ring = !!f.ring;
     switch (id) {
-      case 'tamsin': return f.partner && !ring ? 'tamsin@ring' : 'tamsin';
+      // S09: once the barrow is open and until it is reported, Tamsin waits outside the mouth nearer the walker: the barrow door
+      // while they are on the Spur or the barrow's upper floor, else the grotto on Wend Meadows (04 §4.2's at rule)
+      case 'tamsin': return f.partner && !ring ? 'tamsin@ring' : f.d01open && !f.d01done ? (this.nearBarrow() ? 'tamsin@barrow' : 'tamsin@grotto') : 'tamsin';
       case 'juno': return f.partner && !ring ? 'juno@ring' : null;
-      case 'wynn': return !f.partner ? 'wynn' : !ring ? 'wynn@ring' : null;
+      // Wynn followed the Stakers into the barrow (S06) and is cornered in the Lintel Hall until S08 frees him
+      case 'wynn': return !f.partner ? 'wynn' : !ring ? 'wynn@ring' : !f.cut ? 'wynn@hall' : null;
       case 'breck': return null;
       case 'dog': return f.partner ? 'dog@bothy' : 'dog';
       default: return M.SPOTS[id] ? id : null;
     }
   }
+  /** the walker is nearer the barrow's door than the grotto (S09's at rule): on the Spur, or on the cave's upper floor */
+  private nearBarrow() {
+    const P = this.player; if (!P) return true;
+    if (this.zone === 'cave') return M.caveFloor(P.x, P.z) === 'a';
+    return M.placeAt(P.x, P.z).id === 'R02';
+  }
+  /** the zone a spot is in */
+  private zoneOf(k: string | null): M.Zone { return (k && M.SPOTS[k]?.zone) || 'over'; }
   /** everyone to where the flags put them, now (a load, a New Journey, a Continue) */
   private placeAll() {
     for (const [id, p] of Object.entries(this.people)) {
       const k = this.spotOf(id), s = k ? M.SPOTS[k] : null;
       p.hidden = !s; p.fadeK = 1;
-      if (s) { p.at(s.x, s.z, s.yaw); p.wantYaw = null; }
+      if (s) { p.at(s.x, s.z, s.yaw); p.wantYaw = null; p.zone = this.zoneOf(k); }
     }
     const d = M.SPOTS[this.spotOf('dog')!];
     this.dog?.at(d.x, d.z, d.yaw);
     this.placePonyta();
+    if (this.meowth) this.meowth.hidden = true;
+    this.placeOnix();
+  }
+  /** S08's Onix lies coiled before Wynn until it is beaten or caught */
+  private placeOnix() {
+    const o = this.onix; if (!o) return;
+    const s = M.SPOTS['onix@hall'];
+    o.hidden = !(this.flags.ring && !this.flags.d01boss);
+    if (!o.hidden && !this.busy) o.at(s.x, s.z, s.yaw);
   }
   private placePonyta() {
     const j = this.people.juno, p = this.ponyta;
@@ -197,7 +238,7 @@ export class Slice {
     for (const [id, p] of Object.entries(this.people)) {
       const k = this.spotOf(id), s = k ? M.SPOTS[k] : null;
       if (!s) { if (!p.root.visible || p.fadeK < 0.01) p.hidden = true; continue; }
-      if (Math.hypot(p.x - s.x, p.z - s.z) > 0.5 && (!p.root.visible || p.hidden)) { p.at(s.x, s.z, s.yaw); p.hidden = false; p.fadeK = 1; p.wantYaw = null; }
+      if ((Math.hypot(p.x - s.x, p.z - s.z) > 0.5 || p.hidden) && (!p.root.visible || p.hidden)) { p.at(s.x, s.z, s.yaw); p.zone = this.zoneOf(k); p.hidden = false; p.fadeK = 1; p.wantYaw = null; }
     }
     const dk = M.SPOTS[this.spotOf('dog')!];
     if (this.dog && Math.hypot(this.dog.x - dk.x, this.dog.z - dk.z) > 0.5 && !this.dog.root.visible) this.dog.at(dk.x, dk.z, dk.yaw);
@@ -210,26 +251,36 @@ export class Slice {
     this.name = name || 'You';
     this.party = []; this.flags = {}; this.steps = 0;
     this.money = S.START_MONEY; this.bag = {}; this.lastHeal = 'centre';
+    this.setZone('over');
     this.resetWorld();
     const s = M.SPOTS.start; this.player.at(s.x, s.z, s.yaw); this.cam.behind(s.yaw);
     this.mode = 'world';
     this.run(() => this.intro());
   }
-  /** Continue: the saved walker, party, flags, purse and bag */
-  continue(): boolean {
+  /** Continue: the saved walker, party, flags, purse and bag. Resolves once the walk can be shown (a save in the Ringbarrow builds
+   *  the cave first, behind the title's black); null when there is no save */
+  continue(): Promise<void> | null {
     const s = S.readSave();
-    if (!s) return false;
+    if (!s) return null;
     this.name = s.name || 'You';
     this.party = s.party.map((p) => ({ ...p, hp: Math.max(0, Math.min(S.maxHp(p), Math.round(p.hp))) }));
     this.flags = { ...s.flags }; this.steps = s.steps | 0;
+    // a save from before slice 3 that already had a partner had the gift without the tutorial: it counts as done
+    if (this.flags.partner && this.flags.tut === undefined) this.flags.tut = true;
     this.money = Math.max(0, Math.round(s.money ?? S.START_MONEY)); this.bag = { ...(s.bag ?? {}) }; this.lastHeal = s.lastHeal ?? 'centre';
-    this.resetWorld();
-    const p = M.moveWalker({ x: s.pos.x, z: s.pos.z }, 0, 0, 0.4);
-    this.player.at(p.x, p.z, s.pos.yaw); this.cam.behind(s.pos.yaw);
-    this.follower.mon?.at(p.x - Math.sin(s.pos.yaw) * 2, p.z - Math.cos(s.pos.yaw) * 2);
     this.mode = 'world';
     this.place = '';
-    return true;
+    this.busy = true;
+    const zone: M.Zone = s.zone === 'cave' ? 'cave' : 'over';
+    return (zone === 'cave' ? this.ensureCave().then(() => undefined) : Promise.resolve()).then(async () => {
+      this.setZone(zone);
+      this.resetWorld();
+      const p = M.moveWalker({ x: s.pos.x, z: s.pos.z }, 0, 0, 0.4);
+      this.player.at(p.x, p.z, s.pos.yaw); this.player.zone = zone; this.cam.behind(s.pos.yaw);
+      this.follower.warp(p.x - Math.sin(s.pos.yaw) * 2, p.z - Math.cos(s.pos.yaw) * 2, zone);
+      if (zone === 'cave') { this.tickActors(0); this.cam.update(0, p.x, M.standY(p.x, p.z), p.z, null); await this.warmCave(); }
+      this.busy = false;
+    });
   }
   /** the pen, the follower and the people as the flags say */
   private resetWorld() {
@@ -245,14 +296,22 @@ export class Slice {
     this.placeAll();
     this.world?.stakeAt(this.flags.stake === 'centre' ? 'centre' : 'edge');
     this.emotes = []; this.busy = false; this.grace = S.ENCOUNTER.grace; this.sightOff = 0;
+    this.cones?.hideAll();
+    // the cave's finds already taken stay gone
+    if (this.cave) for (const p of PICKUPS) this.cave.pickups[p.id].visible = !this.flags[p.id];
   }
   save(): boolean {
     if (this.mode !== 'world') return false;
-    S.writeSave({ v: 1, t: Date.now(), name: this.name, pos: { x: this.player.x, z: this.player.z, yaw: this.player.yaw }, party: this.party.map((p) => ({ ...p })), flags: { ...this.flags }, steps: this.steps, money: this.money, bag: { ...this.bag }, lastHeal: this.lastHeal });
+    S.writeSave({ v: 1, t: Date.now(), name: this.name, pos: { x: this.player.x, z: this.player.z, yaw: this.player.yaw }, party: this.party.map((p) => ({ ...p })), flags: { ...this.flags }, steps: this.steps, money: this.money, bag: { ...this.bag }, lastHeal: this.lastHeal, ...(this.zone === 'cave' ? { zone: 'cave' as const } : {}) });
     return true;
   }
   /** the save the title offers to continue (null: none) */
-  saveInfo() { const s = S.readSave(); return s ? { name: s.name, t: s.t, place: M.placeAt(s.pos.x, s.pos.z).name, money: s.money ?? S.START_MONEY, party: s.party.map((p) => ({ species: p.species, level: p.level })) } : null; }
+  saveInfo() {
+    const s = S.readSave(); if (!s) return null;
+    const was = M.ZONE.cur; M.ZONE.cur = s.zone === 'cave' ? 'cave' : 'over';
+    const place = M.placeAt(s.pos.x, s.pos.z).name; M.ZONE.cur = was;
+    return { name: s.name, t: s.t, place, money: s.money ?? S.START_MONEY, party: s.party.map((p) => ({ species: p.species, level: p.level })) };
+  }
 
   // ------------------------------------------------------------------ the bag (15) ------------------------------------------------------------------
   /** what the Bag screen lists: every item held, Medicine first */
@@ -284,6 +343,212 @@ export class Slice {
   /** aimed throws in a wild fight (10 §3): the adventure's ball, on the fight's scene; adventure.js drives it */
   get ballThrow() { return (this.throwRig ??= new BallThrow(this.battle)); }
 
+  // ------------------------------------------------------------------ the Mart (15 §4) ------------------------------------------------------------------
+  /** the shop screen's rows: Buy, the Mart's stock at the town's price; Sell, what the bag holds at half the base (key items
+   *  never sell) */
+  shopList(mode: 'buy' | 'sell') {
+    const ids = mode === 'buy' ? S.MART.stock : (Object.keys(S.ITEMS) as ItemId[]).filter((id) => (this.bag[id] ?? 0) > 0 && S.ITEMS[id].pocket !== 'key');
+    return ids.map((id) => ({ ...S.ITEMS[id], count: this.bag[id] ?? 0, price: mode === 'buy' ? S.buyPrice(id) : S.sellPrice(id) }));
+  }
+  /** how many of `id` a purse and the 999 stack allow at once (the shop's 1-99 stepper clamps to this) */
+  canBuy(id: ItemId) { return Math.max(0, Math.min(99, Math.floor(this.money / Math.max(1, S.buyPrice(id))), 999 - (this.bag[id] ?? 0))); }
+  buy(id: ItemId, n: number) {
+    const cost = S.buyPrice(id) * n;
+    if (n < 1 || n > this.canBuy(id) || cost > this.money) return false;
+    this.money -= cost; this.give(id, n);
+    return true;
+  }
+  sell(id: ItemId, n: number) {
+    const have = this.bag[id] ?? 0;
+    if (n < 1 || n > have || S.ITEMS[id].pocket === 'key') return false;
+    this.bag[id] = have - n; this.money = Math.min(9999999, this.money + S.sellPrice(id) * n);
+    return true;
+  }
+  private async talkClerk() {
+    this.face('clerk');
+    this.people.clerk.play('yes', true);
+    await this.say('clerk', this.flags.mart ? 'Welcome back! What\u2019ll it be?' : 'Welcome to the Brambleford Mart! Pok\u00E9 Balls and Potions, fresh off the Kettering barge.');
+    this.flags.mart = true;
+    this.cam.talk(null);
+    await ui().shop({ title: 'Brambleford Mart' });
+    // 15 §4.4: closing a shop autosaves
+    this.save();
+    ui().toast('Saved', true);
+  }
+  /** the Ring Words read so far, of nine (S01 taught 1-3; each D01 lintel adds its line) */
+  ringWords() { if (!this.flags.intro) return 0; let n = 3; for (let k = 4; k <= 8; k++) if (this.flags['lintel' + k]) n++; return n; }
+
+  // ------------------------------------------------------------------ zones: the overworld and the Ringbarrow ------------------------------------------------------------------
+  /** the zone's 3D world: shown in this scene, the other taken out (the shared light rig takes this one's values) */
+  private setZone(z: M.Zone) {
+    M.ZONE.cur = z; this.zone = z; this.cam.tight = z === 'cave'; this.cam.jump();
+    const show = z === 'cave' ? this.cave?.view : this.world?.view, hide = z === 'cave' ? this.world?.view : this.cave?.view;
+    hide?.hide(); show?.show(this.scene);
+    this.cones?.hideAll(); this.caveAcc = 0; this.grassAcc = 0; this.place = '';
+  }
+  private get here() { return this.zone === 'cave' && this.cave ? this.cave : this.world; }
+  /** D01's world, built the first time a door is walked through (behind the black), then kept */
+  private ensureCave() {
+    return (this.caveP ??= buildCave().then((c) => {
+      this.cave = c;
+      for (const p of PICKUPS) c.pickups[p.id].visible = !this.flags[p.id];
+      return c;
+    }, (e) => { this.caveP = undefined; throw e; }));
+  }
+  private caveWarm = false;
+  /** the first frame in the cave builds its shaders: done here, still behind the black */
+  private async warmCave() {
+    if (this.caveWarm) return;
+    this.caveWarm = true;
+    try { await this.R.renderer.compileAsync(this.scene, this.cam.cam); } catch { /* compiles on first draw */ }
+  }
+  /** the walker (and the lead at heel) stand at a spot after a door: the camera behind them, everyone where the flags say */
+  private arrive(k: string) {
+    const s = M.SPOTS[k], z = this.zone;
+    this.player.at(s.x, s.z, s.yaw); this.player.zone = z; this.vel.x = this.vel.z = 0;
+    this.follower.warp(s.x - Math.sin(s.yaw) * 1.8, s.z - Math.cos(s.yaw) * 1.8, z);
+    this.placeAll();
+    this.tickActors(0);
+    this.cam.behind(s.yaw); this.cam.jump(); this.cam.update(0, s.x, M.standY(s.x, s.z), s.z, null);
+    this.grace = S.ENCOUNTER.grace;
+  }
+  /** through the barrow door (from the Spur) or the R01 grotto, into the Ringbarrow (07: a dark door, 0.4 s each way) */
+  private async enterCave(via: 'door' | 'grotto') {
+    await ui().fade(1, 0.4);
+    try { await this.ensureCave(); } catch (e) { console.error('[adventure] cave', e); await ui().fade(0, 0.4); ui().toast('The Ringbarrow could not be built'); return; }
+    this.setZone('cave');
+    this.arrive(via === 'door' ? 'cave@door' : 'cave@grotto');
+    await this.warmCave();
+    await sleep(0.15);
+    await ui().fade(0, 0.5);
+    if (!this.flags.d01in) {
+      this.flags.d01in = true;
+      await this.say(null, via === 'door' ? 'Cold air, and the smell of wet stone. The barrow goes back much further than any barrow should.' : 'Worn steps go down from the grotto into the dark. Somewhere below, water drips.');
+    }
+    this.save();
+  }
+  /** out of the Ringbarrow by either mouth; S09 plays there once line nine has been found */
+  private async exitCave(via: 'door' | 'grotto') {
+    await ui().fade(1, 0.4);
+    this.setZone('over');
+    this.arrive(via === 'door' ? 'barrow@out' : 'grotto@out');
+    await sleep(0.15);
+    await ui().fade(0, 0.5);
+    if (this.flags.cut && !this.flags.d01done) await this.reportBarrow();
+    this.save();
+  }
+  // ---- S07: the eight lintels, the ninth's empty slot, the finds
+  private async readLintel(n: number) {
+    const ord = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'][n - 1], line = RING_WORDS[n - 1];
+    this.player.face(M.CAVE.lintels.find((l) => l.n === n)!.x, M.CAVE.lintels.find((l) => l.n === n)!.z);
+    await this.say(null, `The ${ord} lintel. Cut deep, in the old hand: <k>\u201C${line}\u201D</k>`);
+    if (n <= 3) await this.say(null, 'Edda\u2019s words, to the letter. The same line is cut inside the Walker\u2019s Ring.');
+    if (!this.flags['lintel' + n]) {
+      this.flags['lintel' + n] = true;
+      const read = M.CAVE.lintels.filter((l) => this.flags['lintel' + l.n]).length;
+      this.flags.lintels = read;
+      try { AUDIO.gen('statUp', 0.3); } catch { /* no sound */ }
+      if (n > 3) ui().toast(`Ring Words line ${n} \u00B7 ${this.ringWords()} of 9 known`, true);
+      if (read === 8) await this.say(null, 'Eight lintels, eight lines. At the gallery\u2019s end the ninth slot stands empty.');
+    }
+  }
+  private async takePickup(p: (typeof PICKUPS)[number]) {
+    this.flags[p.id] = true;
+    if (this.cave) this.cave.pickups[p.id].visible = false;
+    this.give(p.item, p.n);
+    try { AUDIO.gen('statUp', 0.4); } catch { /* no sound */ }
+    await this.say(null, `{name} found <k>${p.n > 1 ? p.n + ' ' : 'a '}${S.ITEMS[p.item].name}${p.n > 1 ? 's' : ''}</k>!`);
+    this.save();
+  }
+  // ---- S07: Breck comes up the ramp at a run (they dug, it woke, they ran)
+  private async breckRuns() {
+    this.flags.breckRan = true;
+    const Bk = this.people.breck, s = M.SPOTS['breck@ramp'];
+    Bk.at(s.x, s.z, s.yaw); Bk.zone = 'cave'; Bk.hidden = false; Bk.fadeK = 1; Bk.y = M.standY(s.x, s.z);
+    try { AUDIO.cry('onix', 0.35); } catch { /* no sound */ }
+    await sleep(0.5);
+    this.emote(() => Bk.head(new Vector3()), '!', true);
+    this.player.face(Bk.x, Bk.z);
+    await this.walkTo(Bk, -11, 1.2, 6.2);
+    await this.walkTo(Bk, this.player.x - 2.2, this.player.z + (this.player.z > 0 ? -1.6 : 1.6), 5.5, 0.3);
+    this.face('breck');
+    await this.say('breck', 'Survey suspended! Pending a, um, structural review!');
+    await this.say('breck', 'It was asleep when we started digging. Nobody said the lintel was holding anything up. Nobody said it was alive!');
+    this.cam.talk(null);
+    await this.walkTo(Bk, Bk.x + 6, 0.4, 6.5);
+    await this.walkTo(Bk, 24, 0.6, 6.5);
+    await this.fadeOut(Bk, 0.4);
+  }
+  // ---- S08: the Lintel Hall. Wynn backed against the fallen lintel, the Onix coiled before him; the fight; line nine
+  private hallHold = false;
+  private async lintelHall() {
+    const W = this.people.wynn, O = this.onix!;
+    // 04 §8's pre-fight check: a hurt party is asked first; "Not yet" holds the beat until the walker leaves the hall and comes back
+    if (this.hurt()) {
+      this.player.face(O.x, O.z);
+      const k = await ui().ask(null, 'Something huge shifts in the dark ahead, and stone grinds on stone. Go on?', ['Go on', 'Not yet'], { cancel: 1 });
+      if (k !== 0) { this.hallHold = true; return; }
+    }
+    const s = M.SPOTS['player@hall'];
+    await this.walkTo(this.player, s.x, s.z, 3.2);
+    this.player.face(O.x, O.z);
+    O.roar();
+    try { AUDIO.cry('onix', 0.8); } catch { /* no sound */ }
+    this.emote(() => W.head(new Vector3()), '!', false);
+    await sleep(0.6);
+    this.face('wynn');
+    if (this.flags.s08) await this.say('wynn', 'Water, grass or fighting. Hurry.');
+    else {
+      await this.say('wynn', 'Don\u2019t laugh. They dug, it woke, they ran.');
+      await this.say('wynn', 'It\u2019s all rock. Water, grass or fighting moves crack it.');
+    }
+    this.flags.s08 = true;
+    this.cam.talk(null);
+    const t = S.BOSS, sp = DEX.species.onix;
+    try { AUDIO.cry('onix', 0.6); } catch { /* no sound */ }
+    const r = await this.fight('wild', { name: `Wild ${sp?.name ?? 'Onix'}`, team: S.teamOf(t), tier: t.tier, music: MUSIC.boss, boss: true });
+    if (r !== 'win' && r !== 'caught') return;   // a loss blacked out: the beat replays with Wynn's one box
+    this.flags.d01boss = r === 'caught' ? 'caught' : 'won';
+    O.hidden = true;
+    if (r === 'caught' && this.caught) { const p = this.caught; this.caught = null; await this.say(null, `Gotcha! ${sp?.name ?? 'Onix'} was caught! It joins {name}\u2019s party with ${p.hp} HP.`); }
+    else if (r === 'win') await this.say(null, 'The Onix shudders, uncoils, and grinds away into a crack in the hall\u2019s wall.');
+    this.save();
+    await this.lineNine();
+  }
+  private async lineNine() {
+    const W = this.people.wynn, F = M.SPOTS['lintel9@hall'];
+    // he comes out from behind the fallen lintel to the walker
+    if (Math.hypot(W.x - this.player.x, W.z - this.player.z) > 3.2) await this.walkTo(W, this.player.x, this.player.z, 3.2, 2.4);
+    this.face('wynn');
+    await this.say('wynn', 'They wanted line nine. Said it makes you lord of every ring.');
+    await this.say('wynn', 'I\u2019m going out the grotto way. Don\u2019t tell Mum I was down here. Or Tamsin. Especially Tamsin.');
+    this.cam.talk(null);
+    const out = (async () => { await this.walkTo(W, 2, 49, 5.5); await this.walkTo(W, 13, 53.5, 5.5); await this.fadeOut(W, 0.4); })();
+    await this.walkTo(this.player, F.x, F.z, 2.6);
+    this.player.face(M.CAVE.fallen.x, M.CAVE.fallen.z);
+    await sleep(0.3);
+    await this.say(null, 'The fallen lintel. Line nine is chiselled off: old marks, smooth with damp. The far end broke away long before.');
+    this.give('k_rubbing', 1);
+    try { AUDIO.gen('statUp', 0.4); } catch { /* no sound */ }
+    await this.say(null, '{name} took a rubbing of what is left, and received the <k>Blank Rubbing</k>!');
+    await out;
+    this.flags.cut = true; this.flags.wynnSaved = true;
+    this.save();
+    ui().toast('Saved', true);
+  }
+  // ---- S09: out of the barrow by either mouth, with line nine's rubbing; Tamsin is waiting there
+  private async reportBarrow() {
+    const T = this.people.tamsin;
+    if (!T || T.hidden || T.zone !== 'over' || Math.hypot(T.x - this.player.x, T.z - this.player.z) > 12) return;
+    this.face('tamsin');
+    await this.say(null, '{name} showed Tamsin the Blank Rubbing.');
+    await this.say('tamsin', 'Blank. Of course it\u2019s blank.');
+    await this.say('tamsin', 'Those marks are older than me. Someone cut that line on purpose.');
+    await this.say('tamsin', 'Hob\u2019s barn is yours when you\u2019re ready. Ring Log, entry three: barrow seal broken, walker sound. Noted.');
+    this.flags.d01done = true;
+    ui().toast('Ringbarrow reported', true);
+  }
+
   /** run a script with the walker held; one at a time */
   private async run(fn: () => Promise<void>) {
     if (this.busy) return;
@@ -314,6 +579,17 @@ export class Slice {
     }
     p.speed = 0;
   }
+  /** a Pokemon walked or run to (x, z) by a script */
+  private async walkMon(m: Mon, x: number, z: number, speed = 4.5) {
+    for (let i = 0; i < 600; i++) {
+      const dx = x - m.x, dz = z - m.z, d = Math.hypot(dx, dz);
+      if (d <= 0.05) break;
+      const step = Math.min(d, speed / 60);
+      m.x += (dx / d) * step; m.z += (dz / d) * step; m.speed = speed; m.yaw = Math.atan2(dx, dz);
+      await sleep(1 / 60);
+    }
+    m.speed = 0;
+  }
   private async fadeOut(p: Person, secs = 0.5) { for (let t = 0; t < secs; t += 1 / 60) { p.fadeK = 1 - t / secs; await sleep(1 / 60); } p.fadeK = 0; p.hidden = true; }
   private hurt() { return this.party.some((p) => p.hp < S.maxHp(p)); }
   private alive() { return this.party.some((p) => p.hp > 0); }
@@ -321,7 +597,7 @@ export class Slice {
   // ---- S01: Edda at the mill
   private async intro() {
     await ui().fade(0, 0.8);
-    ui().banner('Brambleford', 'Ringing Day');
+    ui().banner('Brambleford', 'Ringing Day'); this.place = 'Brambleford';
     await sleep(0.4);
     this.face('edda');
     this.people.edda.play('yes', true);
@@ -360,6 +636,8 @@ export class Slice {
     this.people.hob.play('command', true);
     await this.say('hob', 'Ring first, then my barn. Chaff before grain, walker.');
     await this.say('hob', this.flags.ring ? 'Rung at the Old Ring, eh? Good. The <k>Threshing Barn</k> opens when the barn\u2019s swept. Not today.' : 'The <k>Threshing Barn</k> opens to walkers who\u2019ve rung at the Old Ring. That\u2019s not today.');
+    // S12's hook: the barrow report first
+    if (this.flags.d01open && !this.flags.d01done) await this.say('hob', 'And Tamsin\u2019s still waiting on your barrow report. Wardens first, barns after.');
   }
   private async talkNurse() {
     this.face('nurse');
@@ -397,9 +675,19 @@ export class Slice {
   // ---- S04: Kingpost and the Partner Pen
   private async talkTamsin() {
     this.face('tamsin');
-    if (this.spotOf('tamsin') === 'tamsin@ring') {
+    const at = this.spotOf('tamsin');
+    if (at === 'tamsin@ring') {
       if (!this.alive()) { await this.say('tamsin', 'Your partner\u2019s in no state to ring. The Centre, or Moray\u2019s stove. Then come back.'); return; }
       await this.say('tamsin', 'Step between the stones when you\u2019re ready. I\u2019ll log it.');
+      return;
+    }
+    // S04, picked up again: the tutorial was left unfinished
+    if (this.flags.partner && this.flags.tut === 'pending') { await this.say('tamsin', 'That Meowth\u2019s back at my satchel. Walker? Lesson one.'); await this.lunchThief(); await this.tamsinGift(); return; }
+    // S09: waiting outside the barrow's mouths
+    if (at === 'tamsin@barrow' || at === 'tamsin@grotto') {
+      if (this.flags.cut) { await this.reportBarrow(); this.save(); return; }
+      await this.say('tamsin', this.flags.d01in ? 'The seal\u2019s broken. Find out who did it. And find Wynn while you\u2019re at it.' : 'The seal\u2019s broken. Find out who did it.');
+      if (this.hurt()) { await this.say('tamsin', 'Hold still. Warden\u2019s kit.'); await this.heal(this.lastHeal); }
       return;
     }
     if (!this.flags.partner) {
@@ -415,6 +703,7 @@ export class Slice {
       await this.say('tamsin', 'Hold still. Warden\u2019s kit.');
       await this.heal('centre');
     }
+    if (this.flags.d01done) { await this.say('tamsin', 'Hob\u2019s barn is yours when you\u2019re ready. Kingpost stays barred till you\u2019ve earned a keeper\u2019s mark.'); return; }
     if (this.flags.ring) { await this.say('tamsin', 'Kingpost stays barred till you\u2019ve earned a keeper\u2019s mark. No ring, no road.'); return; }
     if (this.flags['beat.r01.green.ivy']) { await this.say('tamsin', 'The Old Ring\u2019s up Shepherd\u2019s Spur, west of the yard. I\u2019ll be there.'); return; }
     await this.say('tamsin', 'Greenwalker Ivy\u2019s on the lane south of here, spoiling for a battle. Noted.');
@@ -452,9 +741,40 @@ export class Slice {
     this.face('tamsin');
     await this.say('tamsin', 'A fine pair. Noted.');
     await this.junoArrives();
-    // Tamsin's gift and the way on (S04 step 5)
     this.face('tamsin');
     await this.say('tamsin', 'Kettering. Always early. Always in a hurry.');
+    await this.lunchThief();
+    await this.tamsinGift();
+  }
+  /** S04 step 4, the tutorial: Tamsin's lunch thief, a Meowth Lv 3 with Scratch only, run by adventure.js's side script (it holds
+   *  7 m, strafes, closes in to scratch every 3.2 s, never while the partner is under 30 %, and bolts at 35 %: always a win) */
+  private async lunchThief() {
+    this.flags.tut = 'pending';
+    const T = this.people.tamsin, m = this.meowth!, s = M.SPOTS['meowth@yard'], P = this.player;
+    // over to Tamsin first: out of the pen by its open east side, to a few metres off her satchel
+    this.cam.talk(null);
+    if (Math.abs(P.x - M.PEN.x) < M.PEN.hx && Math.abs(P.z - M.PEN.z) < M.PEN.hz) await this.walkTo(P, M.PEN.x + M.PEN.hx + 1.6, M.PEN.z, 3.4);
+    await this.walkTo(P, s.x - 3.2, s.z + 0.4, 3.4);
+    m.at(s.x, s.z, s.yaw); m.zone = 'over'; m.hidden = false; m.y = M.standY(s.x, s.z);
+    try { AUDIO.cry('meowth', 0.7); } catch { /* no sound */ }
+    m.roar();
+    this.emote(() => T.head(new Vector3()), '!', false);
+    await sleep(0.6);
+    this.face('tamsin');
+    await this.say('tamsin', 'Oi! That\u2019s my lunch! Right, walker. Lesson one: get it back.');
+    this.cam.talk(null);
+    this.player.face(m.x, m.z);
+    await this.fight('tutorial', { name: 'Wild Meowth', team: [S.tutMeowth()], tier: 'easy', music: MUSIC.wild, mayLose: true });
+    // it bolts, empty-pawed, out of the yard
+    m.roar();
+    await this.walkMon(m, m.x - 4, m.z + 12, 6.5);
+    m.hidden = true;
+    this.flags.tut = true;
+  }
+  /** S04 step 5: Tamsin's gift and the way on */
+  private async tamsinGift() {
+    this.face('tamsin');
+    await this.say('tamsin', 'And it\u2019s dropped my lunch. That\u2019s lesson one: your partner fights, you think. You\u2019ll do.');
     this.give('pokeball', 5); this.give('potion', 3);
     try { AUDIO.gen('statUp', 0.4); } catch { /* no sound */ }
     await this.say(null, '{name} received <k>5 Pok\u00E9 Balls</k> and <k>3 Potions</k>!');
@@ -489,11 +809,12 @@ export class Slice {
 
   // ---- fights
   private arena(name: string) {
-    const a = ARENAS.find((x) => x.id === 'grove') ?? ARENAS[0];
+    // the meadows and the Spur fight on the Grove; the Ringbarrow on Victory Road's torch-lit chamber, the nearest cave there is
+    const a = ARENAS.find((x) => x.id === (this.zone === 'cave' ? 'victory' : 'grove')) ?? ARENAS[0];
     return { ...a, name };
   }
   /** a fight in the real-time battle: the party in order, healthy members first; HP and fainting carried in and out */
-  private async fight(kind: 'wild' | 'trainer', foe: { name: string; who?: string; team: PartyMon[]; tier: string; music: string; mayLose?: boolean; trainer?: TrainerDef }) {
+  private async fight(kind: 'wild' | 'trainer' | 'tutorial', foe: { name: string; who?: string; team: PartyMon[]; tier: string; music: string; mayLose?: boolean; trainer?: TrainerDef; boss?: boolean }) {
     const idx = this.party.map((_, i) => i), order = [...idx.filter((i) => this.party[i].hp > 0), ...idx.filter((i) => this.party[i].hp <= 0)];
     if (!this.alive()) return 'lose' as const;
     const team = order.map((i) => S.simSet(this.party[i]));
@@ -511,7 +832,9 @@ export class Slice {
     let res = 'lose' as FightResult;
     try {
       res = await ui().fight(cfg, {
-        kind, foe: foe.name, canCatch: kind === 'wild' && this.party.length < 6, foeTeam: foe.team.length,
+        kind: kind === 'trainer' ? 'trainer' : 'wild', foe: foe.name, canCatch: kind === 'wild' && this.party.length < 6, foeTeam: foe.team.length,
+        // S04's tutorial runs the foe on a side script (adventure.js SIDE_SCRIPTS.meowth); it and S08's boss can't be run from
+        tut: kind === 'tutorial' ? 'meowth' : '', noFlee: kind === 'tutorial' || !!foe.boss,
         catchChance: () => { const m = B?.sides[1]?.team[0]; return m ? S.catchChance(m.sp.id, m.hp, m.maxHp, m.status) : 0; },
         onStart: (b: Battle) => {
           // HP carried in: the sim made each mon at full health; it starts the fight with what it had, and a fainted one stays down
@@ -540,7 +863,7 @@ export class Slice {
     } finally {
       window.ADV_TRAINERS = null;
       this.away = false;
-      this.world?.view.show(this.scene);
+      this.here?.view.show(this.scene);
       this.grace = S.ENCOUNTER.grace;
       this.sightOff = 2;
     }
@@ -549,7 +872,7 @@ export class Slice {
     this.save();
     return res;
   }
-  private async wild(zone: 'R01' | 'R02') {
+  private async wild(zone: WildZone) {
     const w = S.rollWild(zone), sp = DEX.species[w.species];
     try { AUDIO.cry(w.species, 0.6); } catch { /* no sound */ }
     const r = await this.fight('wild', { name: `Wild ${sp.name}`, team: [S.setFor(w.species, w.level, (Math.random() * 5) | 0)], tier: 'easy', music: MUSIC.wild });
@@ -600,7 +923,7 @@ export class Slice {
   // ---- S06: the First Ring at the Old Ring, and the Stakehold's sighting
   private async rite() {
     const T = this.people.tamsin, J = this.people.juno, W = this.people.wynn, R = M.RING;
-    ui().banner('The Old Ring', 'First Ring');
+    ui().banner('The Old Ring', 'First Ring'); this.place = 'The Old Ring';
     const e = M.SPOTS['player@ring'];
     await this.walkTo(this.player, e.x, e.z, 3.2);
     this.player.face(R.x, R.z);
@@ -657,7 +980,7 @@ export class Slice {
     await Promise.all([this.fadeOut(Bk, 0.4), this.fadeOut(W, 0.4)]);
     this.face('tamsin');
     await this.say('tamsin', 'Wynn! ...That barrow\u2019s sealed by Warden order. If they\u2019ve broken the seal, I want to know.');
-    await this.say('tamsin', 'I\u2019ll be at Kingpost. Come and tell me what you find.');
+    await this.say('tamsin', 'I\u2019ll be waiting at whichever end you come out.');
     this.flags.b1seen = true; this.flags.half = true; this.flags.d01open = true;
     this.save();
     ui().toast('Saved', true);
@@ -675,11 +998,12 @@ export class Slice {
     await ui().fade(1, 0.5);
     const top = Math.max(1, ...this.party.map((p) => p.level)), loss = S.blackoutLoss(this.money, 0, top);
     this.money -= loss;
-    const bothy = this.lastHeal === 'bothy', s = M.SPOTS[bothy ? 'blackout@bothy' : 'blackout'];
+    const bothy = this.lastHeal === 'bothy';
     for (const p of this.party) p.hp = S.maxHp(p);
-    this.player.at(s.x, s.z, s.yaw); this.cam.behind(s.yaw);
-    this.follower.mon?.at(s.x + 1.2, s.z + 1.5);
-    this.vel.x = this.vel.z = 0;
+    // out of the Ringbarrow too: the heal points are all outside
+    if (this.zone !== 'over') this.setZone('over');
+    this.hallHold = false;
+    this.arrive(bothy ? 'blackout@bothy' : 'blackout');
     this.save();
     await sleep(0.4);
     await ui().fade(0, 0.6);
@@ -692,14 +1016,16 @@ export class Slice {
   /** everything the walker can talk to or use, this frame */
   private talkables(): Talkable[] {
     const P = this.people, out: Talkable[] = [];
-    const person = (id: string, run: () => Promise<void>, verb = 'Talk') => { const p = P[id]; if (p && !p.hidden) out.push({ id, x: p.x, z: p.z, r: 3.2, verb, label: S.CAST[id].name, run }); };
+    const person = (id: string, run: () => Promise<void>, verb = 'Talk', r = 3.2) => { const p = P[id]; if (p && !p.hidden && p.zone === this.zone) out.push({ id, x: p.x, z: p.z, r, verb, label: S.CAST[id].name, run }); };
+    for (const t of S.TRAINERS) if (t.sight) person(t.who, () => this.talkTrainer(t));
+    if (this.zone === 'cave') return this.caveTalkables(out);
+    person('clerk', () => this.talkClerk(), 'Shop', 3.8);   // across the counter
     person('edda', () => this.talkEdda());
     person('wynn', () => this.talkWynn());
     person('hob', () => this.talkHob());
     person('nurse', () => this.talkNurse());
     person('tamsin', () => this.talkTamsin());
     person('moray', () => this.talkMoray());
-    for (const t of S.TRAINERS) if (t.sight) person(t.who, () => this.talkTrainer(t));
     person('juno', async () => {
       if (this.spotOf('juno') !== 'juno@ring') return;
       if (!this.alive()) { this.face('juno'); await this.say('juno', 'Your partner can barely stand. I don\u2019t win like that. Go and rest.'); return; }
@@ -713,15 +1039,30 @@ export class Slice {
     for (const m of this.extras) if (m.id === 'mareep') out.push({ id: 'mareep' + m.x, x: m.x, z: m.z, r: 7, verb: 'Look', label: 'Mareep', run: () => this.say(null, 'One of Moray\u2019s flock. Its wool crackles as you lean on the wall.') });
     {
       const dx = M.BARROW.x + M.BARROW.r - 1.2;
-      out.push({ id: 'barrow', x: dx + 0.8, z: M.BARROW.z, r: 3, verb: 'Look', label: 'Ringbarrow door', run: async () => {
-        await this.say(null, this.flags.d01open ? 'The Ringbarrow\u2019s door. The Warden\u2019s seal lies in pieces on the step, and the dark inside goes down a long way.' : 'The Ringbarrow\u2019s door, under its lintel. A green Warden\u2019s seal is pressed across the crack: SEALED BY WARDEN ORDER.');
-        if (this.flags.d01open) ui().toast('The Ringbarrow opens in a later build');
-      } });
+      // open (S06), the door is walked through (update()); this is the look before it is
+      if (!this.flags.d01open) out.push({ id: 'barrow', x: dx + 0.8, z: M.BARROW.z, r: 3, verb: 'Look', label: 'Ringbarrow door', run: () => this.say(null, 'The Ringbarrow\u2019s door, under its lintel. A green Warden\u2019s seal is pressed across the crack: SEALED BY WARDEN ORDER.') });
+      else out.push({ id: 'barrow', x: dx + 0.8, z: M.BARROW.z, r: 3, verb: 'Enter', label: 'The Ringbarrow', run: () => this.enterCave('door') });
+      const G = M.GROTTO;
+      if (!this.flags.d01open) out.push({ id: 'grotto', x: G.x + 1.2, z: G.z, r: 3, verb: 'Look', label: 'Wend Grotto', run: () => this.say(null, 'The grotto runs back into the rock. A Warden\u2019s rope hangs across it, and cold air breathes out under it.') });
+      else out.push({ id: 'grotto', x: G.x + 1.2, z: G.z, r: 3, verb: 'Enter', label: 'Wend Grotto', run: () => this.enterCave('grotto') });
     }
     if (this.flags.partner || this.flags.stake) {
       const a = -Math.PI * 0.75, c = this.flags.stake === 'centre', x = c ? M.RING.x + 0.9 : M.RING.x + Math.sin(a) * (M.RING.r + 0.8), z = c ? M.RING.z + 0.4 : M.RING.z + Math.cos(a) * (M.RING.r + 0.8);
       out.push({ id: 'stake', x, z, r: 2.4, verb: 'Look', label: 'Iron stake', run: () => this.say(null, 'An iron stake with an orange pennant. Its tag reads: SURVEY MARK. PENDING CLAIM. THE STAKEHOLD.') });
     }
+    return out;
+  }
+
+  /** the Ringbarrow's: its people, the eight lintels and the ninth's slot, the fallen lintel, the finds, the way out */
+  private caveTalkables(out: Talkable[]) {
+    for (const l of M.CAVE.lintels) out.push({ id: 'lintel' + l.n, x: l.x, z: l.side * 5.7, r: 2.6, verb: 'Read', label: `Lintel ${l.n}`, run: () => this.readLintel(l.n) });
+    const N = M.CAVE.ninth;
+    out.push({ id: 'ninth', x: N.x + 0.6, z: N.z, r: 3.4, verb: 'Look', label: 'Empty slot', run: () => this.say(null, 'Two uprights, broken off at the top, and nothing across them: the ninth lintel\u2019s slot is empty. Beneath it the floor has fallen into a ramp of rubble, down into the dark.') });
+    if (this.flags.cut) out.push({ id: 'fallen', x: M.CAVE.fallen.x + 1.4, z: M.CAVE.fallen.z, r: 3, verb: 'Read', label: 'Fallen lintel', run: () => this.say(null, 'The ninth lintel, where it fell. Line nine is chiselled off: old marks, smooth with damp. The far end broke away long before.') });
+    for (const p of PICKUPS) if (!this.flags[p.id]) out.push({ id: p.id, x: p.x, z: p.z, r: 2, verb: 'Pick up', label: 'Item', run: () => this.takePickup(p) });
+    const D = M.CAVE.door, Mo = M.CAVE.mouth;
+    out.push({ id: 'door', x: D.x - 1, z: D.z, r: 2.4, verb: 'Leave', label: 'Shepherd\u2019s Spur', run: () => this.exitCave('door') });
+    out.push({ id: 'mouth', x: Mo.x - 1.2, z: Mo.z + 0.6, r: 2.6, verb: 'Leave', label: 'Wend Meadows', run: () => this.exitCave('grotto') });
     return out;
   }
 
@@ -784,10 +1125,20 @@ export class Slice {
         if (Math.random() < S.ENCOUNTER.perMetre) { this.grassAcc = 0; void this.run(() => this.wild(patch.zone)); break; }
       }
     }
+    // ---- the Ringbarrow's dark: no grass, the wild ones come out of it anywhere but the mouths, the ramp, the stair and the hall
+    const cw = this.zone === 'cave' ? M.caveWild(P.x, P.z) : null;
+    if (ready && moved > 0 && cw) {
+      this.caveAcc += moved;
+      while (this.caveAcc >= 1) {
+        this.caveAcc -= 1;
+        if (this.grace > 0) { this.grace--; continue; }
+        if (Math.random() < S.ENCOUNTER.cavePerMetre) { this.caveAcc = 0; void this.run(() => this.wild(cw)); break; }
+      }
+    }
     // ---- the route trainers' eyes (12 §2.1): scanners turn between two yaws; inside 10 m a look is enough, 10-14 m takes 0.25 s
     for (const t of S.TRAINERS) {
       if (!t.sight || this.flags['beat.' + t.id]) continue;
-      const p = this.people[t.who]; if (!p || p.hidden) continue;
+      const p = this.people[t.who]; if (!p || p.hidden || p.zone !== this.zone) continue;
       const sp = M.SPOTS[t.who];
       if (t.sight.scan && sp && !this.busy && Math.hypot(p.x - sp.x, p.z - sp.z) < 0.3) {
         const sc = (this.scan[t.id] ??= { t: 0, i: 0 });
@@ -801,7 +1152,29 @@ export class Slice {
       if (this.seen[t.id] > 0 && (d < 10 || this.seen[t.id] >= 0.25)) { this.seen[t.id] = 0; void this.run(() => this.trainerSpots(t)); break; }
     }
     // ---- S06: walking up to the Old Ring with a partner starts the rite (within 22 m of its centre)
-    if (ready && !this.busy && !this.flags.ring && this.spotOf('juno') === 'juno@ring' && !this.people.juno.hidden && Math.hypot(P.x - M.RING.x, P.z - M.RING.z) < 22) void this.run(() => this.rite());
+    if (this.zone === 'over' && ready && !this.busy && !this.flags.ring && this.spotOf('juno') === 'juno@ring' && !this.people.juno.hidden && Math.hypot(P.x - M.RING.x, P.z - M.RING.z) < 22) void this.run(() => this.rite());
+    if (this.zone === 'cave' && !this.busy && roam) {
+      const H = M.CAVE.rooms[2], dH = Math.hypot(P.x - H.x, P.z - H.z);
+      // ---- S07: at the gallery's west end, Breck comes up the ramp at a run (once, before line nine)
+      if (!this.flags.breckRan && !this.flags.cut && P.x < 7 && M.caveFloor(P.x, P.z) === 'a') void this.run(() => this.breckRuns());
+      // ---- S08: into the Lintel Hall while the Onix holds it (a declined pre-fight check holds it until the walker leaves the hall)
+      else if (this.flags.d01open && !this.flags.cut && this.alive() && dH < H.r - 2 && !this.hallHold) void this.run(() => (this.flags.d01boss ? this.lineNine() : this.lintelHall()));
+      if (this.hallHold && dH > H.r + 2) this.hallHold = false;
+      // ---- walking out into the daylight at either mouth
+      if (!this.busy && P.x > M.CAVE.door.x - 0.2) void this.run(() => this.exitCave('door'));
+      else if (!this.busy && Math.hypot(P.x - M.CAVE.mouth.x, P.z - M.CAVE.mouth.z) < 1.3) void this.run(() => this.exitCave('grotto'));
+    }
+    // ---- 12 §2.1's sight cones: each armed trainer within 30 m, in this zone; none while a script runs
+    if (this.cones) {
+      const list: { id: string; x: number; z: number; yaw: number; armed: boolean }[] = [];
+      if (this.flags.partner) for (const t of S.TRAINERS) {
+        if (!t.sight) continue;
+        const p = this.people[t.who]; if (!p || p.hidden || p.zone !== this.zone || Math.hypot(p.x - P.x, p.z - P.z) > 30) continue;
+        const armed = !this.flags['beat.' + t.id] && !this.busy && this.alive();
+        if (armed || this.cones.showing(t.id)) list.push({ id: t.id, x: p.x, z: p.z, yaw: p.yaw, armed });
+      }
+      this.cones.update(dt, list, !!(window.ZA as { calm?: boolean } | undefined)?.calm, this.zone === 'cave' ? 0.75 : 1);
+    }
     // ---- what a press would talk to: the nearest in reach, in front of the walker
     this.prompt = null;
     if (roam) {
@@ -818,7 +1191,8 @@ export class Slice {
     }
     // ---- the place
     const pl = M.placeAt(P.x, P.z).name;
-    if (pl !== this.place) { if (!this.busy) ui().banner(pl, SUB[pl] ?? ''); this.place = pl; }
+    // (not during a script: the place's banner comes once it is over, through a door too)
+    if (pl !== this.place && !this.busy) { ui().banner(pl, SUB[pl] ?? ''); this.place = pl; }
     // ---- the camera
     const moving = P.speed > 0.8 ? (this.busy ? P.yaw : Math.atan2(this.vel.x, this.vel.z)) : null;
     this.cam.update(dt, P.x, P.y, P.z, moving);
@@ -829,24 +1203,26 @@ export class Slice {
   /** people, the pen's partners, Slowbro, and Moray's dog block the walker */
   private solidPeople(): M.Circle[] {
     const out: M.Circle[] = [];
-    for (const p of Object.values(this.people)) if (!p.hidden) out.push({ x: p.x, z: p.z, r: 0.45 });
+    for (const p of Object.values(this.people)) if (!p.hidden && p.zone === this.zone) out.push({ x: p.x, z: p.z, r: 0.45 });
+    if (this.zone === 'cave') { const o = this.onix; if (o && !o.hidden) out.push({ x: o.x, z: o.z, r: 1.6 }); return out; }
     for (const m of this.pen) if (m) out.push({ x: m.x, z: m.z, r: Math.max(0.4, m.model?.radius ?? 0.5) });
     if (this.slowbro) out.push({ x: this.slowbro.x, z: this.slowbro.z, r: 0.9 });
     if (this.dog) out.push({ x: this.dog.x, z: this.dog.z, r: this.flags.partner ? 1.2 : 2.6 });
     return out;
   }
   private tickActors(dt: number) {
-    this.world?.tick(dt);
+    this.here?.tick(dt);
     this.player?.update(dt);
     // people and Pokemon far from the walker animate at a sixth of the rate (their clips, faces and bones cost main-thread time)
     const n = ++this.frameN, P = this.player, near = (a: { x: number; z: number }) => !P || this.mode !== 'world' || Math.hypot(a.x - P.x, a.z - P.z) < 55;
-    const tick = (a: { x: number; z: number; hidden: boolean; update(dt: number): void }, k: number) => { if (a.hidden) return; if (near(a)) a.update(dt); else if ((n + k) % 6 === 0) a.update(dt * 6); };
+    // (only the walker's zone moves: the other's heights would be read off this zone's ground)
+    const tick = (a: { x: number; z: number; hidden: boolean; zone: M.Zone; update(dt: number): void }, k: number) => { if (a.hidden || a.zone !== this.zone) return; if (near(a)) a.update(dt); else if ((n + k) % 6 === 0) a.update(dt * 6); };
     Object.values(this.people).forEach((p, k) => tick(p, k));
     this.pen.forEach((m, k) => { if (m) tick(m, k + 3); });
     if (this.slowbro) tick(this.slowbro, 5);
     this.placePonyta();   // Juno's Ponyta keeps at her side
     this.extras.forEach((m, k) => tick(m, k + 1));
-    if (this.player) this.follower?.update(dt, this.player.x, this.player.z, [...Object.values(this.people).filter((p) => !p.hidden).map((p) => ({ x: p.x, z: p.z, r: 0.45 }))]);
+    if (this.player) this.follower?.update(dt, this.player.x, this.player.z, [...Object.values(this.people).filter((p) => !p.hidden && p.zone === this.zone).map((p) => ({ x: p.x, z: p.z, r: 0.45 }))]);
   }
 
   /** the 3D frame, through the battle's post chain (as the menus' studio does: perf P17) */
@@ -865,11 +1241,15 @@ export class Slice {
     this.R.autoScale();
   }
   private render() {
-    const w = this.world; if (!w) return;
-    const P = this.player, c = this.cam.cam;
-    // the sun's shadow box follows the walker (lights() kept it 64 m across)
-    const sun = w.view.sun, fx = P?.x ?? -4, fz = P?.z ?? 76;
-    sun.position.set(fx - 0.55 * 80, 0.92 * 80, fz + 0.38 * 80); sun.target.position.set(fx, 0, fz); sun.target.updateMatrixWorld();
+    const w = this.here; if (!w) return;
+    const P = this.player, c = this.cam.cam, cave = this.zone === 'cave';
+    // the sun's shadow box follows the walker (lights() kept it 64 m across); in the cave it stands almost overhead (03 §5)
+    const sun = w.view.sun, fx = P?.x ?? -4, fz = P?.z ?? 76, fy = cave ? (P?.y ?? 0) : 0, D = cave ? SUN_CAVE : SUN_OVER;
+    sun.position.set(fx + D[0] * 80, fy + D[1] * 80, fz + D[2] * 80); sun.target.position.set(fx, fy, fz); sun.target.updateMatrixWorld();
+    // a building kind wholly outside the sun's 64 m box casts nothing there anyway: its shadow draws are skipped (an instanced kind's
+    // sphere spans all its houses, so the far ones were drawn into the shadow map for nothing: 6-12 draws on the Spur)
+    if (!cave && this.world) for (const f of this.world.far) { const d = Math.hypot(c.position.x - f.x, c.position.z - f.z); f.o.visible = f.o.visible ? d < 104 : d < 98; }
+    if (!cave && this.world) for (const im of this.world.buildings) { const s = im.boundingSphere; if (s) im.castShadow = Math.hypot(s.center.x - fx, s.center.z - fz) - s.radius < 40; }
     // the kit's per-frame hooks (the wind's parting grass); the walker and the lead part the tall grass
     const fake = { sides: [], rocks: [], soakT: 0, field: { weather: '' } } as unknown as Battle;
     for (const f of w.w.tick) f(1 / 60, fake, c.position, this.tmpV.set(fx, 0, fz));
@@ -896,7 +1276,8 @@ export class Slice {
     const v = this.battle.view, bl = v.bloom, keep = bl ? [bl.strength.value, bl.threshold.value] : null;
     v.flash.amount.value = 0; v.flash.impact.value = 0; v.flash.lite.value = 0; v.flash.lines.value = 0;
     v.vig.amount.value = 0; v.dim.value = 0; v.bars.value = 0;
-    if (bl) { bl.strength.value = 0.35; bl.threshold.value = 0.86; }
+    // (the cave lets its crystals, flames and shafts bloom a little more)
+    if (bl) { bl.strength.value = cave ? 0.5 : 0.35; bl.threshold.value = cave ? 0.72 : 0.86; }
     v.use(this.scene, c);
     try { v.render(); } finally { v.use(); if (bl && keep) { bl.strength.value = keep[0]; bl.threshold.value = keep[1]; } }
   }
@@ -904,21 +1285,29 @@ export class Slice {
   /** People and Pokemon beyond 62 m of the lens are hidden (23 §7: bodies past 60 m hide; a body is ~20 draws with its ink and
    *  shadow, and the far pen alone cost 130 of the route's 350), back in at 56 m so one standing on the line doesn't flicker.
    *  The walker and the lead always draw. */
+  private frustum = new Frustum();
+  private fm4 = new Matrix4();
+  private fsph = new Sphere();
   private cullActors(cp: Vector3) {
-    const P = this.player;
-    const one = (a: { x: number; z: number; root: Group; hidden: boolean } | null | undefined) => {
+    const P = this.player, c = this.cam.cam;
+    // the view, for shadows: a body well outside it (3 m round its middle) can't cast into it
+    this.frustum.setFromProjectionMatrix(this.fm4.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse));
+    const inView = (a: { x: number; z: number }) => this.frustum.intersectsSphere(this.fsph.set(this.tmpV.set(a.x, (a as { y?: number }).y ?? 0, a.z).setY(((a as { y?: number }).y ?? 0) + 1), 3));
+    const one = (a: { x: number; z: number; root: Group; hidden: boolean; zone: M.Zone } | null | undefined, rS = 14) => {
       if (!a) return;
-      if (a.hidden) { a.root.visible = false; return; }
+      if (a.hidden || a.zone !== this.zone) { a.root.visible = false; return; }
       const d = Math.hypot(a.x - cp.x, a.z - cp.z);
       a.root.visible = a.root.visible ? d < 62 : d < 56;
-      // a body far from the walker casts no shadow: past 26 m its shadow is a few texels of the sun's 64 m box (it follows the walker),
-      // and skinned bodies skip the shadow pass's culling, so they are switched off by hand (8 draws a person)
-      if (a.root.visible && P) shadow(a.root, Math.hypot(a.x - P.x, a.z - P.z) < 26);
+      // a body far from the walker casts no shadow: past 14 m its shadow is a few texels of the sun's 64 m box (it follows the walker),
+      // and skinned bodies skip the shadow pass's culling, so they are switched off by hand (8 draws a person; 26 m left the spur
+      // top with the ring folk, Moray's flock and Juno's Ponyta at 377 draws, over 23 §3's 350). The Mart's clerk stands under the
+      // awning's shade: none at all
+      if (a.root.visible && P) shadow(a.root, Math.hypot(a.x - P.x, a.z - P.z) < rS && a !== this.people.clerk && inView(a));
     };
     for (const p of Object.values(this.people)) one(p);
     for (const m of this.pen) one(m);
     one(this.slowbro);
-    for (const m of this.extras) one(m);
+    for (const m of this.extras) one(m, 10);   // (Moray's flock, his dog, Juno's Ponyta: low bodies, shorter shadows)
     // the lead at heel always draws (it may have been culled while it waited in the far pen), and casts its shadow
     const f = this.follower?.mon;
     if (f) { f.root.visible = true; shadow(f.root, true); }
@@ -953,9 +1342,17 @@ export class Slice {
   swallowTalk() { this.talkKey = true; }
 }
 
+/** the sun's direction, normalised: the overworld's late morning, the cave's pale light almost straight down (03 §5's cave look) */
+const SUN_OVER = norm3(-0.55, 0.92, 0.38), SUN_CAVE = norm3(0.2, 1, 0.1);
+function norm3(x: number, y: number, z: number) { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l] as const; }
+/** the Ring Words lines 1-8, as the D01 lintels carry them (04 §1.2) */
+const RING_WORDS = ['Two walk in, and the ring keeps both.', 'No blow beyond the stones.', 'The partner fights; the walker answers for it.', 'What the ring settles stays settled.',
+  'No ring, no road.', 'A ring unanswered is a ring given.', 'The ring is no one\u2019s; the ring is kept.', 'Leave the stones as you found them.'];
+
 const SUB: Record<string, string> = {
   Brambleford: 'Mill town on the Wend', 'Kingpost Bridge': 'Warden gatehouse', 'Wend Meadows': 'Route 1 \u00B7 Willow water meadows',
   'Shepherd\u2019s Spur': 'Route 2 \u00B7 Grazing ridge', 'The Old Ring': 'Shepherd\u2019s Spur \u00B7 Where walkers first ring',
+  'The Ringbarrow': 'Under Shepherd\u2019s Spur \u00B7 The barrow', 'Ringbarrow Depths': 'Under Shepherd\u2019s Spur \u00B7 Limestone chambers', 'The Lintel Hall': 'Ringbarrow Depths',
 };
 
 function safe<T>(f: () => T, d: T): T { try { return f() ?? d; } catch { return d; } }

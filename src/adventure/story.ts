@@ -1,5 +1,5 @@
 import { speciesById } from '../engine/models';
-import { catchA, catchP, rollTable, START_MONEY, type ItemId, type PartyMon } from './rules';
+import { catchA, catchP, rollTable, START_MONEY, type ItemId, type PartyMon, type WildZone } from './rules';
 
 /* Slice data the 3D side needs beside rules.ts: the save, the cast's looks, the encounter roll (a species needs a 3D body), the
    catch odds the HUD shows. Numbers follow docs/adventure: wild Lv 3-5 on R01 and 5-8 on R02 (03 §3.1, 08 §4.1), partners at
@@ -17,6 +17,8 @@ export interface SaveV1 {
   money?: number;
   bag?: Partial<Record<ItemId, number>>;
   lastHeal?: 'centre' | 'bothy';
+  /** slice 3: the zone the walker was saved in (absent: the overworld) */
+  zone?: 'cave';
 }
 const KEY = 'adv.save';
 
@@ -31,11 +33,12 @@ export const writeSave = (s: SaveV1) => STORE.set(KEY, s);
 
 // ---------------------------------------------------------------- the wild ----------------------------------------------------------------
 /** a wild Pokemon for a tall-grass patch's route (08 §4.1's day list); a species without a 3D body in this build is left out */
-export const rollWild = (zone: 'R01' | 'R02', r = Math.random) => rollTable(zone, (id) => !!speciesById(id), r);
+export const rollWild = (zone: WildZone, r = Math.random) => rollTable(zone, (id) => !!speciesById(id), r);
 /** the chance one plain ball holds it at this HP and status (10 §4.1, no skill bonus): what the throw prompt shows */
 export const catchChance = (species: string, hp: number, max: number, status = '') => catchP(catchA(species, hp, max, status));
-/** steps in tall grass between encounters: about one every 12 m walked through it, none for the first 6 after a fight */
-export const ENCOUNTER = { perMetre: 1 / 12, grace: 6 };
+/** steps in tall grass between encounters: about one every 12 m walked through it, none for the first 6 after a fight; in the
+ *  Ringbarrow's dark (no grass: anywhere but by the mouths, on the ramp and stair, and in the Lintel Hall) one every 22 m */
+export const ENCOUNTER = { perMetre: 1 / 12, grace: 6, cavePerMetre: 1 / 22 };
 
 // ---------------------------------------------------------------- the cast ----------------------------------------------------------------
 /** The creator's generic presets as townsfolk (never a named character's face: 04 §3.2 rule 1; no villain-team outfit, rule 2),
@@ -60,6 +63,11 @@ export const CAST: Record<string, CastDef> = {
   juno: { name: 'Juno Kettering', short: 'JUNO', preset: 'juvf', dye: { hairColour: '#1d191c', top: 'top.elaine.04', bottom: 'bottom.elaine.01' } },
   // the Stakehold's hi-vis orange over slate (04 §1.4), from the base kit's orange variant (never the villain-team ones, rule 2)
   breck: { name: 'Staker Breck', short: 'BRECK', preset: 'sketcher', dye: { hairColour: '#3a3430', top: 'top.elaine.10', bottom: 'bottom.elaine.04' }, plate: 'foeD' },
+  // Brambleford's Mart clerk (15 §4.2), in the Mart's sky blue
+  clerk: { name: 'Mart Clerk', short: 'CLERK', preset: 'camper', dye: { hairColour: '#2a2a30', top: 'top.chase.13', hat: 'hat.chase.13', bottom: 'bottom.chase.06' } },
+  // D01's two Delvers (12 §3.6: miners, ruin explorers), in work mustard
+  hollis: { name: 'Delver Hollis', short: 'HOLLIS', preset: 'camper', dye: { hairColour: '#6b4a2e', top: 'top.chase.08', hat: 'hat.chase.08', bottom: 'bottom.chase.09' } },
+  marn: { name: 'Delver Marn', short: 'MARN', preset: 'elaine', dye: { hairColour: '#20242a', top: 'top.elaine.08', hat: 'hat.elaine.08', bottom: 'bottom.elaine.10', bag: null } },
 };
 /** Greenwalker Ivy's id (12 §3.6) */
 export const IVY = { id: 'r01.green.ivy' };

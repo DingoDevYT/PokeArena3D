@@ -1,7 +1,7 @@
 // PokeArena 3D: Adventure mode's 2D side (docs/adventure; the vertical slice). Hand-written, NOT generated. Loaded from index.html after
 // za-theme.js. It defines AdventureScene (the classic-shaped scene core.js runs: the adventure's title, the walk, the pause) and ADVUI,
 // the UI the story in src/adventure (R3D.adventure.game) calls: the dialogue box and its choices (docs/adventure/13 §2), the world HUD
-// (16 §2: the place, the party, the talk prompt, emotes), fades, the name keyboard (the kit's zaKeyboardOpen) and the fight wrapper that
+// (16 §2: the place, the party, the talk prompt, emotes), fades, the name keyboard (the kit's zaKeyboardOpen), the Mart (15 §4.4), and the fight wrapper that
 // runs a real battle (startBattleA, R3D.load, the BattleScene) and hands its result back. Everything draws with the Z-A kit (za-theme.js,
 // docs/ui/VISUAL-PLAN.md): its tokens (ZA), zaRow, zaPrimaryBar, zaInfoCard, zaPennant, zaPrompts, zaDesc, zaShutter, drawMenu,
 // backButton. The kit is edited in parallel, so every kit call is looked up by name and skipped if it is missing.
@@ -281,7 +281,7 @@ const ADV = (() => {
 
   // ---------------------------------------------------------------- the UI the story calls ----------------------------------------------------------------
   const UI = {
-    get open() { return !!D.cur || PZ.on || BG.on || (typeof ZKB !== 'undefined' && !!ZKB); },
+    get open() { return !!D.cur || PZ.on || BG.on || SH.on || (typeof ZKB !== 'undefined' && !!ZKB); },
     say(who, text) { return openBox({ who, text }); },
     ask(who, text, choices, o = {}) { return openBox({ who, text, choices, card: o.card, cancel: o.cancel }); },
     name(title, value) {
@@ -294,6 +294,7 @@ const ADV = (() => {
     toast(s, ok) { TS.s = s; TS.ok = !!ok; TS.t0 = now(); },
     fade(to, secs) { return new Promise(res => { if (FD.res) FD.res(); FD.to = to; FD.sp = Math.max(0.01, secs); FD.res = res; if (FD.a === to) { FD.res = null; res(); } }); },
     fight(cfg, meta) { return new Promise(res => { setScene(EncounterScene(cfg, meta, res)); }); },
+    shop(o) { return openShop(o || {}); },
   };
   window.ADVUI = UI;
 
@@ -338,7 +339,7 @@ const ADV = (() => {
       const lead = h.party[0];
       zaInfoCard(X(760), Y(120), 600 * u, 408 * u, {
         glyph: 'ph-identification-card', title: gm.name, chip: h.place || 'Cirra', over3d: true,
-        cols: [['PARTY', h.party.length + ' / 6'], ['MONEY', num(h.money)], ['STEPS', num(gm.steps)], ['RING WORDS', gm.flags.intro ? '3 of 9' : '\u2014']],
+        cols: [['PARTY', h.party.length + ' / 6'], ['MONEY', num(h.money)], ['STEPS', num(gm.steps)], ['RING WORDS', gm.ringWords() ? gm.ringWords() + ' of 9' : '\u2014']],
         body: (bx, by, bw, bh) => {
           ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px';
           if (lead) {
@@ -378,10 +379,11 @@ const ADV = (() => {
   function bagMsg(s, ok) { BG.msg = s; BG.msgT = now(); BG.ok = !!ok; }
   function bagItems() {
     const g = game(), list = g ? g.bagList() : [];
-    return list.map(it => ({ label: it.name, value: '\u00D7' + it.count, open: it.pocket === 'medicine', desc: it.pocket === 'balls' ? 'Thrown in wild fights, from the trainer\u2019s hand.' : 'Use it on a Pok\u00E9mon in your party.', item: it, act: () => useFromBag(it) }));
+    return list.map(it => ({ label: it.name, value: it.pocket === 'key' ? '' : '\u00D7' + it.count, open: it.pocket === 'medicine', desc: it.pocket === 'balls' ? 'Thrown in wild fights, from the trainer\u2019s hand.' : it.pocket === 'key' ? 'A key item. It stays in your bag.' : 'Use it on a Pok\u00E9mon in your party.', item: it, act: () => useFromBag(it) }));
   }
   function useFromBag(it) {
     const g = game(); if (!g) return;
+    if (it.pocket === 'key') { bagMsg('A key item: its story isn\u2019t finished yet.', true); sfx('cycle'); return; }
     if (it.pocket === 'balls') { bagMsg(`Throw it in a wild fight: ${touch() ? 'the Ball button' : INPUT.usingPad ? 'LT' : 'R'}.`); sfx('deny'); return; }
     if (!g.party.length) { bagMsg('You have no Pok\u00E9mon to use it on.'); sfx('deny'); return; }
     // the member it suits best: the conscious one with the lowest HP fraction it would heal
@@ -439,7 +441,7 @@ const ADV = (() => {
           } }, u);
       } else {
         const it = cur.item;
-        zaInfoCard(X(760), Y(120), 600 * u, 360 * u, { glyph: it.glyph, title: it.name, chip: it.pocket === 'balls' ? 'BALLS' : 'MEDICINE', over3d: true, cols: [['IN BAG', it.count], ['PRICE', num(it.price)]],
+        zaInfoCard(X(760), Y(120), 600 * u, 360 * u, { glyph: it.glyph, title: it.name, chip: it.pocket === 'balls' ? 'BALLS' : it.pocket === 'key' ? 'KEY ITEM' : 'MEDICINE', over3d: true, cols: [['IN BAG', it.count], ['PRICE', it.price ? num(it.price) : '\u2014']],
           body: (bx, by, bw) => {
             ctx.save(); ctx.font = fBR(22 * u); ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
             const lines = wrap(it.desc, bw - 56 * u, fBR(22 * u)).flat();
@@ -457,6 +459,109 @@ const ADV = (() => {
     ZA.descNow = '';
     if (K('zaPrompts') && !touch()) zaPrompts([[[INPUT.usingPad ? 'xbox_a' : 'key_enter'], BG.pick ? 'Use' : 'Select']], K('zaSlotR') ? zaSlotR(zaEdges()) : X(1318), Y(830), u);
     if (typeof backButton === 'function') backButton(() => { if (BG.pick) BG.pick = null; else { BG.on = false; if (BG.fromPause) { PZ.on = true; PZ.t0 = now(); } } sfx('back'); }, { label: BG.pick ? 'Bag' : BG.fromPause ? 'Pause' : 'Walk' });
+  }
+
+  // ---------------------------------------------------------------- the Mart (15 §4.4, at slice size) ----------------------------------------------------------------
+  // Buy and Sell tabs (Q / E, LB / RB), the stock as kit rows (name, price), the item's card on the right (what it does, the price, how
+  // many are in the bag, the purse), the amount set with left / right (1-99, clamped by the purse and the 999 stack) and the one
+  // primary bar, "BUY ×5 · 1,000". Errors on the coral message line. Closing it autosaves (index.ts). The shop's own track while open.
+  const SH = { on: false, t0: 0, tab: 0, st: { sel: 0 }, qty: 1, msg: '', msgT: -1e9, ok: false, res: null, title: '', flashT: -1e9 };
+  const SHOP_MUSIC = 'assets/music/pmdo-shop.ogg';
+  function openShop(o) {
+    return new Promise(res => {
+      Object.assign(SH, { on: true, t0: now(), tab: 0, qty: 1, msg: '', msgT: -1e9, res, title: o.title || 'Mart' }); SH.st.sel = 0;
+      try { if (typeof AUDIO !== 'undefined' && AUDIO.playMusic) AUDIO.playMusic(SHOP_MUSIC); } catch {}
+      sfx('tab');
+    });
+  }
+  function closeShop() { SH.on = false; menuMusic(); sfx('back'); const r = SH.res; SH.res = null; const g = game(); if (g) g.swallowTalk(); if (r) r(); }
+  const shopRows = () => { const g = game(); return g ? g.shopList(SH.tab ? 'sell' : 'buy') : []; };
+  const shopMax = it => { const g = game(); return !g || !it ? 0 : SH.tab ? Math.min(99, it.count) : g.canBuy(it.id); };
+  const plural = (name, n) => (n > 1 ? name + 's' : name);
+  function shopMsg(t, ok) { SH.msg = t; SH.msgT = now(); SH.ok = !!ok; }
+  function shopTab(k) { if (SH.tab === k) return; SH.tab = k; SH.st.sel = 0; SH.qty = 1; SH.msg = ''; }
+  function shopAct() {
+    const g = game(), it = shopRows()[SH.st.sel]; if (!g || !it) return;
+    const n = SH.qty, total = it.price * n;
+    if (!SH.tab) {
+      if (total > g.money) { shopMsg('Not enough money.'); sfx('deny'); return; }
+      if (!g.buy(it.id, n)) { shopMsg(it.count + n > 999 ? 'Your bag can\u2019t hold any more.' : 'Not enough money.'); sfx('deny'); return; }
+      shopMsg(`Bought ${n} ${plural(it.name, n)} for ${num(total)}.`, true);
+    } else {
+      if (!g.sell(it.id, n)) { shopMsg('You don\u2019t have that many.'); sfx('deny'); return; }
+      shopMsg(`Sold ${n} ${plural(it.name, n)} for ${num(total)}.`, true);
+    }
+    SH.flashT = now(); SH.qty = 1; sfx('confirm');
+    try { AUDIO.gen('statUp', 0.3); } catch {}
+    const rows = shopRows(); SH.st.sel = Math.max(0, Math.min(rows.length - 1, SH.st.sel));
+  }
+  function shopQty(d) { const it = shopRows()[SH.st.sel]; if (!it) return; const mx = Math.max(1, shopMax(it)), q = Math.max(1, Math.min(mx, SH.qty + d)); if (q !== SH.qty) { SH.qty = q; sfx('move'); } else sfx('deny'); }
+  function shopUpdate(dt) {
+    if (INPUT.hit('BACKK') || INPUT.hit('START')) { closeShop(); return; }
+    if (INPUT.hit('TABL')) { shopTab(0); sfx('tab'); }
+    if (INPUT.hit('TABR')) { shopTab(1); sfx('tab'); }
+    const rows = shopRows(); if (!rows.length) return;
+    SH.st.sel = Math.max(0, Math.min(rows.length - 1, SH.st.sel));
+    if (INPUT.menu === 'left') shopQty(-1); else if (INPUT.menu === 'right') shopQty(1);
+    const was = SH.st.sel;
+    if (typeof runMenu === 'function') runMenu(SH.st, rows.map(it => ({ label: it.name, act: shopAct })), dt);
+    if (SH.st.sel !== was) SH.qty = 1;
+  }
+  function drawShop() {
+    const F = FR(), u = F.u, X = F.X, Y = F.Y, C = compact(), age = (now() - SH.t0) / 1000, E = (d, dur) => (calm() ? c01((age - d) / 0.12) : ease((age - d) / dur)), g = game();
+    if (!g) return;
+    ctx.save(); ctx.globalAlpha *= E(0, 0.16); ctx.fillStyle = 'rgba(1,22,51,0.66)'; ctx.fillRect(0, 0, VW, VH); ctx.restore();
+    hot(0, 0, VW, VH, {});
+    ctx.save(); ctx.globalAlpha *= E(0, 0.22); if (K('zaHeader')) zaHeader(SH.title.toUpperCase(), undefined, 'storefront'); ctx.restore();
+    if (K('zaTabs') && !C) zaTabs(F, ['Buy', 'Sell'], SH.tab, ['ph-shopping-cart', 'ph-coins'], E(0.04, 0.22), k => shopTab(k));
+    if (K('zaPennant')) zaPennant(C ? VW - 150 : X(1220), C ? 12 : Y(40), null, 34 * u, ZA.chip || '#1c2a44', 'MONEY ' + num(g.money), { u, fs: 17 * u, ink: '#fff' });
+    const rows = shopRows(), st = SH.st;
+    st.sel = Math.max(0, Math.min(rows.length - 1, st.sel | 0));
+    if (!rows.length) {
+      ctx.save(); ctx.font = fBR(24 * u); ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText('Nothing in your bag sells here.', C ? 16 : X(96), C ? 90 : Y(170)); ctx.restore();
+    } else if (typeof drawMenu === 'function') {
+      const items = rows.map((it, k) => ({ label: it.name, value: num(it.price), kind: !SH.tab && it.price > g.money && k !== st.sel ? 'dim' : undefined, act: shopAct }));
+      drawMenu(items, st, C ? VW * 0.3 : X(376), C ? 64 : Y(150), C ? VW * 0.56 : 560 * u, 64);
+    }
+    const it = rows[st.sel];
+    if (it && !C) {
+      const ca = E(0.06, 0.24), n = SH.qty, total = it.price * n, mx = shopMax(it), short = !SH.tab && total > g.money;
+      ctx.save(); ctx.globalAlpha *= ca; if (!calm()) ctx.translate(32 * u * (1 - ca), 0);
+      if (K('zaInfoCard')) zaInfoCard(X(760), Y(150), 600 * u, 330 * u, { glyph: it.glyph, title: it.name, chip: SH.tab ? 'SELL' : 'BUY', over3d: true,
+        cols: [['PRICE', num(it.price)], ['IN BAG', num(it.count)], ['MONEY', num(g.money)]],
+        body: (bx, by, bw) => {
+          // the item large on the left: the ball, or the Potion's heart; what it does beside it
+          const cx = bx + 76 * u, cy = by + 74 * u;
+          ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, 50 * u, 0, 6.283); ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fill(); ctx.restore();
+          if (it.pocket === 'balls') miniBall(cx, cy, 32 * u); else glyph(it.glyph, cx, cy, 52 * u, ZA.mint || '#1ce1b6');
+          ctx.save(); ctx.font = fBR(21 * u); ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+          const lines = wrap(it.desc, bw - 196 * u, fBR(21 * u)).flat();
+          lines.slice(0, 4).forEach((ln, k) => ctx.fillText(ln.map(w => w.t).join(''), bx + 152 * u, by + 30 * u + k * 30 * u));
+          ctx.restore();
+        } }, u);
+      ctx.restore();
+      // the amount, then the primary bar
+      const ax = X(760), aw = 600 * u, ay = Y(500), ah = 56 * u;
+      ctx.save(); ctx.globalAlpha *= E(0.1, 0.24);
+      let geo = null;
+      if (K('zaRow')) geo = zaRow(ax, ay, aw, ah, { label: 'Amount', value: '\u00D7' + n + (mx > 1 ? '   of ' + mx : ''), cycle: () => {} }, false, u);
+      if (geo && geo.l) { hot(geo.l[0], ay, geo.l[1], ah, { click: () => shopQty(-1) }); hot(geo.r[0], ay, geo.r[1], ah, { click: () => shopQty(1) }); }
+      hot(ax, ay, aw * 0.5, ah, { wheel: d => shopQty(-d) });
+      const fl = c01(1 - (now() - SH.flashT) / 160);
+      ctx.save(); if (short || mx < 1) ctx.globalAlpha *= 0.45;
+      if (K('zaPrimaryBar')) zaPrimaryBar(ax, Y(572), aw, 72 * u, `${SH.tab ? 'Sell' : 'Buy'} \u00D7${n} \u00B7 ${num(total)}`, { u, flash: fl });
+      ctx.restore();
+      hot(ax, Y(572), aw, 72 * u, { click: () => shopAct() });
+      ctx.restore();
+    }
+    const ma = 1 - c01((now() - SH.msgT) / 1000 - 2.2);
+    if (SH.msg && ma > 0 && K('zaMsgLine')) zaMsgLine(pk(SH.msg), VW / 2, C ? VH - 60 : Y(694), u, ma, SH.ok);
+    if (K('zaDesc') && !C) zaDesc(SH.tab ? 'Anything sells for half what it cost new. Key items never sell.' : 'Left and right set how many. Poké Balls and Potions at Warden-store prices.', VW / 2, Y(754), X(96), X(1440), u, E(0.16, 0.2), E(0.16, 0.3));
+    ZA.descNow = '';
+    const pad = INPUT.usingPad;
+    if (K('zaPrompts') && !touch()) zaPrompts([[[pad ? 'xbox_dpad' : 'key_a', ...(pad ? [] : ['key_d'])], 'Amount'], [[pad ? 'xbox_lb' : 'key_q', pad ? 'xbox_rb' : 'key_e'], 'Buy \u00B7 Sell'], [[pad ? 'xbox_a' : 'key_enter'], SH.tab ? 'Sell' : 'Buy']], K('zaSlotR') ? zaSlotR(zaEdges()) : X(1318), Y(830), u);
+    if (typeof backButton === 'function') backButton(() => closeShop(), { label: 'Leave' });
   }
 
   // ---------------------------------------------------------------- the adventure's title ----------------------------------------------------------------
@@ -482,7 +587,9 @@ const ADV = (() => {
   function startContinue() {
     const g = game(); if (!g) return;
     FD.a = 1; FD.to = 1;
-    if (g.continue()) { AdventureScene.mode = 'world'; UI.fade(0, 0.7); }
+    // a save in the Ringbarrow builds the cave first: the black holds until it resolves
+    const p = g.continue();
+    if (p) { AdventureScene.mode = 'world'; p.then(() => UI.fade(0, 0.7), e => { console.error('[adventure] continue', e); UI.fade(0, 0.7); }); }
   }
   function drawTitle() {
     const F = FR(), u = F.u, X = F.X, Y = F.Y, g = game(), ready = !!(g && g.ready), age = (now() - TI.t0) / 1000, E = (d, dur) => (calm() ? c01((age - d) / 0.12) : ease((age - d) / dur));
@@ -496,7 +603,7 @@ const ADV = (() => {
     ctx.shadowColor = 'rgba(1,22,51,0.6)'; ctx.shadowBlur = 20 * u; ctx.shadowOffsetY = 5 * u; ctx.fillStyle = '#fff'; ctx.fillText('CIRRA', X(96), Y(150)); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
     const tw = ctx.measureText('CIRRA').width; ctx.letterSpacing = '0px';
     if (K('zaPennant')) zaPennant(X(96) + tw + 20 * u, Y(150) - 22 * u, null, 44 * u, ZA.accent || '#1fd9ff', 'ADVENTURE', { u, fs: 22 * u, ink: ZA.ink });
-    ctx.font = fBR(24 * u); ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fillText('Brambleford, Wend Meadows and Shepherd\u2019s Spur, up to the Old Ring. Vertical slice.', X(98), Y(216));
+    ctx.font = fBR(24 * u); ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fillText('Brambleford, Wend Meadows, Shepherd\u2019s Spur and the Ringbarrow under it. Vertical slice.', X(98), Y(216));
     ctx.restore();
     // the list: the one primary bar, then option rows
     const items = titleItems();
@@ -563,7 +670,8 @@ const ADV = (() => {
         return;
       }
       if (!g) return;
-      if (BG.on) bagUpdate(dt);
+      if (SH.on) shopUpdate(dt);
+      else if (BG.on) bagUpdate(dt);
       else if (PZ.on) pauseUpdate(dt);
       else if (D.cur) boxUpdate(dt);
       else if (!(typeof ZKB !== 'undefined' && ZKB) && (INPUT.hit('START') || g.pauseAsked) && !g.busy) { g.pauseAsked = false; PZ.on = true; PZ.t0 = now(); PZ.st.sel = 0; sfx('tab'); }
@@ -575,20 +683,21 @@ const ADV = (() => {
       const g = game();
       if (g) g.draw();
       if (this.mode === 'title' || !g) { drawTitle(); drawFade(); return; }
-      const h = g.hud(), hudA = D.cur || PZ.on || BG.on ? 0 : 1;
+      const h = g.hud(), hudA = D.cur || PZ.on || BG.on || SH.on ? 0 : 1;
       this._hudA = (this._hudA ?? 1) + (hudA - (this._hudA ?? 1)) * 0.2;
       drawEmotes(h.emotes);
-      drawHud(Object.assign({}, h, { prompt: D.cur || PZ.on || BG.on || h.busy ? null : h.prompt }), this._hudA);
+      drawHud(Object.assign({}, h, { prompt: D.cur || PZ.on || BG.on || SH.on || h.busy ? null : h.prompt }), this._hudA);
       drawBanner();
       drawBox();
       drawToast();
       if (PZ.on) drawPause();
       if (BG.on) drawBag();
+      if (SH.on) drawShop();
       drawFade();
     },
     // touch.js: the 3D adventure says when the thumbs may steer (the stick) and when the menu button shows
     three: true,
-    touchPlay() { const g = game(); return this.mode === 'world' && !!g && g.ready && !PZ.on && !BG.on && !D.cur; },
+    touchPlay() { const g = game(); return this.mode === 'world' && !!g && g.ready && !PZ.on && !BG.on && !SH.on && !D.cur; },
     touchStick() { const g = game(); return this.touchPlay() && !g.busy; },
   };
 
@@ -596,6 +705,44 @@ const ADV = (() => {
   // The battle runs exactly as Battle vs CPU runs it (startBattleA, R3D.load / attach, the kit's BattleScene with its HUD, pause and
   // choose-next); this wraps it so the adventure's own pause items show (Resume, Settings, Controls, Run away from a wild one), and so
   // its end goes back to the walk after the VICTORY / DEFEAT bands instead of to the result list and battle setup.
+  // ---------------------------------------------------------------- S04's tutorial: the lunch thief's side script (04 S04 step 4) ----------------------------------------------------------------
+  // The sim calls side.script in place of the CPU's brain (battle.js updateBattle). Meowth holds 7 m (280 sim px) and strafes at 30 %
+  // speed; every 3.2 s it closes in for Scratch, whose wind-up is the telegraph, then backs off. It never closes in while your partner
+  // is under 30 % HP. At 35 % HP it bolts (side.tutFlee, set by the fight wrapper, which then ends the fight as a win).
+  const SIDE_SCRIPTS = {
+    meowth(side, dt) {
+      const I = side.intent, e = side.ent, m = side.team[side.cur], foe = B.sides[1 - side.idx], fe = foe.ent, fm = foe.team[foe.cur];
+      I.use = -1; I.dodge = false; I.mega = false; I.hold = -1; I.mx = 0; I.my = 0;
+      if (!m || m.fainted) return;
+      const S = (side.tut ??= { t: 0, phase: 'hold', strafe: 1 });
+      const dx = fe.x - e.x, dy = fe.y - e.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+      e.aimX = ux; e.aimY = uy; e.aimIdle = 0;
+      let mx = 0, my = 0;
+      if (side.tutFlee) { mx = -ux; my = -uy; }
+      else {
+        S.t += dt;
+        const weak = fm && fm.hp / Math.max(1, fm.maxHp) < 0.3, mv = m.moves[0];
+        if (S.phase === 'hold') {
+          const k = Math.max(-1, Math.min(1, (d - 280) / 60));
+          mx = ux * k * 0.6 - uy * S.strafe * 0.3; my = uy * k * 0.6 + ux * S.strafe * 0.3;
+          if (S.t > 3.2 && !weak) { S.phase = 'close'; S.t = 0; }
+        } else if (S.phase === 'close') {
+          mx = ux; my = uy;
+          if (mv && d < effRange(mv) + 6 && canUse(side, 0)) { I.use = 0; S.phase = 'back'; S.t = 0; }
+          else if (S.t > 2.6 || weak) { S.phase = 'hold'; S.t = 0; }
+        } else {
+          mx = -ux * 0.8; my = -uy * 0.8;
+          if (S.t > 0.9) { S.phase = 'hold'; S.t = 0; S.strafe = -S.strafe; }
+        }
+      }
+      const ar = B.arena, mgn = ar.wall + 40;
+      if (e.x < mgn) mx += 1; if (e.x > ar.w - mgn) mx -= 1; if (e.y < mgn) my += 1; if (e.y > ar.h - mgn) my -= 1;
+      const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
+      if (typeof steerClear === 'function') [mx, my] = steerClear(side, mx, my);
+      I.mx = mx; I.my = my;
+    },
+  };
+
   function EncounterScene(cfg, meta, done) {
     let loaded = false, started = false, t = 0, t0 = -1, failed = '';
     const wild = meta.kind === 'wild';
@@ -610,7 +757,7 @@ const ADV = (() => {
         t += dt;
         if (loaded && t > 0.7 && !started) {
           started = true; t0 = t;
-          try { startBattleA(cfg); if (meta.onStart) meta.onStart(B); }
+          try { startBattleA(cfg); if (meta.onStart) meta.onStart(B); if (meta.tut && SIDE_SCRIPTS[meta.tut] && B) B.sides[1].script = SIDE_SCRIPTS[meta.tut]; }
           catch (e) { console.error('[adventure] fight', e); setScene(AdventureScene); done('run'); return; }
         }
         if (started && (!window.R3D || R3D.ready || t - t0 > 12)) {
@@ -626,7 +773,7 @@ const ADV = (() => {
         if (K('zaShutter')) zaShutter(Math.max(1, (VH / 2 + 1) * e), top, bot, t, typeof ZA_GOLD3 !== 'undefined' ? ZA_GOLD3 : undefined, 70);
         else { ctx.fillStyle = '#0b0b0f'; ctx.fillRect(0, 0, VW, (VH / 2 + 1) * e); ctx.fillRect(0, VH - (VH / 2 + 1) * e, VW, (VH / 2 + 1) * e); }
         if (k >= 1) {
-          const s = pk(wild ? `A wild ${String(meta.foe).replace(/^Wild /, '')} appeared!` : `${meta.foe} wants to battle!`);
+          const s = pk(meta.tut ? 'The lunch thief turns to fight!' : wild ? `A wild ${String(meta.foe).replace(/^Wild /, '')} appeared!` : `${meta.foe} wants to battle!`);
           ctx.save(); ctx.font = fB(26 * u); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(failed ? 'Could not load the fight' : s, VW / 2, VH / 2 + u); ctx.restore();
           if (typeof spinner === 'function' && !started) spinner(VW / 2, VH / 2 + 50 * u, 12 * u);
         }
@@ -669,7 +816,8 @@ const ADV = (() => {
     sc.pauseItems = function () {
       const items = (pi0 ? pi0.call(this) : []).filter(it => /^(Resume|Settings|Controls)$/.test(it.label));
       if (wild) items.splice(1, 0, { label: 'Assisted throws', value: assist() ? 'On' : 'Off', on: assist(), cycle: () => { if (!touch()) setAssist(!assist()); }, desc: 'On: a thrown ball flies at the wild Pok\u00E9mon, leading it. Off: it flies at the crosshair.' });
-      if (wild) items.push({ label: 'Run away', desc: 'Leave the wild Pok\u00E9mon be and walk on. Your partner keeps the HP it has.', act: () => finish('run') });
+      if (wild && meta.noFlee) items.push({ label: 'Run away', kind: 'dis', desc: meta.tut ? 'Not with Tamsin\u2019s lunch at stake.' : 'It has you cornered. There\u2019s no running from this one.' });
+      else if (wild) items.push({ label: 'Run away', desc: 'Leave the wild Pok\u00E9mon be and walk on. Your partner keeps the HP it has.', act: () => finish('run') });
       else items.push({ label: 'Run away', kind: 'dis', desc: 'There\u2019s no running from a trainer battle.' });
       return items;
     };
@@ -779,6 +927,52 @@ const ADV = (() => {
         ctx.fillText(pk(BI.msg), VW / 2, FR().Y(250)); ctx.restore();
       }
     }
+    // ---- S04's four fight TIPs (04 §4.5, s04_tips): move until 3 m moved; aim and attack until a hit; dodge-jump from its first
+    // wind-up until a dodge; lock-on after 20 s. Mint pennants, one at a time; and the lunch thief bolting at 35 % HP
+    const TT = { moved: 0, hit: false, wind: 0, dodged: false, lock: false, t: 0, px: null, py: null, lastAct: null, fleeT: -1, tipK: '', tipT: 0 };
+    function tutTick(dt) {
+      if (!B || B.over || B.countdown > 0) return;
+      const me = mine(), e = me && me.ent, foe = B.sides[1], fm = foe.team[foe.cur], fe = foe.ent;
+      if (!e) return;
+      if (!B.paused) TT.t += dt;
+      if (TT.px != null) TT.moved += Math.hypot(e.x - TT.px, e.y - TT.py) / 40;
+      TT.px = e.x; TT.py = e.y;
+      if (fm.hp < fm.maxHp) TT.hit = true;
+      if (fe.act && fe.act !== TT.lastAct) { TT.lastAct = fe.act; TT.wind++; }
+      if (TT.wind > 0 && e.dodge) TT.dodged = true;
+      try { if (window.R3D && R3D.battle && R3D.battle.camera.locked) TT.lock = true; } catch {}
+      if (TT.fleeT < 0 && !fm.fainted && fm.hp / fm.maxHp <= 0.35) { TT.fleeT = 0; foe.tutFlee = true; try { callout({ idx: 1 }, 'Meowth is running away!'); } catch {} }
+      // while it bolts nothing touches it (a parting shot would KO it instead), then the fight ends as a win
+      if (TT.fleeT >= 0) fe.iframes = Math.max(fe.iframes || 0, 0.2);
+      if (TT.fleeT >= 0 && !B.paused) { TT.fleeT += dt; if (TT.fleeT > 1.2) { B.over = true; B.winner = meIdx(); B.endT = 0; } }
+    }
+    function drawTip() {
+      if (!B || B.paused || B.over || B.countdown > 0 || B.goT > 0 || TT.fleeT >= 0) return;
+      const k = !(TT.moved >= 3) ? 'move' : !TT.hit ? 'aim' : TT.wind > 0 && !TT.dodged ? 'dodge' : TT.t > 20 && !TT.lock ? 'lock' : '';
+      if (!k) return;
+      if (TT.tipK !== k) { TT.tipK = k; TT.tipT = now(); }
+      const F = FR(), u = F.u, T = touch(), pad = INPUT.usingPad, me = mine(), m = me && me.team[me.cur];
+      const mv0 = m && m.moves[0], nm = m ? (m.name || (m.sp && m.sp.name) || 'your partner') : 'your partner';
+      const mv = mv0 ? (mv0.name || (DEX.moves[mv0.id] || {}).name || 'a move') : 'a move';
+      const row = {
+        move: [T ? [] : pad ? ['xbox_ls'] : ['key_w', 'key_a', 'key_s', 'key_d'], T ? `The left stick moves ${nm}` : `Move ${nm} round it`],
+        aim: [T ? [] : pad ? ['xbox_rs', 'xbox_a'] : ['mouse_left'], T ? `Tap a move button: ${mv}` : pad ? `Aim with the right stick, A for ${mv}` : `Aim with the mouse, click for ${mv}`],
+        dodge: [T ? [] : pad ? ['xbox_lb'] : ['key_space'], T ? 'Its wind-up is the warning: tap DODGE' : 'Its wind-up is the warning: dodge-jump'],
+        lock: [T ? [] : pad ? ['xbox_r3'] : ['key_tab'], 'Lock on to keep it in view'],
+      }[k];
+      const a = calm() ? 1 : ease((now() - TT.tipT) / 1000 / 0.25), y = F.Y(212), gh = 28 * u, txt = pk(row[1]);
+      ctx.save(); ctx.globalAlpha *= a; if (!calm()) ctx.translate(0, -10 * u * (1 - a));
+      ctx.font = fB(21 * u); ctx.letterSpacing = '0px';
+      const gws = row[0].map(g => keyGlyph(g, 0, 0, gh, true)), gw = gws.reduce((s2, w) => s2 + w, 0) + Math.max(0, gws.length - 1) * 4 * u;
+      const pw = K('zaPennantW') ? zaPennantW(34 * u, 'TIP', { u, fs: 16 * u }) : 64 * u, tw = ctx.measureText(txt).width, w = pw + 14 * u + (gw ? gw + 12 * u : 0) + tw + 22 * u, x = VW / 2 - w / 2;
+      rr(x, y - 22 * u, w, 44 * u, 6 * u); ctx.fillStyle = ZA.hudSlab || 'rgba(1,14,34,0.62)'; ctx.fill();
+      if (K('zaPennant')) zaPennant(x + 5 * u, y - 17 * u, null, 34 * u, ZA.mint || '#1ce1b6', 'TIP', { u, fs: 16 * u, ink: ZA.ink });
+      let gx = x + pw + 14 * u;
+      row[0].forEach((g, i) => { keyGlyph(g, gx, y, gh); gx += gws[i] + 4 * u; });
+      if (gw) gx += 8 * u;
+      ctx.font = fB(21 * u); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, gx, y + u);
+      ctx.restore();
+    }
     sc.update = function (dt) {
       if (!B) return finish('run');
       if (B.over) {
@@ -788,12 +982,13 @@ const ADV = (() => {
         return;
       }
       if (wild) throwTick(dt);
+      if (meta.tut) tutTick(dt);
       potionTick(dt);
       if (finished) return;
       return up0.call(this, dt);
     };
     sc.draw = function () {
-      if (!B || !B.over) { dr0.call(this); if (B && !B.paused) { drawItems(); drawMsg(); } return; }
+      if (!B || !B.over) { dr0.call(this); if (B && !B.paused) { drawItems(); drawMsg(); if (meta.tut) drawTip(); } return; }
       // the end: the fight carries on behind the kit's VICTORY / DEFEAT bands, then back to the walk (no result list, no record)
       window.ZA_MOVES = null;
       if (K('zaHudFade')) { try { ZA.hudOverT = 0; zaHudFade(); } catch {} }

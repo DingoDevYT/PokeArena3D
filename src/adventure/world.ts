@@ -1,9 +1,10 @@
 import {
-  BoxGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshStandardNodeMaterial, PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Material, type Object3D,
+  BoxGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry, Quaternion,
+  SphereGeometry, SRGBColorSpace, Vector3, type BufferGeometry, type Material, type Object3D,
 } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  atan, attribute, clamp, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionWorld, smoothstep, step, texture, time, uniform, vec2, vec3,
+  atan, attribute, clamp, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionWorld, smoothstep, step, texture, time, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import { done, fog, hex, lights, ownCopy, sc, skyDome, tallGrass, terrain, world, type ArenaView, type World } from '../battle/arenas/kit';
 import { instanceProps, loadProps, plank, type Placement, type Prop } from '../world/props';
@@ -32,6 +33,12 @@ export interface SliceWorld {
   doors: Record<string, { x: number; z: number }>;
   /** the Stakehold's claim stake at the Old Ring */
   stakeAt(where: 'edge' | 'centre'): void;
+  /** the buildings' instanced parts: index.ts lets only those near the walker cast shadows (the sun's box is 64 m across) */
+  buildings: InstancedMesh[];
+  /** the Mart's stall */
+  mart: Group;
+  /** set pieces hidden past 100 m of the lens (index.ts render) */
+  far: { o: Object3D; x: number; z: number }[];
 }
 
 const ROOF: Record<string, string> = { mill: '#9a5b3c', centre: '#d04a3c', barn: '#8c3a2c', gatehouse: '#46704a', house: '#3b8d99', bothy: '#5c6670' };
@@ -47,7 +54,7 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
     obstacles: M.GRASS.map((g) => ({ kind: 'grass', x: toSim(g.x), y: toSim(g.z), r: g.r * PX })),
   };
   const w = world(ar, 3101);
-  w.heightAt = M.heightAt;
+  w.heightAt = M.heightOver;
   const { root, R } = w;
   onProgress?.(0.05);
 
@@ -69,8 +76,8 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   // ---------- terrain: grass, dirt lanes, sandy banks, deeper turf off the walk ----------
   const sdBank = (x: number, z: number) => M.sdWater(x, z) - 3.2 + M.vnoise(x * 0.4, z * 0.4) * 0.8;
   terrain(w, {
-    size: 340, res: 512, grid: 280, height: M.heightAt,
-    masks: [M.sdPath, sdBank, M.sdWalk],
+    size: 340, res: 512, grid: 280, height: M.heightOver,
+    masks: [M.sdPath, sdBank, M.sdWalkOver],
     shade: ({ xz, a, b, c, fine }) => {
       const edge = a.add(fine), bank = b.add(fine);
       const low = mx_fractal_noise_float(vec3(xz.mul(0.13), 2), 3, 2, 0.5).mul(0.5).add(0.5);
@@ -115,16 +122,17 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   const P = (name: string, x: number, z: number, s = 1, rot = R() * Math.PI * 2, tint?: number) => place.push({ name, x, z, rot, scale: sc(name, s), tint });
   const busy: M.Circle[] = [];   // spots the scatter keeps clear (buildings, the pen, people)
   for (const b of M.BUILDINGS) busy.push({ x: b.x, z: b.z, r: 3.4 * b.s });
-  busy.push({ x: M.PEN.x, z: M.PEN.z, r: 10 }, { x: 6, z: -112, r: 8 }, { x: M.GREEN.x, z: M.GREEN.z, r: M.GREEN.r + 1 });
+  busy.push({ x: M.PEN.x, z: M.PEN.z, r: 10 }, { x: 6, z: -112, r: 8 }, { x: M.GREEN.x, z: M.GREEN.z, r: M.GREEN.r + 1 }, { x: M.MART_STALL.x + 0.6, z: M.MART_STALL.z, r: 6.8 }, { x: M.GROTTO.x - 3, z: M.GROTTO.z, r: 8 });
   const clear = (x: number, z: number, pad = 0) => !busy.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + pad);
   const inGrassP = (x: number, z: number, pad = 0.3) => M.GRASS.some((g) => Math.hypot(x - g.x, z - g.z) < g.r + pad);
 
   // forest: pines and broadleaves on the rising ground west and north, thinning toward the river
   const TREES = ['Pine_1', 'Pine_2', 'Pine_3', 'Pine_4', 'Pine_5', 'Tree_1', 'Tree_2', 'Tree_3', 'Tree_5'], FAR_TREES = ['Pine_1', 'Pine_3', 'Pine_4', 'Tree_1', 'Tree_3'];
   for (let i = 0; i < 1050; i++) {
-    const x = (R() - 0.5) * 320, z = (R() - 0.5) * 320, d = M.sdWalk(x, z), wd = M.sdWater(x, z);
+    const x = (R() - 0.5) * 320, z = (R() - 0.5) * 320, d = M.sdWalkOver(x, z), wd = M.sdWater(x, z);
     if (d < 4 || wd < 4 || R() < M.smooth(50, 120, d) * 0.7) continue;
     if (x > 22 && R() < 0.7) continue;   // the river side: open meadow
+    if (Math.hypot(x - (M.GROTTO.x - 4), z - M.GROTTO.z) < 11) continue;   // the grotto's knoll is bare rock
     // the far forest uses five of the nine trees (each type is two draws in each quadrant it shows in: 23 §3's 350 budget)
     const name = d > 12 ? R.pick(FAR_TREES) : R() < 0.55 ? R.pick(TREES.slice(0, 5)) : R.pick(TREES.slice(5));
     P(name, x, z, R.range(0.95, 1.4), undefined, Math.floor(R() * 5));
@@ -132,7 +140,7 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   }
   // the walk's green edge: bushes, big plants, ferns and a few rocks
   for (let i = 0; i < 1400; i++) {
-    const x = (R() - 0.5) * 300, z = (R() - 0.5) * 300, d = M.sdWalk(x, z), wd = M.sdWater(x, z);
+    const x = (R() - 0.5) * 300, z = (R() - 0.5) * 300, d = M.sdWalkOver(x, z), wd = M.sdWater(x, z);
     if (d < 0.6 || d > 14 || wd < 2.5) continue;
     if (!clear(x, z)) continue;
     P(R.pick(['Bush_1', 'Bush_1', 'Bush_with_Flowers_1', 'Plant_Big_1', 'Plant_Big_2', 'Fern_1', 'Fern_1', 'Plant_1', 'Flower_Group_1', 'Rock_Medium_2']), x, z, R.range(0.9, 1.4), undefined, Math.floor(R() * 5));
@@ -140,14 +148,14 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   // reeds and wispy grass along the west bank (R01's reed beds)
   for (let i = 0; i < 700; i++) {
     const z = (R() - 0.5) * 260, x = M.RIVER_X - R.range(-0.5, 5.5);
-    if (M.sdWalk(x, z) < 0.2 || z > 100 || (Math.abs(z - (M.JETTY.z0 + M.JETTY.z1) / 2) < 3)) continue;
+    if (M.sdWalkOver(x, z) < 0.2 || z > 100 || (Math.abs(z - (M.JETTY.z0 + M.JETTY.z1) / 2) < 3)) continue;
     if (Math.abs(z - M.BRIDGE.z) < 4) continue;
     P(R.pick(['Tall_Grass_1', 'Tall_Grass_1', 'Grass_Wispy_1', 'Grass_Wispy_2', 'Grass_1']), x, z, R.range(1.1, 1.8));
   }
   // inside the walk: clover, wispy grass, flowers and pebbles, off the lanes, out of the tall grass
   for (let i = 0; i < 3400; i++) {
     const x = -112 + R() * 172, z = (R() - 0.5) * 260;
-    if (M.sdWalk(x, z) > -0.5 || M.sdPath(x, z) < 0.6 || inGrassP(x, z) || !clear(x, z, -3)) continue;
+    if (M.sdWalkOver(x, z) > -0.5 || M.sdPath(x, z) < 0.6 || inGrassP(x, z) || !clear(x, z, -3)) continue;
     P(R.pick(['Clover_1', 'Clover_2', 'Grass_Wispy_1', 'Grass_Wispy_2', 'Grass_1', 'Grass_1', 'Flower_Single_1', 'Flower_Single_2', 'Flower_Group_2', 'Pebble_Round_2', 'Pebble_Round_4']), x, z, R.range(0.75, 1.2));
   }
   // a few trees inside the town and along the route (shade, and something to walk round)
@@ -211,7 +219,7 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
       const [ax, az] = S[i - 1], [bx, bz] = S[i], L = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / L, nz = (bx - ax) / L;
       for (let t = 0; t <= L; t += 0.75) for (const side of [-1, 1]) {
         const k = M.SPUR_HW + 1.1, x = ax + ((bx - ax) * t) / L + nx * k * side, z = az + ((bz - az) * t) / L + nz * k * side;
-        if (z > 40 || M.sdWalk(x, z) < 0.5 || M.sdWater(x, z) < 3 || Math.hypot(x - M.RING.x, z - M.RING.z) < M.RING.r + 9 || Math.hypot(x - M.BARROW.x, z - M.BARROW.z) < M.BARROW.r + 2) continue;
+        if (z > 40 || M.sdWalkOver(x, z) < 0.5 || M.sdWater(x, z) < 3 || Math.hypot(x - M.RING.x, z - M.RING.z) < M.RING.r + 9 || Math.hypot(x - M.BARROW.x, z - M.BARROW.z) < M.BARROW.r + 2) continue;
         stone(x, z, 0.95);
       }
     }
@@ -233,18 +241,20 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
     // gorse, heather and ferns on the spur top and round the ring
     for (let i = 0; i < 160; i++) {
       const a = R() * Math.PI * 2, r = R.range(M.RING.r + 7, M.RING.r + 30), x = M.RING.x + Math.sin(a) * r, z = M.RING.z + Math.cos(a) * r;
-      if (M.sdWalk(x, z) < 0.6) continue;
+      if (M.sdWalkOver(x, z) < 0.6) continue;
       P(R.pick(['Bush_1', 'Bush_with_Flowers_1', 'Fern_1', 'Plant_1', 'Rock_Medium_2']), x, z, R.range(0.8, 1.2), undefined, Math.floor(R() * 5));
     }
   }
 
-  root.add(instanceProps(props, place, M.heightAt));
-  for (const q of far) { const g = instanceProps(props, q, M.heightAt); g.traverse((o) => { o.castShadow = false; }); root.add(g); }
+  grottoRocks(props, place, R);
+  root.add(instanceProps(props, place, M.heightOver));
+  for (const q of far) { const g = instanceProps(props, q, M.heightOver); g.traverse((o) => { o.castShadow = false; }); root.add(g); }
   onProgress?.(0.6);
 
   // ---------- buildings: the world kit's farmhouse, sized and roofed per kind ----------
   const house = props.get('House_1')!, coop = props.get('ChickenCoop_1');
   const doors: SliceWorld['doors'] = {};
+  const buildingMeshes: InstancedMesh[] = [];
   let hi = 0;
   // buildings sharing a model and a roof colour are one instanced draw per part (the town's 11 were ~44 draws a pass)
   const kinds = new Map<string, { prop: Prop; roof: string; list: { b: M.Building; y: number; rot: number }[] }>();
@@ -252,7 +262,7 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
     const prop = b.kind === 'coop' ? coop : house;
     if (!prop) continue;
     const rot = b.rot + (b.kind === 'coop' ? 0 : HOUSE_TURN);
-    const y = Math.min(M.heightAt(b.x, b.z), ...[-3, 3].flatMap((dx) => [-3, 3].map((dz) => M.heightAt(b.x + dx, b.z + dz)))) - 0.05;
+    const y = Math.min(M.heightOver(b.x, b.z), ...[-3, 3].flatMap((dx) => [-3, 3].map((dz) => M.heightOver(b.x + dx, b.z + dz)))) - 0.05;
     const roof = b.kind === 'coop' ? '' : b.kind === 'house' ? HOUSE_ROOFS[hi++ % HOUSE_ROOFS.length] : ROOF[b.kind];
     const k = prop.name + roof;
     (kinds.get(k) ?? kinds.set(k, { prop, roof, list: [] }).get(k)!).list.push({ b, y, rot });
@@ -278,7 +288,7 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
         im.castShadow = im.receiveShadow = true;
         im.computeBoundingSphere();
         im.name = 'building';
-        root.add(im);
+        root.add(im); buildingMeshes.push(im);
       });
     }
   }
@@ -290,23 +300,28 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
     root.add(wheel);
   }
   // the jetty, Kingpost's covered bridge, the weir
-  root.add(jetty(), coveredBridge(), weir());
+  const jettyG = jetty(), weirG = weir();
+  root.add(jettyG, coveredBridge(), weirG);
   M.addBox({ x: M.BRIDGE.x0 + 0.6, z: M.BRIDGE.z, hx: 0.6, hz: M.BRIDGE.hw + 1, rot: 0 });   // the bar across the bridge
-  // the Old Ring's stones and the Ringbarrow's door (one draw: one stone), and the Stakehold's claim stake
-  root.add(oldRing(R));
+  // the Old Ring's stones and the Ringbarrow's door (one draw: one stone), the grotto's dark, and the Stakehold's claim stake
+  root.add(oldRing(R), grottoDark());
+  // Brambleford's Mart: a counter under a striped awning (15 §4.2)
+  const mart = martStall();
+  root.add(mart);
   const stake = claimStake();
   root.add(stake);
   onProgress?.(0.7);
 
   // ---------- camp, signs, lamps ----------
   const camp = await campP;
-  root.add(instanceProps(camp, [{ name: 'tent', x: -6, z: -18, rot: 0.9, scale: 1.2 }, { name: 'campfire', x: -1.5, z: -14.5, rot: 0, scale: 1 }], M.heightAt));
+  const campG = instanceProps(camp, [{ name: 'tent', x: -6, z: -18, rot: 0.9, scale: 1.2 }, { name: 'campfire', x: -1.5, z: -14.5, rot: 0, scale: 1 }], M.heightOver);
+  root.add(campG);
   M.addSolid({ x: -6, z: -18, r: 2.2 }); M.addSolid({ x: -1.5, z: -14.5, r: 0.7 });
   // signposts: a timber post and a board (the Let's Go sign rip rests flat in its rig's pose, so it isn't used)
   {
     // every signpost in two draws (its post and rim, its board)
     const signs = new Group(), postM = wood('#6b4a30', '#3e2a1a', 0.5), boardM = wood('#c9955f', '#8a5a38', 0.16);
-    for (const sg of M.SIGNS) { const o = signpost(postM, boardM); o.position.set(sg.x, M.heightAt(sg.x, sg.z), sg.z); o.rotation.y = sg.yaw; signs.add(o); M.addSolid({ x: sg.x, z: sg.z, r: 0.45 }); }
+    for (const sg of M.SIGNS) { const o = signpost(postM, boardM); o.position.set(sg.x, M.heightOver(sg.x, sg.z), sg.z); o.rotation.y = sg.yaw; signs.add(o); M.addSolid({ x: sg.x, z: sg.z, r: 0.45 }); }
     root.add(mergeByMaterial(signs));
   }
   try {
@@ -314,7 +329,7 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
     const city = await lampP, lamp = city.get('lamp');
     if (lamp) {
       const s = 4.2 / Math.max(0.01, lamp.box.max.y - lamp.box.min.y), spots = [[-9, 76], [2, 86], [3, 56], [12, 68], [-14, 64], [10, -104], [-4, 92]] as const;
-      root.add(instanceProps(city, spots.map(([x, z]) => ({ name: 'lamp', x, z, rot: 0, scale: s })), M.heightAt));
+      root.add(instanceProps(city, spots.map(([x, z]) => ({ name: 'lamp', x, z, rot: 0, scale: s })), M.heightOver));
       for (const [x, z] of spots) M.addSolid({ x, z, r: 0.3 });
     }
     // the green's fountain and benches, crates by the mill and the jetty
@@ -324,7 +339,7 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
     add('fountain', M.GREEN.x, M.GREEN.z, 0, fit('fountain', 5.2, 'xz'), 2.7);
     for (const [a, r] of [[0.6, 6.4], [2.2, 6.4], [3.9, 6.4], [5.3, 6.4]] as const) add('bench', M.GREEN.x + Math.sin(a) * r, M.GREEN.z + Math.cos(a) * r, a + Math.PI, fit('bench', 1.9, 'xz'), 0.8);
     for (const [x, z, rot] of [[20.5, 70, 0.2], [21.6, 71, 0.9], [27.5, 91.2, 0.4], [22.6, 69.8, 0.1]] as const) add('crate', x, z, rot, fit('crate', 1.0, 'y'), 0.6);
-    root.add(instanceProps(city, dress, M.heightAt));
+    root.add(instanceProps(city, dress, M.heightOver));
   } catch (e) { console.warn('[adventure] lamp', e); }
   onProgress?.(0.8);
 
@@ -334,12 +349,15 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   const view = done(w, sun);
   onProgress?.(0.9);
   return {
-    view, w, doors,
+    view, w, doors, buildings: buildingMeshes, mart,
+    // small set pieces that drop out past 100 m (the Spur sees the town and the meadows across 100-170 m of haze: 23 §3's budget)
+    far: [{ o: mart, x: M.MART_STALL.x, z: M.MART_STALL.z }, { o: jettyG, x: (M.JETTY.x0 + M.JETTY.x1) / 2, z: M.JETTY.z0 }, { o: weirG, x: M.RIVER_X + M.RIVER_W / 2, z: -30 },
+      { o: wheel, x: wheel.position.x, z: wheel.position.z }, { o: campG, x: -4, z: -16 }],
     tick(dt) { wheel.rotation.x -= dt * 0.6; stake.userData.t = (stake.userData.t ?? 0) + dt; const p = stake.getObjectByName('pennant'); if (p) p.rotation.y = Math.sin(stake.userData.t * 2.3) * 0.25; },
     stakeAt(where) {
       // 'edge': hammered in by the north-west stone (04 S00); 'centre': moved onto the centre stone (S06's sighting)
       const a = -Math.PI * 0.75, x = where === 'centre' ? M.RING.x + 0.9 : M.RING.x + Math.sin(a) * (M.RING.r + 0.8), z = where === 'centre' ? M.RING.z + 0.4 : M.RING.z + Math.cos(a) * (M.RING.r + 0.8);
-      stake.position.set(x, M.heightAt(x, z), z); stake.rotation.y = where === 'centre' ? 0.6 : a;
+      stake.position.set(x, M.heightOver(x, z), z); stake.rotation.y = where === 'centre' ? 0.6 : a;
     },
   };
 }
@@ -449,10 +467,10 @@ function oldRing(R: World['R']) {
   const stone = new MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
   const n1 = mx_noise_float(vec3(positionWorld.mul(1.1))).mul(0.5).add(0.5), n2 = mx_fractal_noise_float(vec3(positionWorld.mul(3.3)), 2, 2, 0.5).mul(0.5).add(0.5);
   // weathered grey, lichen in patches toward the foot
-  const foot = float(1).sub(smoothstep(0.3, 1.8, positionWorld.y.sub(M.heightAt(M.RING.x, M.RING.z))));
+  const foot = float(1).sub(smoothstep(0.3, 1.8, positionWorld.y.sub(M.heightOver(M.RING.x, M.RING.z))));
   stone.colorNode = mix(mix(hex('#77767f'), hex('#a9a39a'), n1), hex('#6f8a4c'), smoothstep(0.55, 0.8, n2).mul(foot.mul(0.5).add(0.15)));
   const add = (m: Mesh, x: number, z: number, lift: number, yaw: number, tiltX = 0, tiltZ = 0) => {
-    m.position.set(x, M.heightAt(x, z) + lift, z); m.rotation.set(tiltX, yaw, tiltZ); g.add(m);
+    m.position.set(x, M.heightOver(x, z) + lift, z); m.rotation.set(tiltX, yaw, tiltZ); g.add(m);
   };
   const { x: cx, z: cz, r } = M.RING;
   for (let q = 0; q < 4; q++) for (let k = 0; k < 3; k++) {
@@ -473,7 +491,7 @@ function oldRing(R: World['R']) {
   const merged = mergeByMaterial(g);
   const darkM = new MeshStandardNodeMaterial({ roughness: 1, metalness: 0 }); darkM.colorNode = hex('#0b0d10');
   const dark = new Mesh(new PlaneGeometry(1.4, 2.0), darkM);
-  dark.position.set(dx - 0.25, M.heightAt(dx, dz) + 0.85, dz); dark.rotation.y = Math.PI / 2;
+  dark.position.set(dx - 0.25, M.heightOver(dx, dz) + 0.85, dz); dark.rotation.y = Math.PI / 2;
   merged.add(dark);
   M.addBox({ x: dx - 0.4, z: dz, hx: 0.3, hz: 0.7, rot: 0 });
   return merged;
@@ -512,6 +530,96 @@ function weir() {
   foamM.colorNode = vec3(0.92, 0.97, 1); foamM.opacityNode = smoothstep(-0.2, 0.6, n).mul(0.75);
   const foam = new Mesh(new PlaneGeometry(M.RIVER_W + 2, 2.2), foamM); foam.rotation.x = -Math.PI / 2; foam.position.set(M.RIVER_X + M.RIVER_W / 2, M.WATER_Y + 0.03, -28.6); g.add(foam);
   wl.castShadow = wl.receiveShadow = true;
+  return g;
+}
+
+/** R01's grotto (D01's second mouth): a cleft between big rocks on the knoll west of the meadows, open to the east. The route's
+ *  own rock props, instanced with them (no draw of their own); grottoDark() is the dark inside */
+function grottoRocks(props: Map<string, Prop>, place: Placement[], R: World['R']) {
+  const { x: gx, z: gz } = M.GROTTO;
+  // [dx, dz, width m]: the two cheeks, the overhang behind the dark, the knoll's shoulders
+  const rocks: [number, number, number][] = [
+    [0.4, -3.3, 4.2], [-2.3, -5, 5.6], [2.2, -4.9, 3], [3.6, -6.6, 2], [0.4, 3.3, 4.2], [-2.3, 5, 5.6], [2.2, 4.9, 3], [3.8, 6.4, 2.2],
+    [-3.8, 0, 6.6], [-6, -3.4, 6], [-6, 3.4, 6], [-9, 0, 6.4], [-8.5, -6.5, 5], [-8.5, 6.5, 5],
+  ];
+  for (const [dx, dz, s] of rocks) {
+    const name = R.pick(['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3']), b = props.get(name)?.box;
+    if (!b) continue;
+    place.push({ name, x: gx + dx, z: gz + dz, rot: R() * Math.PI * 2, scale: s / Math.max(b.max.x - b.min.x, b.max.z - b.min.z, 0.01) });
+    if (Math.abs(dz) > 2.2) M.addSolid({ x: gx + dx, z: gz + dz, r: s * 0.36 });
+  }
+  M.addBox({ x: gx - 0.9, z: gz, hx: 0.3, hz: 2.4, rot: 0 });   // the back of the cleft (the walk in is a door, index.ts)
+  for (let i = 0; i < 10; i++) { const a = R() * Math.PI * 2, r = R.range(4.5, 9); place.push({ name: R.pick(['Fern_1', 'Plant_1', 'Bush_1']), x: gx - 4 + Math.cos(a) * r, z: gz + Math.sin(a) * r, rot: R() * 6.28, scale: sc('Fern_1', R.range(0.8, 1.2)) }); }
+}
+/** the dark inside the grotto's cleft: an arch (a half ellipse) facing east, drawn unlit */
+function grottoDark() {
+  const m = new MeshBasicNodeMaterial({ fog: true });
+  m.colorNode = mix(hex('#050608'), hex('#16191d'), smoothstep(0.0, 0.9, uv().y.oneMinus()).mul(0.4));
+  const q = uv().sub(vec2(0.5, 0)).mul(vec2(2, 1));
+  m.maskNode = q.dot(q).lessThan(1);
+  const mesh = new Mesh(new PlaneGeometry(3.4, 3.1), m);
+  const x = M.GROTTO.x - 1.2, z = M.GROTTO.z;
+  mesh.position.set(x, M.heightOver(x, z) + 1.5, z); mesh.rotation.y = Math.PI / 2; mesh.name = 'underlay';   // (a name the lens kit leaves alone: its mask is the arch)
+  return mesh;
+}
+
+/** Brambleford's Mart counter (15 §4.2): a timber counter with Potions and Poke Balls on it, under an awning striped in the Mart's
+ *  blue and white, and a MART board over the back. Three draws: the timbers, the painted parts (vertex colours), the board; none
+ *  past 100 m of the lens (SliceWorld.far: from the Spur the town is 130 m off, in the haze) */
+function martStall() {
+  const S = M.MART_STALL, g = new Group(); g.name = 'mart';
+  // (one timber for the counter and its posts: a draw saved where the town is seen from the Spur)
+  const woodM = wood('#a8754c', '#5b3822', 0.18), postM = woodM;
+  const paint = new MeshStandardNodeMaterial({ roughness: 0.72, metalness: 0, vertexColors: true });
+  const tint = <T extends BufferGeometry>(geo: T, col: string) => {
+    const c = new Color(col), n = geo.attributes.position.count, a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+    geo.setAttribute('color', new Float32BufferAttribute(a, 3)); return geo;
+  };
+  const add = (geo: BufferGeometry, mat: Material, x: number, y: number, z: number, rx = 0) => { const m = new Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; g.add(m); return m; };
+  // local frame: the front looks along +z (rot turns it to face the lane), the width along x
+  const W = S.hw * 2, D = S.hd * 2;
+  add(new BoxGeometry(W, 1.0, D), woodM, 0, 0.5, 0);
+  add(new BoxGeometry(W + 0.24, 0.08, D + 0.2), postM, 0, 1.04, 0);
+  for (const sx of [-1, 1]) for (const zz of [D / 2 + 0.02, -D / 2 - 0.95]) add(new BoxGeometry(0.13, zz > 0 ? 2.5 : 2.95, 0.13), postM, sx * (W / 2 + 0.1), zz > 0 ? 1.25 : 1.475, zz);
+  // the awning: nine stripes sloping down to the front, a scalloped valance along its edge
+  const AW = W + 0.7, AD = 2.7, n = 9, tilt = 0.24, ay = 2.86, az = -0.45;
+  for (let k = 0; k < n; k++) {
+    const col = k % 2 ? '#f3f5f9' : '#2d6bd4', w = AW / n, x = -AW / 2 + w * (k + 0.5);
+    add(tint(new BoxGeometry(w, 0.05, AD), col), paint, x, ay, az, tilt);
+    const fz = az + (AD / 2) * Math.cos(tilt), fy = ay - (AD / 2) * Math.sin(tilt);
+    add(tint(new BoxGeometry(w, k % 2 ? 0.2 : 0.26, 0.04), col), paint, x, fy - (k % 2 ? 0.08 : 0.11), fz);
+  }
+  // the goods on the counter: Potions (violet, white caps) and a row of Poke Balls
+  for (let k = 0; k < 4; k++) {
+    const x = -W / 2 + 0.35 + k * 0.2, z = 0.18 - (k % 2) * 0.22;
+    add(tint(new CylinderGeometry(0.075, 0.085, 0.25, 10), '#8b55d8'), paint, x, 1.2, z);
+    add(tint(new CylinderGeometry(0.05, 0.05, 0.06, 8), '#f1f1f4'), paint, x, 1.355, z);
+  }
+  for (let k = 0; k < 5; k++) {
+    const x = 0.2 + k * 0.24, z = 0.1 - (k % 2) * 0.16;
+    add(tint(new SphereGeometry(0.1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), '#e8342c'), paint, x, 1.18, z);
+    add(tint(new SphereGeometry(0.1, 14, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), '#f4f4f4'), paint, x, 1.18, z);
+  }
+  // the MART board over the back posts, in a navy frame
+  add(tint(new BoxGeometry(2.2, 0.7, 0.08), '#14244a'), paint, 0, 3.45, -D / 2 - 0.95);
+  {
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 160;
+    const c = cv.getContext('2d')!;
+    c.fillStyle = '#2d6bd4'; c.fillRect(0, 0, 512, 160);
+    c.fillStyle = '#f3f5f9'; c.font = 'bold 112px "Bungee", "Arial Black", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('MART', 256, 86);
+    const t = new CanvasTexture(cv); t.colorSpace = SRGBColorSpace; t.anisotropy = 4;
+    const signM = new MeshStandardNodeMaterial({ roughness: 0.6, metalness: 0 }); signM.colorNode = texture(t).rgb;
+    add(new PlaneGeometry(2.0, 0.56), signM, 0, 3.45, -D / 2 - 0.95 + 0.045);
+  }
+  mergeByMaterial(g);
+  g.position.set(S.x, M.heightOver(S.x, S.z) - 0.03, S.z); g.rotation.y = S.rot;
+  M.addBox({ x: S.x, z: S.z, hx: S.hw + 0.15, hz: S.hd + 0.12, rot: S.rot });
+  for (const zz of [-D / 2 - 0.95]) for (const sx of [-1, 1]) {
+    // the back posts, turned into the world
+    const lx = sx * (W / 2 + 0.1), c = Math.cos(S.rot), s = Math.sin(S.rot);
+    M.addSolid({ x: S.x + lx * c + zz * s, z: S.z - lx * s + zz * c, r: 0.16 });
+  }
   return g;
 }
 

@@ -4,7 +4,7 @@
 // The sets, teams and tiers are the game's own: src/adventure/rules.ts is type-stripped into the sim's vm.
 //   node tools/adv-balance.mjs [fights=24] [persona=normal] [trainer id...]
 // Prints win rates and fight lengths per trainer and partner level, and flags any row under 27 §2.3's target for its persona
-// (route trainers >= 85 %, the rival 45-70 % on Standard; on the median persona).
+// (route trainers >= 85 %, the rival and the boss 45-70 % on Standard; on the median persona).
 import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
@@ -13,7 +13,7 @@ import { stripTypeScriptTypes } from 'node:module';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const args = process.argv.slice(2), nums = args.filter((a) => /^\d+$/.test(a)).map(Number), words = args.filter((a) => /^[a-z]/i.test(a));
-const N = nums[0] || 24, PERSONA = words.find((w) => /^(easy|normal|hard|champion)$/.test(w)) || 'normal', ONLY = words.filter((w) => w.includes('.') || w.startsWith('juno'));
+const N = nums[0] || 24, PERSONA = words.find((w) => /^(easy|normal|hard|champion)$/.test(w)) || 'normal', ONLY = words.filter((w) => w.includes('.') || /^(juno|d01)/.test(w));
 
 const ctx = { window: {}, console, Math, performance, setTimeout, atob, localStorage: { getItem: () => null, setItem() {} }, Audio: class { play() { return Promise.resolve(); } } };
 ctx.window = ctx; vm.createContext(ctx);
@@ -27,17 +27,28 @@ ctx.BODY3D = BODY; ctx.BODYV3D = [];
 const HEIGHT = Object.fromEntries(roster.map((r) => [r.id, r.height]));
 // the adventure's rules, type-stripped (exports dropped: they become the vm's globals)
 const rules = stripTypeScriptTypes(read('src/adventure/rules.ts')).replace(/^export /gm, '');
-vm.runInContext(rules + '\nthis.__R = { TRAINERS, setFor, simSet, teamOf, BAG };', ctx, { filename: 'rules.ts' });
-const { TRAINERS, setFor, simSet, teamOf, BAG } = ctx.__R;
+vm.runInContext(rules + '\nthis.__R = { TRAINERS, BOSS, setFor, simSet, teamOf, BAG };', ctx, { filename: 'rules.ts' });
+const { setFor, simSet, teamOf, BAG } = ctx.__R;
+// the route trainers, the rival and D01's boss (a wild Onix: the same fight, no purse)
+const TRAINERS = [...ctx.__R.TRAINERS, ctx.__R.BOSS];
+// a what-if for tuning, on the named trainers only: --team=ponyta:8,geodude:6 --tier=normal
+const opt = (k) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
+if (opt('team') || opt('tier')) for (const t of TRAINERS) {
+  if (ONLY.length && !ONLY.includes(t.id)) continue;
+  if (opt('team')) t.team = opt('team').split(',').map((s) => { const [id, lv] = s.split(':'); return [id, Number(lv)]; });
+  if (opt('tier')) t.tier = opt('tier');
+}
 const arena = { ...JSON.parse(read('src/data/arenas.json')).find((a) => a.id === 'grove') };
 let seed = 7; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
 const PARTNERS = ['vulpix', 'psyduck', 'oddish', 'eevee', 'machop', 'gastly'];
 /** the partner levels a player brings to each fight: Ivy is often the first fight after the pen; the Spur comes a few fights later,
  *  and by then most players have caught one of Wend Meadows' Pokemon with Tamsin's balls (a Doduo or Psyduck, two levels under) */
-const LEVELS = { 'r01.green.ivy': [5, 6, 7], 'r01.green.tam': [5, 6, 7], 'r01.wader.cass': [5, 6, 7], 'r02.drover.ellis': [6, 7, 8], 'r02.green.pip': [6, 7, 8], 'r02.drover.bryony': [7, 8, 9], juno_1: [7, 8, 9] };
+const LEVELS = { 'r01.green.ivy': [5, 6, 7], 'r01.green.tam': [5, 6, 7], 'r01.wader.cass': [5, 6, 7], 'r02.drover.ellis': [6, 7, 8], 'r02.green.pip': [6, 7, 8], 'r02.drover.bryony': [7, 8, 9], juno_1: [7, 8, 9],
+  // the Ringbarrow: a lead of 8-10 by the Delvers, 9-11 by the Lintel Hall (03's d01 bands, 04 §4.1's timeline)
+  'd01a.delver.hollis': [8, 9, 10], 'd01a.delver.marn': [8, 9, 10], d01_onix: [9, 10, 11] };
 
-const SECOND = { 'r02.drover.ellis': 'psyduck', 'r02.green.pip': 'doduo', 'r02.drover.bryony': 'psyduck', juno_1: 'doduo' };
+const SECOND = { 'r02.drover.ellis': 'psyduck', 'r02.green.pip': 'doduo', 'r02.drover.bryony': 'psyduck', juno_1: 'doduo', 'd01a.delver.hollis': 'doduo', 'd01a.delver.marn': 'doduo', d01_onix: 'doduo' };
 const SOLO = args.includes('--solo');
 function fight(t, partner, lv, potions) {
   // the partner as the pen makes it (seeded by its pen index), and the catch, if the player would have one by now
@@ -76,7 +87,7 @@ for (const t of TRAINERS) {
     }
     const pct = Math.round((wins / all) * 100);
     console.log(`  Lv ${lv}: ${pct}% overall, ${(secs / all).toFixed(0)} s  |  ${row.join('  ')}`);
-    const target = t.mayLose ? [45, 70] : [85, 101];
+    const target = t.mayLose || t.cls === 'Wild' ? [45, 70] : [85, 101];
     if (PERSONA === 'normal' && lv === (LEVELS[t.id] ?? [6])[1] && (pct < target[0] || pct > target[1])) fails.push(`${t.id} Lv ${lv}: ${pct}% (target ${target[0]}-${Math.min(100, target[1])}%)`);
   }
 }

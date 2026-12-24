@@ -1,5 +1,5 @@
 import { Group, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry } from 'three/webgpu';
-import { float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionLocal, positionWorld, sin, smoothstep, time, vec2, vec3 } from 'three/tsl';
+import { float, Fn, If, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionGeometry, positionWorld, sin, smoothstep, time, vec2, vec3 } from 'three/tsl';
 import { instanceProps, loadProps, type Placement } from '../../world/props';
 import { loadAssets } from '../../world/assets';
 import { quiet } from '../../engine/timeout';
@@ -15,9 +15,11 @@ export async function buildCrater(ar: any): Promise<ArenaView> {
   // every download starts now, before the terrain bake (perf-audit P5), and is awaited where it is used
   const BASE = import.meta.env.BASE_URL;
   const propsP = quiet(Promise.all([loadProps(`${BASE}world/props.glb`, 'ember'), loadProps(`${BASE}world/props-extra.glb`, 'ember')]));
+  // the glows run up each part's own height (positionGeometry: the same as positionLocal on a mesh, and still the part's own
+  // when the cover is drawn instanced, kit.ts instanceCover)
   const apP = quiet(loadAssets(`${BASE}world/arena-props.glb`, (m, _src, asset) => {
-    if (asset === 'basalt_column') { m.color.setRGB(0.07, 0.062, 0.09); m.roughness = 0.5; m.emissiveNode = hex('#ff5a14').mul(smoothstep(1.0, 0.0, positionLocal.y).mul(0.35)); }
-    else if (asset === 'obsidian_spikes') { m.color.setRGB(0.03, 0.028, 0.04); m.roughness = 0.3; m.metalness = 0.15; m.emissiveNode = hex('#ff6a1c').mul(smoothstep(0.8, 0.0, positionLocal.y).mul(0.6)); }
+    if (asset === 'basalt_column') { m.color.setRGB(0.07, 0.062, 0.09); m.roughness = 0.5; m.emissiveNode = hex('#ff5a14').mul(smoothstep(1.0, 0.0, positionGeometry.y).mul(0.35)); }
+    else if (asset === 'obsidian_spikes') { m.color.setRGB(0.03, 0.028, 0.04); m.roughness = 0.3; m.metalness = 0.15; m.emissiveNode = hex('#ff6a1c').mul(smoothstep(0.8, 0.0, positionGeometry.y).mul(0.6)); }
   }));
   const w = world(ar, 4408);
   const { HX, HZ, ponds, grassP, solid, root, R } = w;
@@ -60,24 +62,33 @@ export async function buildCrater(ar: any): Promise<ArenaView> {
       const plates = mx_worley_noise_float(vec2(xz.mul(0.55)));
       rock = rock.mul(mix(float(0.86), float(1.08), smoothstep(0.1, 0.55, plates)));
       const ash = smoothstep(0.55, 0.85, mx_noise_float(vec3(xz.mul(0.35), 9)).mul(0.5).add(0.5));
-      rock = mix(rock, hex('#756a68'), ash.mul(0.35));
-      // outside the platform: black slag, banded by height, with glowing veins
-      const outer = smoothstep(0.0, 1.0, c);
-      const strata = sin(positionWorld.y.mul(2.2).add(mx_noise_float(vec3(xz.mul(0.3), 4)).mul(2))).mul(0.5).add(0.5);
-      rock = mix(rock, mix(hex('#1e1a20'), hex('#3d3138'), strata), outer.mul(0.9));
-      // hot springs: pale mineral crust rim
-      rock = mix(rock, hex('#d9c9a8'), smoothstep(0.45, 0.05, bank).mul(smoothstep(-0.5, 0.0, bank)).mul(0.8));
-      rock = mix(rock, rock.mul(vec3(0.55, 0.7, 0.72)), smoothstep(0.1, -0.7, bank));
-      return mix(rock, rock.mul(vec3(0.7, 0.76, 0.86)), soak.mul(smoothstep(0.5, -0.5, c)));
+      // (the noise below runs only where its weight isn't exactly 0, the same picture: perf-audit P1's part that changes no pixel)
+      return Fn(() => {
+        const r0 = mix(rock, hex('#756a68'), ash.mul(0.35)).toVar();
+        // outside the platform: black slag, banded by height, with glowing veins
+        const outer = smoothstep(0.0, 1.0, c).toVar();
+        If(outer.greaterThan(0), () => {
+          const strata = sin(positionWorld.y.mul(2.2).add(mx_noise_float(vec3(xz.mul(0.3), 4)).mul(2))).mul(0.5).add(0.5);
+          r0.assign(mix(r0, mix(hex('#1e1a20'), hex('#3d3138'), strata), outer.mul(0.9)));
+        });
+        // hot springs: pale mineral crust rim
+        let r1 = mix(r0, hex('#d9c9a8'), smoothstep(0.45, 0.05, bank).mul(smoothstep(-0.5, 0.0, bank)).mul(0.8));
+        r1 = mix(r1, r1.mul(vec3(0.55, 0.7, 0.72)), smoothstep(0.1, -0.7, bank));
+        return mix(r1, r1.mul(vec3(0.7, 0.76, 0.86)), soak.mul(smoothstep(0.5, -0.5, c)));
+      })();
     },
-    emissive: ({ xz, c }) => {
-      const cells = mx_worley_noise_float(vec2(xz.mul(0.38)));
-      const vein = smoothstep(0.1, 0.0, cells.sub(0.0)).mul(smoothstep(-1.0, 2.5, c.add(mx_noise_float(vec3(xz.mul(0.4), 3)).mul(2.5)))); // fissures strengthen towards the lava
-      const throb = sin(time.mul(0.8).add(mx_noise_float(vec3(xz.mul(0.2), 1)).mul(6))).mul(0.25).add(0.75);
-      const base = vec3(1.0, 0.36, 0.08).mul(vein.mul(throb).mul(0.9));
-      const faint = vec3(1.0, 0.3, 0.06).mul(smoothstep(0.06, 0.0, cells).mul(0.55));                    // hairline cracks on the floor itself
-      return base.add(faint);
-    },
+    emissive: ({ xz, c }) => Fn(() => {
+      const cells = mx_worley_noise_float(vec2(xz.mul(0.38))).toVar(), cv = c.toVar();
+      const faint = vec3(1.0, 0.3, 0.06).mul(smoothstep(0.06, 0.0, cells).mul(0.55)).toVar();                // hairline cracks on the floor itself
+      const glow = vec3(faint).toVar();
+      // a vein's weight is exactly 0 from cells 0.1 up: its two noises only below that
+      If(cells.lessThan(0.1), () => {
+        const vein = smoothstep(0.1, 0.0, cells.sub(0.0)).mul(smoothstep(-1.0, 2.5, cv.add(mx_noise_float(vec3(xz.mul(0.4), 3)).mul(2.5)))); // fissures strengthen towards the lava
+        const throb = sin(time.mul(0.8).add(mx_noise_float(vec3(xz.mul(0.2), 1)).mul(6))).mul(0.25).add(0.75);
+        glow.assign(vec3(1.0, 0.36, 0.08).mul(vein.mul(throb).mul(0.9)).add(faint));
+      });
+      return glow;
+    })(),
     roughness: (soak) => mix(float(0.92), float(0.4), soak),
     // the rim step's face: dark columnar basalt
     cliff: ({ xz }) => mix(hex('#3b2f34'), hex('#8a7479'), smoothstep(0.25, 0.75, sin(xz.x.add(xz.y).mul(4.5).add(mx_noise_float(vec3(xz.mul(0.8), 6)).mul(3))).mul(0.5).add(0.5))).mul(mix(float(0.75), float(1.1), smoothstep(0.2, 1.2, positionWorld.y))),

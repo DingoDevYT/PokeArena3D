@@ -1,12 +1,12 @@
 import {
   AdditiveBlending, AmbientLight, BackSide, Box3, BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DataTexture, DirectionalLight, DoubleSide, Euler,
-  Float32BufferAttribute, Fog, Group, HemisphereLight, InstancedMesh, LinearFilter, Matrix4, Mesh, MeshBasicNodeMaterial, MeshLambertNodeMaterial, MeshPhongNodeMaterial,
+  Float32BufferAttribute, Fog, Group, HemisphereLight, InstancedBufferAttribute, InstancedMesh, LinearFilter, Matrix4, Mesh, MeshBasicNodeMaterial, MeshLambertNodeMaterial, MeshPhongNodeMaterial,
   MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, Object3D, PlaneGeometry, Quaternion, RGBAFormat, Sphere, SphereGeometry, SpriteNodeMaterial, UnsignedByteType, Vector3,
-  type Material, type Node, type Scene, type Texture,
+  type Material, type Node, type Scene, type SkinnedMesh, type Texture,
 } from 'three/webgpu';
 import {
-  attribute, color, float, fract, max, mix, mx_noise_float, normalWorld, positionGeometry, positionLocal, positionWorld, sin, smoothstep,
-  texture, time, uniform, vec2, vec3, vec4,
+  attribute, color, float, fract, Fn, If, instancedBufferAttribute, materialEmissive, max, mix, mx_noise_float, normalLocal, normalWorld, positionGeometry, positionLocal, positionWorld,
+  sin, smoothstep, texture, time, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import { PX, arenaCoords } from '../../game/coords';
 import { isShared, propObject, type Prop } from '../../world/props';
@@ -177,6 +177,9 @@ function rig(): Rig {
   if (!RIG) {
     const sun = new DirectionalLight();
     sun.castShadow = true; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035; sun.target.position.set(0, 0, 0);
+    // layer 1 too: the terrain arenas' shadow-only caster (courtCaster). Any layer past 0 set here makes three keep this mask
+    // instead of copying the view camera's (ShadowNode.updateShadow), which is the default mask, layer 0, everywhere it is used
+    sun.shadow.camera.layers.enable(1);
     RIG = { hemi: new HemisphereLight(), amb: new AmbientLight('#ffffff', 0.08), sun, fog: new Fog(0xffffff, 1, 1000), owner: null };
   }
   return RIG;
@@ -275,14 +278,33 @@ export function terrain(w: World, o: {
   }
   const mask = new DataTexture(data, RES, RES, RGBAFormat, UnsignedByteType);
   mask.magFilter = mask.minFilter = LinearFilter; mask.flipY = false; mask.needsUpdate = true;
-  // the ground's shape is the layout's too (130k vertices on the terrain arenas, each through the theme's hills): kept as a
-  // template, never drawn, that each build copies
+  // the ground's shape is the layout's too (130-170k vertices on the terrain arenas, each through the theme's hills): kept as
+  // a template, never drawn, that each build copies
   const gkey = `${key}|${GRID}`;
   let tpl = GROUNDS.get(gkey);
   if (!tpl) {
-    tpl = new PlaneGeometry(2, 2, GRID, GRID); tpl.rotateX(-Math.PI / 2);
-    const pos = tpl.attributes.position, warp = (u: number) => (SIZE / 2) * (0.3 * u + 0.7 * u * u * u);
-    for (let i = 0; i < pos.count; i++) { const x = warp(pos.getX(i)), z = warp(pos.getZ(i)); pos.setXYZ(i, x, o.height(x, z), z); }
+    const warp = (u: number) => (SIZE / 2) * (0.3 * u + 0.7 * u * u * u), t = w.ground ? w.ar.terrain : null;
+    if (t) {
+      // A terrain arena's court is the sim's own lattice at half its cell (0.25 m, on its corners), out to 2 m past it. The
+      // warped grid's 0.3-0.4 m steps fell anywhere on the sim's 0.5 m cells, so a shelf's 1.5 m step was sampled by one or
+      // two vertices at odd offsets: its faces drew as smeared, wavering bands round a top lost against the sand (the shore's
+      // "see-through" shelves). The hills beyond keep the warped grid's vertices exactly.
+      const us: number[] = []; for (let i = 0; i <= GRID; i++) us.push(warp(Math.fround(i * (2 / GRID) - 1)));
+      const step = t.cell / PX / 2, pad = step * Math.round(2 / step);
+      const axis = (a: number, b: number) => {   // a, b: the lattice's first and last corner (m)
+        const lo = a - pad, n = Math.round((b + pad - lo) / step), hi = lo + n * step, inner: number[] = [];
+        for (let k = 0; k <= n; k++) inner.push(lo + k * step);
+        return [...us.filter((v) => v < lo - step), ...inner, ...us.filter((v) => v > hi + step)];
+      };
+      const xs = axis(w.wx(t.x0), w.wx(t.x0 + (t.nx - 1) * t.cell)), zs = axis(w.wz(t.y0), w.wz(t.y0 + (t.ny - 1) * t.cell));
+      tpl = new PlaneGeometry(2, 2, xs.length - 1, zs.length - 1); tpl.rotateX(-Math.PI / 2);
+      const pos = tpl.attributes.position, nx = xs.length;
+      for (let i = 0; i < pos.count; i++) { const x = xs[i % nx], z = zs[(i / nx) | 0]; pos.setXYZ(i, x, o.height(x, z), z); }
+    } else {
+      tpl = new PlaneGeometry(2, 2, GRID, GRID); tpl.rotateX(-Math.PI / 2);
+      const pos = tpl.attributes.position;
+      for (let i = 0; i < pos.count; i++) { const x = warp(pos.getX(i)), z = warp(pos.getZ(i)); pos.setXYZ(i, x, o.height(x, z), z); }
+    }
     tpl.computeBoundingSphere(); tpl.computeVertexNormals();
     GROUNDS.set(gkey, tpl);
   }
@@ -293,7 +315,16 @@ export function terrain(w: World, o: {
   const fine = mx_noise_float(vec3(xz.mul(2.6), 0)).mul(0.16).add(mx_noise_float(vec3(xz.mul(8), 1)).mul(0.06));
   const t: TerrainShade = { xz, a: dec(m.r), b: dec(m.g), c: dec(m.b), fine, soak: w.soak as unknown as Node<'float'> };
   mat.colorNode = o.shade(t);
-  if (o.cliff && w.ground) mat.colorNode = mix(mat.colorNode as Node<'vec3'>, o.cliff(t), smoothstep(0.8, 0.55, normalWorld.y));
+  if (o.cliff && w.ground) {
+    // the face's look only where there is a face (perf-audit P1, the part of it that changes no pixel): the flat ground, most of
+    // the frame, skipped its noise for a weight of exactly 0
+    const base = mat.colorNode as Node<'vec3'>, cliff = o.cliff;
+    mat.colorNode = Fn(() => {
+      const col = vec3(base).toVar(), k = smoothstep(0.8, 0.55, normalWorld.y).toVar();
+      If(k.greaterThan(0), () => { col.assign(mix(col, cliff(t), k)); });
+      return col;
+    })();
+  }
   // snow (G3) settling on everything that faces up, patchy at first, then a white cover (w.sky.snow builds over 20 s)
   const snowK = (w.sky.snow as unknown as Node<'float'>).mul(smoothstep(0.55, 0.85, normalWorld.y)).mul(smoothstep(-0.25, 0.15, fine.add((w.sky.snow as unknown as Node<'float'>).mul(0.6).sub(0.35))));
   mat.colorNode = mix(mat.colorNode as Node<'vec3'>, vec3(0.86, 0.9, 0.97), snowK);
@@ -301,7 +332,28 @@ export function terrain(w: World, o: {
   mat.roughnessNode = o.roughness ? o.roughness(w.soak as unknown as Node<'float'>) : mix(float(1), float(0.4), w.soak as unknown as Node<'float'>);
   const ground = new Mesh(geo, mat); ground.receiveShadow = true; ground.name = 'terrain'; ground.userData.mask = mask;
   w.root.add(ground);
+  if (w.ground && w.ar.terrain) courtCaster(w, w.ar.terrain);
   return ground;
+}
+
+/** The sun's shadow from a terrain arena's raised ground (the sim's shelves, dunes and ramps): without it a 1.5 m shelf threw
+ *  none, and read from above as two thin walls round a top no different from the sand. Only the court's raised cells, at the
+ *  sim's own 0.5 m (a few thousand triangles, not the 170k-vertex ground), 3 cm under the drawn surface so nothing shades
+ *  itself, and on layer 1, which only the shadow camera draws (rig()): never in the view. */
+function courtCaster(w: World, t: { x0: number; y0: number; cell: number; nx: number; ny: number }) {
+  const g = w.ground!, pos: number[] = [], d = 0.03;
+  const X = (i: number) => w.wx(t.x0 + i * t.cell), Z = (j: number) => w.wz(t.y0 + j * t.cell);
+  for (let j = 0; j < t.ny - 1; j++) for (let i = 0; i < t.nx - 1; i++) {
+    const x0 = X(i), x1 = X(i + 1), z0 = Z(j), z1 = Z(j + 1);
+    const a = g(x0, z0) - d, b = g(x1, z0) - d, c = g(x0, z1) - d, e = g(x1, z1) - d;
+    if (Math.max(a, b, c, e) < 0.02 - d) continue;
+    pos.push(x0, a, z0, x0, c, z1, x1, b, z0, x1, b, z0, x0, c, z1, x1, e, z1);
+  }
+  if (!pos.length) return;
+  const geo = new BufferGeometry(); geo.setAttribute('position', new Float32BufferAttribute(pos, 3)); geo.computeBoundingSphere();
+  const caster = new Mesh(geo, new MeshBasicNodeMaterial({ side: DoubleSide }));
+  caster.castShadow = true; caster.receiveShadow = false; caster.layers.set(1); caster.name = 'terrain-shadow';
+  w.root.add(caster);
 }
 
 /** A disc of water over each puddle; `shade(q, d)`: q = world xz relative to the centre, d = 0 at the centre .. 1 at the rim. */
@@ -356,13 +408,85 @@ export function ownCopy(prop: Prop, s: number) {
   return o;
 }
 
+interface InstPart { im: InstancedMesh; i: number; m: Matrix4; flash: InstancedBufferAttribute }
+interface Rock {
+  src: any; o: Object3D; mats: MeshStandardNodeMaterial[]; dead: boolean; brk: ArenaBreak; spot: World['cover'][number];
+  /** its parts drawn instanced (instanceCover), and what they were last written with: sink (m), flash, shown */
+  inst: InstPart[]; dy: number; f: number; shown: boolean;
+}
+const ZERO = new Matrix4().makeScale(0, 0, 0), M4 = new Matrix4();
+const texId = (t: Texture | null | undefined) => (t ? t.uuid : '-');
+// instancing moves a vertex into the world before the material's nodes see positionLocal / normalLocal (three Instance.js)
+const LOCAL = new Set<object>([positionLocal, normalLocal] as object[]);
+function usesLocal(n: unknown, seen: Set<object>): boolean {
+  if (!n || typeof n !== 'object' || seen.has(n)) return false;
+  seen.add(n);
+  if (LOCAL.has(n)) return true;
+  for (const v of Object.values(n)) {
+    if (Array.isArray(v)) { for (const x of v) if ((x as Node | null)?.isNode && usesLocal(x, seen)) return true; }
+    else if ((v as Node | null)?.isNode && usesLocal(v, seen)) return true;
+  }
+  return false;
+}
+/** What decides how a cover part's material draws, or null for one that stays a mesh of its own: blended (its draw order is
+ *  its own), displaced (wind), or with nodes that read the local position or normal (which instancing would change). */
+function lookOf(m: Material) {
+  const a = m as MeshStandardNodeMaterial & { gradientMap?: Texture | null; flatShading?: boolean };
+  if (m.transparent || m.userData.wind || m.userData.fx) return null;
+  const nodes: string[] = [];
+  for (const [k, v] of Object.entries(m)) {
+    if (!k.endsWith('Node') || v == null) continue;
+    if (k === 'positionNode' || usesLocal(v, new Set())) return null;
+    nodes.push(`${k}:${(v as Node).id}`);
+  }
+  return [m.type, m.name, nodes.join(','), texId(a.map), texId(a.normalMap), texId(a.emissiveMap), texId(a.aoMap), texId(a.roughnessMap), texId(a.metalnessMap), texId(a.alphaMap),
+    texId(a.gradientMap), a.color?.getHex(), a.emissive?.getHex(), a.emissiveIntensity, a.roughness, a.metalness, m.opacity, m.alphaTest, m.side, m.vertexColors,
+    a.flatShading, m.depthWrite, m.depthTest, (m as { fog?: boolean }).fog, m.toneMapped, m.blending].join('|');
+}
+/** P8 (perf-audit): the cover drawn instanced, one InstancedMesh per part and look across the arena, where each obstacle's parts
+ *  were meshes of their own, each drawn again in the shadow pass (crater 78, plaza 62 of them). A hit's flash is a per-instance
+ *  value in the emissive (as the per-obstacle emissive colour was), a sinking or broken obstacle rewrites or hides its instances
+ *  (solids' tick). Parts no other obstacle shares, and those lookOf keeps, stay meshes. */
+function instanceCover(w: World, rocks: Rock[]) {
+  const groups = new Map<string, { mesh: Mesh; rock: Rock; m: Matrix4 }[]>();
+  for (const r of rocks) {
+    r.o.updateMatrixWorld(true);
+    r.o.traverse((c) => {
+      const mesh = c as Mesh;
+      if (!mesh.isMesh || (mesh as InstancedMesh).isInstancedMesh || (mesh as SkinnedMesh).isSkinnedMesh || Array.isArray(mesh.material) || mesh.renderOrder !== 0) return;
+      let vis = true; for (let p: Object3D | null = mesh; p && p !== r.o.parent; p = p.parent) vis &&= p.visible;
+      const look = vis && !mesh.geometry.morphAttributes.position ? lookOf(mesh.material) : null;
+      if (!look) return;
+      const k = `${mesh.geometry.uuid}|${mesh.castShadow}|${mesh.receiveShadow}|${look}`;
+      (groups.get(k) ?? groups.set(k, []).get(k)!).push({ mesh, rock: r, m: mesh.matrixWorld.clone() });
+    });
+  }
+  for (const parts of groups.values()) {
+    if (parts.length < 2) continue;
+    const src = parts[0].mesh, mat = cloneMaterial(src.material as Material) as MeshStandardNodeMaterial, flash = new InstancedBufferAttribute(new Float32Array(parts.length), 1);
+    // emissive colour x flash: 0 at rest, exactly the per-obstacle emissive of 0; 0.9 x the colour's 1 while hit (a material
+    // with an emissive of its own, which the colour never reached, keeps it and has no flash, as before)
+    if (mat.emissive?.isColor && !mat.emissiveNode) { mat.emissive.setRGB(1, 1, 1); mat.emissiveNode = materialEmissive.mul(instancedBufferAttribute(flash)); }
+    const im = new InstancedMesh(src.geometry, mat, parts.length);
+    parts.forEach((p, i) => {
+      im.setMatrixAt(i, p.m);
+      p.rock.inst.push({ im, i, m: p.m, flash });
+      p.rock.mats = p.rock.mats.filter((x) => x !== p.mesh.material);
+      p.mesh.removeFromParent();
+    });
+    im.castShadow = src.castShadow; im.receiveShadow = src.receiveShadow; im.name = src.name;
+    im.computeBoundingSphere();
+    w.root.add(im);
+  }
+}
+
 /** Places every unbreakable / breakable `rock` obstacle (logs excluded: themes chain those) via `make`, and returns the per-frame behaviour:
     rocks flash when hit; the first frame one is gone from the sim it is hidden and its break goes out as an event (G3: Vfx.shatter
     breaks it up); tree crowns dissolve while the camera is inside or behind them. A new battle on the same build stands every
     rock the sim has again. */
 export function solids(w: World, make: (o: any, x: number, z: number, r: number, R: Rng) => Made | null) {
   const fades: { x: number; z: number; r: number; top: number; mats: Material[]; k: number }[] = [];
-  const rocks: { src: any; o: Object3D; mats: MeshStandardNodeMaterial[]; dead: boolean; brk: ArenaBreak; spot: World['cover'][number] }[] = [];
+  const rocks: Rock[] = [];
   let lastB: unknown = null;
   const box = new Box3();
   for (const o of w.obs) {
@@ -385,9 +509,10 @@ export function solids(w: World, make: (o: any, x: number, z: number, r: number,
     if (fade) {
       const fm: Material[] = []; obj.traverse((c) => { const m = (c as Mesh).material as Material | undefined; if (m && m.alphaTest > 0) fm.push(m); });
       fades.push({ x, z, r: fade.r, top: fade.top, mats: fm, k: 1 });
-    } else rocks.push({ src: o, o: obj, mats, dead: false, spot, brk: { x, y: obj.position.y, z, r, h: top, kind: made.kind ?? 'stone', col: rgb(made.col ?? '#9a8a72') } });
+    } else rocks.push({ src: o, o: obj, mats, dead: false, spot, brk: { x, y: obj.position.y, z, r, h: top, kind: made.kind ?? 'stone', col: rgb(made.col ?? '#9a8a72') }, inst: [], dy: 0, f: 0, shown: true });
     w.root.add(obj);
   }
+  instanceCover(w, rocks);
   w.tick.push((dt, b, camPos, focus) => {
     const fresh = b !== lastB; lastB = b;
     for (const r of rocks) {
@@ -402,6 +527,17 @@ export function solids(w: World, make: (o: any, x: number, z: number, r: number,
         // broken: gone at once, its pieces are Vfx.shatter's (none for a rock already gone when this battle was first drawn)
         r.dead = true; r.o.visible = false; r.spot.alive = false;
         if (!fresh) w.events.push(r.brk);
+      }
+      // its instanced parts (instanceCover): written only when something changed
+      const dy = r.spot.y - r.o.position.y;
+      if (r.inst.length && (dy !== r.dy || f !== r.f || r.shown === r.dead)) {
+        for (const p of r.inst) {
+          if (r.dead) p.im.setMatrixAt(p.i, ZERO);
+          else { M4.copy(p.m); M4.elements[13] -= dy; p.im.setMatrixAt(p.i, M4); }
+          p.im.instanceMatrix.needsUpdate = true;
+          (p.flash.array as Float32Array)[p.i] = f; p.flash.needsUpdate = true;
+        }
+        r.dy = dy; r.f = f; r.shown = !r.dead;
       }
     }
     for (const f of fades) {
@@ -541,7 +677,7 @@ export function particles(w: World, o: ParticleOpts) {
    when lens.ts could hook the ink-outline pass, so a dissolved prop never leaves its outline behind. Tall grass gets its own
    cut (lens.ts LENS_KEEP_GRASS). `shell`: an arena whose map walls stand on the court's edge (the Power Plant) lets the lens
    pass them, and every part of the map above its floor gets the shell cut (their glTF materials become node materials). */
-const LENS_SKIP = new Set(['terrain', 'sky', 'pool', 'sea', 'lava', 'underlay', 'particles', 'map']);
+const LENS_SKIP = new Set(['terrain', 'terrain-shadow', 'sky', 'pool', 'sea', 'lava', 'underlay', 'particles', 'map']);
 const NODE_MAT: Record<string, new () => Material> = {
   MeshPhysicalMaterial: MeshPhysicalNodeMaterial, MeshStandardMaterial: MeshStandardNodeMaterial, MeshBasicMaterial: MeshBasicNodeMaterial,
   MeshLambertMaterial: MeshLambertNodeMaterial, MeshPhongMaterial: MeshPhongNodeMaterial,

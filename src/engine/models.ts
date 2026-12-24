@@ -12,7 +12,7 @@ import { borrowClips } from './anim/borrow';
 import { fxFor } from './fxmat';
 import { AnimationController } from './anim/AnimationController';
 import { EyeController } from './anim/EyeController';
-import { materials, releaseDraws, toonifyCharacter, type ToonFx } from './toon';
+import { disposeShared, materials, releaseDraws, toonifyCharacter, type ToonFx } from './toon';
 import roster from '../data/roster.json';
 import megas from '../data/megas.json';
 import megaAnim from '../data/mega-anim.json';
@@ -156,7 +156,7 @@ const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptD
 const texLoader = new TextureLoader();
 const gltfCache = new Map<string, Promise<GLTF>>();
 
-function loadGltf(url: string) {
+function loadGltfFile(url: string) {
   let p = gltfCache.get(url);
   // a stall rejects (each chunk that arrives restarts the clock), so a fight gets its doll stand-in instead of waiting forever
   if (!p) { p = withTimeout((kick) => loader.loadAsync(url, kick), 30000, url); p.catch(() => gltfCache.delete(url)); gltfCache.set(url, p); }
@@ -167,10 +167,49 @@ const loadTex = (url: string) => withTimeout((kick) => texLoader.loadAsync(url, 
 export interface SpeciesAsset { sp: Species; gltf: GLTF; clips: AnimationClip[] }
 const speciesCache = new Map<string, Promise<SpeciesAsset>>();
 
+/* The caches are capped (perf-audit P11): past CAP species, the least recently used one with no copy out (a fight's bodies,
+   Battle3D's warm-up copies, which stay out all session, the setup screen's head-cams, the team builder's preview...) and
+   none being made leaves them, and its GPU data is freed. Browsing the team builder grew them by every species looked at. */
+const CAP = 40;
+const held = new Map<string, number>();                 // copies out, or being made, per species
+const settled = new Map<string, SpeciesAsset>();        // loaded species (an entry still loading is never dropped)
+const urlsOf = new Map<string, Set<string>>();          // the glTF files each species loaded
+function hold(id: string, d: number) {
+  const n = (held.get(id) ?? 0) + d;
+  if (n > 0) held.set(id, n); else held.delete(id);
+  if (n <= 0) trimCaches();
+}
+function trimCaches() {
+  for (const id of [...speciesCache.keys()]) {
+    if (speciesCache.size <= CAP) return;
+    if (!held.has(id) && settled.has(id)) dropSpecies(id);
+  }
+}
+function dropSpecies(id: string) {
+  const a = settled.get(id)!, urls = urlsOf.get(id) ?? new Set<string>();
+  speciesCache.delete(id); settled.delete(id); urlsOf.delete(id);
+  // a file another cached species loaded too (two forms on one model) stays, and so does its GPU data
+  const inUse = new Set<string>(); for (const u of urlsOf.values()) for (const x of u) inUse.add(x);
+  let shared = false;
+  for (const u of urls) { if (inUse.has(u)) { shared = true; continue; } gltfCache.delete(u); }
+  if (shared || [...settled.values()].some((b) => b.gltf === a.gltf)) return;
+  const geos = new Set<BufferGeometry>(), mats = new Set<Material>(), texs = new Set<Texture>();
+  a.gltf.scene.traverse((o) => { const m = o as Mesh; if (!m.isMesh) return; geos.add(m.geometry); for (const x of materials(m)) mats.add(x); });
+  for (const m of mats) {
+    for (const v of Object.values(m)) if ((v as Texture | null)?.isTexture) texs.add(v as Texture);
+    const L = m.userData.layer1 as { map?: Texture } | undefined; if (L?.map) texs.add(L.map);
+    disposeShared(m); m.dispose();
+  }
+  for (const t of texs) t.dispose();
+  for (const g of geos) g.dispose();
+}
+
 /** The species' model (welded, HOME-textured, iris overlays dropped) and every clip it can play. Cached. */
 export function loadSpecies(id: string): Promise<SpeciesAsset> {
   let p = speciesCache.get(id);
-  if (p) return p;
+  if (p) { speciesCache.delete(id); speciesCache.set(id, p); return p; }   // most recently used last
+  const urls = new Set<string>(), loadGltf = (url: string) => { urls.add(url); return loadGltfFile(url); };
+  urlsOf.set(id, urls);
   p = (async () => {
     const sp = speciesById(id);
     if (!sp) throw new Error('no 3D model for ' + id);
@@ -268,7 +307,8 @@ export function loadSpecies(id: string): Promise<SpeciesAsset> {
     pinLoops(clips); liftLoops(gltf.scene, clips);
     return { sp, gltf, clips };
   })();
-  p.catch(() => speciesCache.delete(id));
+  const mine = p;
+  p.then((a) => { if (speciesCache.get(id) === mine) { settled.set(id, a); trimCaches(); } }, () => { speciesCache.delete(id); if (urlsOf.get(id) === urls) urlsOf.delete(id); });
   speciesCache.set(id, p);
   return p;
 }
@@ -324,6 +364,14 @@ export const megaBaseOf = (id: string) => MEGA_BASE[id];
 /** An independent, toon-shaded copy at game height with its own skeleton, mixer, face and battle values. */
 export async function spawnModel(id: string, height?: number): Promise<Model> {
   if (!speciesById(id)) return dollModel(id, height ?? 1.1);
+  hold(id, 1);   // its species stays cached while this copy is made and out (disposeModel lets go)
+  try {
+    const m = await spawnCopy(id, height);
+    m.root.userData.held = id;
+    return m;
+  } catch (e) { hold(id, -1); throw e; }
+}
+async function spawnCopy(id: string, height?: number): Promise<Model> {
   const { sp, gltf, clips } = await loadSpecies(id);
   const model = cloneSkinned(gltf.scene);
   // a copy owns only the materials whose maps its face moves (the eye and mouth atlases EyeController scrolls): every other
@@ -474,6 +522,11 @@ async function applyHomeBinding(root: Object3D, bind: Record<string, HomeBind>, 
   const imgs = new Map<string, Promise<Texture>>();
   const load = (p: string) => imgs.get(p) ?? imgs.set(p, texLoader.loadAsync(`${BASE}${p}`)).get(p)!;
   const prep = (t: Texture, ch: number) => { t.colorSpace = SRGBColorSpace; t.flipY = false; t.wrapS = MirroredRepeatWrapping; t.wrapT = RepeatWrapping; t.channel = ch; t.anisotropy = ANISO; t.needsUpdate = true; return t; };
+  // one prepared texture per sheet and placement, shared by every material that samples it so (perf-audit P11): three gives
+  // each Texture object its own GPU copy, upload and mips, and Venusaur's 8 materials on 4 sheets made 8. Nothing moves these
+  // per material: the face maps a copy scrolls are its own clones (cloneMat), the iris layer's transform is the material's
+  const ready = new Map<string, Texture>();
+  const shared = (key: string, make: () => Texture) => ready.get(key) ?? ready.set(key, make()).get(key)!;
   const jobs: Promise<void>[] = [];
   root.traverse((o) => {
     if (!(o as Mesh).isMesh) return;
@@ -487,17 +540,22 @@ async function applyHomeBinding(root: Object3D, bind: Record<string, HomeBind>, 
         // HOME lights (Chinchou / Lanturn lures, glow orbs) are blended parts with an all-black colour map: their colour
         // comes from shader emission the bake doesn't carry. Draw them as a warm glow the bloom picks up, not black.
         if (b.blend >= 2 && isBlack(src.image as CanvasImageSource)) { m.map = null; m.color.setRGB(...glow); m.metalness = 0; m.roughness = 1; m.transparent = false; m.needsUpdate = true; return; }
-        const t = prep(src.clone(), b.uvIndex | 0);
-        t.repeat.set(b.scale[0], b.scale[1]); t.offset.set(b.offset[0], b.offset[1]);
-        t.userData.baseOffset = [b.offset[0], b.offset[1]];
-        t.userData.eye = /Eye/i.test(m.name) && /Eye[A-C]?_col/.test(b.tex!);
+        const eye = /Eye/i.test(m.name) && /Eye[A-C]?_col/.test(b.tex!);
+        const t = shared(`${b.tex}|${b.uvIndex | 0}|${b.scale}|${b.offset}|${eye}`, () => {
+          const t = prep(src.clone(), b.uvIndex | 0);
+          t.repeat.set(b.scale[0], b.scale[1]); t.offset.set(b.offset[0], b.offset[1]);
+          t.userData.baseOffset = [b.offset[0], b.offset[1]];
+          t.userData.eye = eye;
+          return t;
+        });
         m.map = t; m.color.set(1, 1, 1); m.metalness = 0; m.roughness = 0.85;
         m.side = b.cull === 0 ? DoubleSide : b.cull === 1 ? BackSide : FrontSide;
         if (b.blend === 1) { m.alphaTest = b.cutoff ?? 0.5; m.transparent = false; }
         else if (b.blend >= 2) { m.transparent = true; m.alphaTest = 0; }
         else { m.transparent = false; m.alphaTest = 0; }
         if (b.layer1) {
-          const L = b.layer1, l = prep((await load(L.tex)).clone(), (L.uvIndex ?? 0) || (b.uvIndex | 0));
+          const L = b.layer1, lch = (L.uvIndex ?? 0) || (b.uvIndex | 0), lsrc = await load(L.tex);
+          const l = shared(`${L.tex}|${lch}|layer`, () => prep(lsrc.clone(), lch));
           m.userData.layer1 = { map: l, xf: [L.scale[0], L.scale[1], L.base[0] + L.scale[0] * L.offset[0], L.base[1] + L.scale[1] * L.offset[1]], amount: L.overLerp ?? 1, under: L.priority === 1 };
         }
         m.needsUpdate = true;
@@ -619,4 +677,6 @@ export function disposeModel(m: Model) {
     }
   });
   m.root.removeFromParent();
+  const h = m.root.userData.held as string | undefined;
+  if (h) { m.root.userData.held = undefined; hold(h, -1); }
 }

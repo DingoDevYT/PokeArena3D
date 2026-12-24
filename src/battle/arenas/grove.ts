@@ -16,7 +16,9 @@ export async function buildGrove(ar: any): Promise<ArenaView> {
   // every download starts now, before the terrain bake (perf-audit P5), and is awaited where it is used
   const BASE = import.meta.env.BASE_URL;
   const propsP = quiet(loadProps(`${BASE}world/props.glb`));
-  const apP = quiet(loadAssets(`${BASE}world/arena-props.glb`, (m, _src, asset) => { if (asset === 'log') m.color.setRGB(1.25, 1.1, 0.95); }));
+  // the log's bark a little warmer and lighter: a tint on the pack's own brown (it has no texture: setRGB here made the logs a
+  // glowing white, over 1 in red, that bloomed)
+  const apP = quiet(loadAssets(`${BASE}world/arena-props.glb`, (m, _src, asset) => { if (asset === 'log') m.color.setRGB(m.color.r * 1.25, m.color.g * 1.1, m.color.b * 0.95); }));
   const campP = quiet(loadAssets(`${BASE}world/camp.glb`, (m, _src, asset) => {
     if (asset === 'den') { m.color.setRGB(0.75, 0.5, 0.55); m.emissiveNode = vec3(1.0, 0.18, 0.25).mul(smoothstep(0.0, 3.2, positionLocal.y).mul(0.22).add(0.04)); }
   }));

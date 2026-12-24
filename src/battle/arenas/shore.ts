@@ -67,6 +67,9 @@ export async function buildShore(ar: any): Promise<ArenaView> {
       const ripples = sin(xz.y.mul(5.5).add(mx_noise_float(vec3(xz.mul(0.8), 1)).mul(3))).mul(0.5).add(0.5);       // wind ripples in the sand
       sand = sand.mul(mix(float(0.94), float(1.04), smoothstep(0.35, 0.65, ripples).mul(smoothstep(-6, 4, b))));
       const grit = smoothstep(0.08, 0.0, mx_worley_noise_float(vec2(xz.mul(6))));
+      // the sim's sandstone shelves (1.5 m) are rock on top, not beach sand: one block with its banded faces (cliff), where a
+      // sand top read from the title's high view as two thin walls with the beach seen through them
+      sand = mix(sand, mix(hex('#c9a878'), hex('#dcc095'), low.mul(0.6).add(mid.mul(0.4))), smoothstep(1.05, 1.4, positionWorld.y).mul(smoothstep(0.5, -0.5, c)).mul(0.85));
       sand = mix(sand, hex('#cdb482'), grit.mul(0.35));
       // wet sand follows the swash; below it the sea floor
       const swash = zShoreNode(xz.x).add(sin(time.mul(0.6)).mul(0.9));

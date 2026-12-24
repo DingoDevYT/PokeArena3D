@@ -247,6 +247,17 @@ export function setFade(fx: ToonFx, v: number) {
   }
 }
 
+/** Free the cel material (and its blended twin) every copy of a body shared for source material `src` (models.ts, when a
+ *  species leaves its cache with no copy out). Its textures are the source's: the caller frees those. */
+export function disposeShared(src: Material) {
+  const t = sharedMats.get(src);
+  if (!t) return;
+  sharedMats.delete(src);
+  const tw = twins.get(t);
+  if (tw && tw !== t) tw.dispose();
+  t.dispose();
+}
+
 /** Compile a character's blended twins up front (loading screen), so its first fade doesn't stall. */
 export function prepFade(fx: ToonFx) {
   for (const mesh of (fx as FadeFx).meshes ?? []) mesh.userData.fadeMat ??= Array.isArray(mesh.material) ? mesh.material.map(twin) : twin(mesh.material);

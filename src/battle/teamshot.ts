@@ -2,7 +2,7 @@ import { BackSide, Box3, Color, ColorManagement, DirectionalLight, Group, HalfFl
 import { abs, cameraProjectionMatrix, float, length, max, min, mix, modelViewMatrix, normalize, normalLocal, positionLocal, renderOutput, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import type { Renderer } from '../engine/renderer';
 import { disposeModel, spawnModel, type Model } from '../engine/models';
-import { CUSTOM, ownTrainer, savedLook, spawnTrainer, trainerFor, type TrainerBody } from './trainer';
+import { CUSTOM, ownTrainer, peerTrainer, savedLook, spawnTrainer, trainerFor, type TrainerBody } from './trainer';
 import { lookKey } from '../avatar/look';
 
 /* Team shots: a trainer with their team posed round them like the official group art, live in 3D on the menus.
@@ -30,6 +30,8 @@ export interface TeamShotOpts {
    *  the battle's trainerFor: a Masters trainer of that name, a Let's Go character of that name such as Blue, else one
    *  picked from it), or nothing for the team alone */
   trainer?: string | null;
+  /** with trainer 'custom': this look (an online opponent's, za-theme.js NET) instead of the player's saved one */
+  look?: unknown;
   /** species ids (or names), up to six, in team order */
   team?: string[];
   /** the group faces left: the foe's shot, on the right of the screen */
@@ -471,8 +473,9 @@ export class TeamShots {
   /** The trainer's body key: '' for none, 'T:<id>' for a Masters trainer or a Let's Go character ('T:lgpe:blue'),
    *  'T:custom:<look>' for the player's own. A name resolves as in the battle (trainerFor); the foe's shot keeps off the
    *  player's own pick, as the battle does (the player picks Red, Champion Red stands in as his Let's Go self). */
-  private trainerKey(s: Slot, id: string | null | undefined, now: number, foe: boolean) {
+  private trainerKey(s: Slot, id: string | null | undefined, now: number, foe: boolean, look?: unknown) {
     if (!id) return '';
+    if (id === CUSTOM && look !== undefined) return 'T:' + peerTrainer(CUSTOM, look);   // an online opponent's own look
     if (id === CUSTOM) {
       // the saved look, read twice a second (the creator can change it while a shot shows)
       if (now - s.lookAt > 500 || !s.lookK) { s.lookAt = now; const L = savedLook(); s.lookK = L ? lookKey(L) : 'default'; }
@@ -539,7 +542,7 @@ export class TeamShots {
     if (s.target(pw, ph)) s.stale = true;
 
     // ---- the bodies this frame wants: the trainer, then the team; loads for the missing, retries for the failed
-    const tk = this.trainerKey(s, o.trainer, now, !!o.mirror);
+    const tk = this.trainerKey(s, o.trainer, now, !!o.mirror, o.look);
     const want = [...(tk ? [tk] : []), ...(o.team ?? []).slice(0, 6).map(toId).filter(Boolean)];
     const free = new Set(s.bank), picked: Body[] = [];
     let missing = 0;

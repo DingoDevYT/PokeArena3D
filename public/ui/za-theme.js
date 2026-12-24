@@ -42,7 +42,6 @@ const ZA = {
   fD: px => `${px}px ZADisp, Bungee, sans-serif`,         // wide caps: headers, tabs, card titles, pennants, the primary bar's label
   fB: px => `${px}px ZABody, Silkscreen, sans-serif`,     // labels, names, values, prompts, the description
   fBR: px => `${px}px ZABodyR, "ZA Body", sans-serif`,    // sentences: card bodies, helper lines, fine print
-  fS: (px, med) => `${px}px ${med ? 'ZASplashMed' : 'ZASplash'}, "Arial Narrow", sans-serif`,   // retired: the old condensed splash face, for zaSplash only (X deletes both)
   // ---- motion (§1.7)
   c01: x => Math.max(0, Math.min(1, x)),
   ease: x => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3),                                                     // easeOutCubic: entrances
@@ -52,14 +51,11 @@ const ZA = {
   breathe: (t, period) => 0.5 - 0.5 * Math.cos(t * 2 * Math.PI / period),                                         // idle loops, 0..1..0
   calm: !!(_zaRM && _zaRM.matches),                                                                                // prefers-reduced-motion
   // ---- per-frame state
-  track: 0, desc: '', descNow: '', backFn: null, backL: null,   // backL: Back's left edge, last frame (the prompts end 24u before it)
-  // ---- retired (§1.2 "Retired"): aliases only, so code that is not rebuilt yet already shows the new palette. X deletes them.
-  // cyan becomes the idle-value tone, not the accent: #1fd9ff is only ever the one primary bar (§1.2: never headings, labels, rails)
-  cyan: '#bfefff', pink: '#dc5f6f', mute: 'rgba(255,255,255,0.7)', line: 'rgba(255,255,255,0.28)',
+  track: 0, descNow: '', backL: null,   // backL: Back's left edge, last frame (the prompts end 24u before it)
 };
 if (_zaRM && _zaRM.addEventListener) _zaRM.addEventListener('change', e => { ZA.calm = e.matches; });
 window.ZA = ZA;   // a top-level const is not a window property: src/ reads the tokens from here
-if (document.fonts) for (const f of ['800 20px Bungee', '700 20px Silkscreen', '500 20px "ZA Body"', '20px ZASplash']) document.fonts.load(f).catch(() => {});
+if (document.fonts) for (const f of ['800 20px Bungee', '700 20px Silkscreen', '500 20px "ZA Body"']) document.fonts.load(f).catch(() => {});
 
 // ================================================================ icons ================================================================
 // Every glyph in the UI comes from a real icon set, copied by tools/src/icons-src/build-icons.mjs into assets/ui/icons/ as white-glyph SVGs:
@@ -95,12 +91,12 @@ const ZI = (() => {
   return api;
 })();
 window.ZA_ICONS = ZI;   // ZA_ICONS.draw(ctx, 'ph-eye', x, y, size, '#fff', alpha) for any other canvas code (e.g. the 3D overlay)
-ZI.preload(['house', 'clock', 'user', 'users-three', 'gear', 'gift', 'medal', 'globe', 'game-controller', 'mouse-simple', 'mouse-left-click', 'mouse-right-click', 'mouse-scroll', 'list', 'caret-left', 'caret-right', 'arrow-fat-up', 'arrow-fat-down', 'sword', 'horse', 'chat-circle-dots', 'arrow-elbow-down-left', 'arrow-fat-line-up', 'arrow-line-right', 'backspace', 'arrows-out-cardinal', 'squares-four', 'trophy', 'list-bullets', 'eye', 'crosshair', 'pencil-simple', 'trash', 'x', 'caret-up', 'caret-down', 'plus', 'check', 'star', 'copy', 'clipboard-text', 'arrow-left', 'link', 'crown-simple', 'magnifying-glass', 'funnel', 'sort-ascending', 'sort-descending'].map(n => 'ph-' + n)
-  .concat(['dodging', 'cycle', 'dna1', 'flame', 'snowflake-1', 'lightning-frequency', 'poison-bottle', 'poison-cloud', 'night-sleep', 'spiral-bloom', 'eye-target'].map(n => 'gi-' + n))
+ZI.preload(['house', 'user', 'users-three', 'gear', 'gift', 'globe', 'game-controller', 'mouse-simple', 'mouse-left-click', 'list', 'caret-left', 'caret-right', 'arrow-fat-up', 'arrow-fat-down', 'sword', 'horse', 'chat-circle-dots', 'arrow-elbow-down-left', 'arrow-fat-line-up', 'backspace', 'arrows-out-cardinal', 'squares-four', 'trophy', 'list-bullets', 'eye', 'crosshair', 'pencil-simple', 'trash', 'x', 'caret-up', 'caret-down', 'plus', 'check', 'star', 'copy', 'clipboard-text', 'arrow-left', 'link', 'crown-simple', 'magnifying-glass', 'funnel', 'sort-ascending', 'sort-descending'].map(n => 'ph-' + n)
+  .concat(['dodging', 'cycle', 'dna1', 'flame', 'snowflake-1', 'lightning-frequency', 'poison-bottle', 'poison-cloud', 'night-sleep', 'spiral-bloom'].map(n => 'gi-' + n))
   .concat(['bug', 'dark', 'dragon', 'electric', 'fairy', 'fighting', 'fire', 'flying', 'ghost', 'grass', 'ground', 'ice', 'normal', 'poison', 'psychic', 'rock', 'steel', 'water'].map(n => 'type-' + n))
-  // K1.1 (VISUAL-PLAN §1.9): 27 bold and 23 fill glyphs
-  .concat('shuffle sun cloud-rain wind snowflake star-four target yin-yang warning-circle dots-six-vertical keyboard speaker-high speaker-slash monitor corners-out person identification-card lock-key lock-simple wifi-slash arrows-down-up scroll arrow-up arrow-down arrow-right timer pause'.split(' ').map(n => 'ph-' + n))
-  .concat('identification-card users-three gear-six play scroll heart music-notes person-simple-run tree cube star text-aa code globe-hemisphere-west lock-key wifi-slash keyboard game-controller speaker-high monitor person check-circle warning-circle'.split(' ').map(n => 'ph-fill-' + n)));
+  // K1.1 (VISUAL-PLAN §1.9): the bold and fill glyphs the kit draws (X dropped the ones nothing draws)
+  .concat('shuffle sun cloud-rain wind snowflake star-four target yin-yang warning-circle keyboard speaker-high speaker-slash monitor corners-out person identification-card lock-simple arrows-down-up scroll arrow-up arrow-down arrow-right timer pause'.split(' ').map(n => 'ph-' + n))
+  .concat('identification-card users-three gear-six play scroll heart music-notes person-simple-run tree cube star text-aa code globe-hemisphere-west lock-key wifi-slash game-controller speaker-high person'.split(' ').map(n => 'ph-fill-' + n)));
 const ZA_STATUS_ICON = { BRN: 'gi-flame', PAR: 'gi-lightning-frequency', PSN: 'gi-poison-bottle', TOX: 'gi-poison-cloud', SLP: 'gi-night-sleep', FRZ: 'gi-snowflake-1', CNF: 'gi-spiral-bloom' };
 const zaTypeKey = t => (typeof t === 'string' && TYPE_COLOR[t[0].toUpperCase() + t.slice(1).toLowerCase()]) ? t.toLowerCase() : null;
 // round type badge: type-coloured disc, thin white rim, white type glyph (the Z-A type icon)
@@ -203,7 +199,7 @@ icon = function (name, x, y, h = 32, align = 'center') {
 // ---------- colour remap: the originals hard-code a yellow/pastel palette; translate it once, at the draw call ----------
 // Their yellow accent becomes Z-A's white (a selected fill), the value tone (text) or a white ring (an "in use" stroke), never the accent.
 const _zaMapCache = new Map();
-const ZA_TEXT = { '#ffde3b': ZA.val, '#ffe36b': ZA.gold, '#7be07b': '#7cf0a4', '#7fd0e8': ZA.val, '#ffe7a8': '#d8fbff', '#9ab': ZA.mute, '#aab4c8': '#c3d6e8', '#ccd': '#d4e6fa', '#9aa6c0': ZA.mute, '#ff9a9a': '#ffb3bd', '#bfe8ff': '#c8f4ff', '#cde': '#d8eaff', '#9cf': ZA.val, '#ffd0d0': '#ffd6de', '#bcd': '#c0d6f0', '#9f9': '#7cf0a4', '#fc9': ZA.gold };
+const ZA_TEXT = { '#ffde3b': ZA.val, '#ffe36b': ZA.gold, '#7be07b': '#7cf0a4', '#7fd0e8': ZA.val, '#ffe7a8': '#d8fbff', '#9ab': 'rgba(255,255,255,0.7)', '#aab4c8': '#c3d6e8', '#ccd': '#d4e6fa', '#9aa6c0': 'rgba(255,255,255,0.7)', '#ff9a9a': '#ffb3bd', '#bfe8ff': '#c8f4ff', '#cde': '#d8eaff', '#9cf': ZA.val, '#ffd0d0': '#ffd6de', '#bcd': '#c0d6f0', '#9f9': '#7cf0a4', '#fc9': ZA.gold };
 const ZA_FILL = { '#ffde3b': '#ffffff', '#f08a8a': ZA.foe, '#7fd0e8': '#37b8f0', '#b9d3f0': '#12407a', '#22252b': '#06204a', '#5ad25a': '#2fcf86', '#5ad26b': '#2fcf86', '#3a7bd5': '#2f78f0', '#c0392b': ZA.foeD, '#1c1f26': '#07254f', '#13151a': '#051a3a', '#111': '#06204a', '#2b3340': '#0e3466', '#8e2a24': ZA.foeD, '#b0372e': ZA.foe, '#e03a2e': ZA.foe };
 const ZA_STROKE = { '#ffde3b': '#ffffff', '#ffcf3f': '#ffffff', '#cfe3ff': '#cfe9ff', '#7be07b': '#7cf0a4', '#7fd0e8': '#cfe9ff', '#555': '#35557f', '#2a2010': '#06204a', '#ff9a9a': '#ffb3bd' };
 function zaMap(c, tbl) {
@@ -252,16 +248,6 @@ text = function (s, x, y, size = 16, color = '#fff', align = 'left', stroke = '#
   ctx.fillStyle = zaMap(color, ZA_TEXT); ctx.fillText(s, x, y);
   if (ZA.track) ctx.letterSpacing = '0px';
 };
-// The old splash titles (PAUSED, VICTORY, the title wordmark, the 3D trainer's name) until K1.1's zaHollowText replaces this: the same
-// condensed face, so the title's width measurement holds, but no outline and no glow (§1.5, §4.1 check 4). Display text over art gets the
-// §1.5 soft shadow instead; a caller that turned the outline off (a label on a solid pill: the title's "3D") gets none. o.glow is ignored.
-function zaSplash(s, x, y, size, o = {}) {
-  const u = zaC() ? 1 : zaFrame().u, bare = typeof o.outline === 'string' && /,\s*0\)$/.test(o.outline);
-  ctx.save(); ctx.font = ZA.fS(size, o.med); ctx.textAlign = o.align || 'center'; ctx.textBaseline = 'middle';
-  ctx.letterSpacing = (o.track ?? size * 0.03) + 'px';
-  if (!bare) { ctx.shadowColor = 'rgba(1,22,51,0.55)'; ctx.shadowBlur = Math.min(20 * u, Math.max(6 * u, size * 0.12)); ctx.shadowOffsetY = Math.min(5 * u, Math.max(3 * u, size * 0.04)); }
-  ctx.fillStyle = o.color || '#fff'; ctx.fillText(zaPk(s), x, y); ctx.restore();
-}
 const ZA_HEAD = [[/setting/i, 'gear'], [/pause/i, 'pause'], [/credit/i, 'scroll'], [/setup|battle|fight/i, 'sword'], [/profile|trainer|name/i, 'user'], [/team|party|box/i, 'users-three'], [/online|lobby|host|join|room/i, 'globe'], [/control/i, 'game-controller'], [/result|rank|win/i, 'trophy'], [/menu/i, 'house']];
 // Screen header (VISUAL-PLAN §2.3, visual-front §2.4): a 30u glyph hanging in the margin at (64, 55), no ring; the title in the wide
 // display caps from the content edge x 96 (or x0), tracked 3.6u, with the soft header glow and no stroke. icon overrides the ZA_HEAD lookup.
@@ -449,7 +435,7 @@ hudChip = function (x, y, label, color, h = 22) {   // small rounded tag; type /
   if (sm) w += id * 0.8 + ctx.measureText(tail).width + gap * 1.5 - h * 0.2;
   zaRR(x, y, w, h, h * 0.36); ctx.fillStyle = color; ctx.fill();   // no rim: no borders (VISUAL-PLAN §2.2)
   let tx = x + h * 0.45;
-  if (ty) { zaTypeBadge(ty, x + h * 0.1 + id / 2 + 1, y + h / 2, id, false); ctx.fillStyle = 'rgba(0,0,0,0.0)'; tx = x + h * 0.1 + id + gap + 1; }
+  if (ty) { zaTypeBadge(ty, x + h * 0.1 + id / 2 + 1, y + h / 2, id, false); tx = x + h * 0.1 + id + gap + 1; }
   else if (st) { ZI.draw(ctx, st, x + h * 0.1 + id / 2 + 1, y + h / 2, id * 0.9); tx = x + h * 0.1 + id + gap + 1; }
   ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, tx, y + h / 2 + 1);
   if (sm) { const ax = tx + ctx.measureText(txt).width + gap + id * 0.35; ZI.draw(ctx, up ? 'ph-arrow-fat-up' : 'ph-arrow-fat-down', ax, y + h / 2, id * 0.8, '#fff'); ctx.fillStyle = '#fff'; ctx.fillText(tail, ax + id * 0.4 + gap * 0.5, y + h / 2 + 1); }
@@ -491,7 +477,7 @@ function zaMiniBall(x, y, r, out, cur) {
   ctx.lineWidth = Math.max(1, r * 0.2); ctx.strokeStyle = '#0b1530';
   ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.stroke();
   ctx.beginPath(); ctx.arc(x, y, r * 0.32, 0, 6.283); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.stroke();
-  if (cur) { ctx.lineWidth = Math.max(1.5, r * 0.25); ctx.strokeStyle = ZA.cyan; ctx.beginPath(); ctx.arc(x, y, r + 2.5, 0, 6.283); ctx.stroke(); }
+  if (cur) { ctx.lineWidth = Math.max(1.5, r * 0.25); ctx.strokeStyle = ZA.val; ctx.beginPath(); ctx.arc(x, y, r + 2.5, 0, 6.283); ctx.stroke(); }
   ctx.restore();
 }
 // a faint Poke Ball outline: a tile whose picture is still loading reads as loading, not as a missing Pokemon
@@ -1085,7 +1071,9 @@ function zaLinkTile(x, y, w, h, o, u) {
     ctx.save(); ctx.globalAlpha *= 0.95 * lit; ctx.translate(x, y); zaRR(0, 0, w, h, r); ctx.fillStyle = zaGrad('ltL' + Math.round(h), () => { const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, ZA.litA); g.addColorStop(1, ZA.litB); return g; }); ctx.fill();
     ctx.fillStyle = zaGrad('ltB' + Math.round(w), () => { const g = ctx.createLinearGradient(0, 0, w * 0.6, 0); g.addColorStop(0, 'rgba(3,16,40,0.4)'); g.addColorStop(1, 'rgba(3,16,40,0)'); return g; }); ctx.fill(); ctx.restore();
   }
-  if (o.glyph) { ctx.save(); zaRR(x, y, w, h, r); ctx.clip(); ZI.draw(ctx, o.glyph, x + w - 0.42 * h - 6 * u * lit + (o.gdx || 0), y + 0.58 * h, h, '#fff', 0.26 + 0.16 * lit); ctx.restore(); }
+  // o.bust: a trainer bust in the glyph's place, standing on the tile's foot and cut by its top (Adventure: your own trainer)
+  if (o.bust) { ctx.save(); zaRR(x, y, w, h, r); ctx.clip(); zaBust(o.bust, x + w - 0.62 * h - 6 * u * lit + (o.gdx || 0), y + h + 0.08 * h, 1.5 * h, 'l', 0.82 + 0.18 * lit); ctx.restore(); }
+  else if (o.glyph) { ctx.save(); zaRR(x, y, w, h, r); ctx.clip(); ZI.draw(ctx, o.glyph, x + w - 0.42 * h - 6 * u * lit + (o.gdx || 0), y + 0.58 * h, h, '#fff', 0.26 + 0.16 * lit); ctx.restore(); }
   ctx.save(); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px'; ctx.fillStyle = '#fff';
   ctx.font = ZA.fB(26 * u); ctx.fillText(zaFit(zaPk(o.label || ''), w - 48 * u - 0.6 * h), x + 24 * u, y + h / 2 - (o.sub ? 11 * u : 0) + u);
   if (o.sub) { ctx.font = ZA.fBR(18 * u); ctx.globalAlpha *= 0.65 + 0.35 * lit; ctx.fillText(zaFit(zaPk(o.sub), w - 48 * u - 0.6 * h), x + 24 * u, y + h / 2 + 17 * u); }
@@ -1245,8 +1233,8 @@ function zaCard(x, y, w, h, on, title, sub, avatarId, monId, monId2) {
   if (im) { const sz = w * 0.74; ctx.drawImage(im, 0, 0, im.naturalWidth, im.naturalHeight, w * 0.2, h * 0.7 - sz * 0.7, sz, sz); }
   ctx.fillStyle = zaGrad('cs' + +on + k, () => { const g = ctx.createLinearGradient(0, h * 0.6, 0, h); g.addColorStop(0, 'rgba(3,16,40,0)'); g.addColorStop(1, `rgba(3,16,40,${on ? 0.7 : 0.55})`); return g; });
   ctx.fillRect(0, h * 0.6, w, h * 0.4);   // the titles' backing (front §4c)
-  const ts = Math.min(h * 0.12, w * 0.2);   // the old splash face until F.P1, with zaSplash's soft shadow, baked
-  zaTextB(title, w / 2, h * 0.84, { font: ZA.fS(ts), color: '#fff', align: 'center', track: ts * 0.03, sh: ['rgba(1,22,51,0.55)', Math.min(20 * u, Math.max(6 * u, ts * 0.12)), Math.min(5 * u, Math.max(3 * u, ts * 0.04))] });
+  const ts = Math.min(h * 0.1, w * 0.17);   // the display caps (X: the condensed splash face is gone), the soft shadow baked
+  zaTextB(title, w / 2, h * 0.84, { font: ZA.fD(ts), color: '#fff', align: 'center', track: ts * 0.06, sh:['rgba(1,22,51,0.55)', Math.min(20 * u, Math.max(6 * u, ts * 0.12)), Math.min(5 * u, Math.max(3 * u, ts * 0.04))] });
   ZA.track = 3; text(sub, w / 2, h * 0.93, Math.max(10, w * 0.04), on ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.7)', 'center', null); ZA.track = 0;
   ctx.restore();
 }
@@ -1259,7 +1247,7 @@ MenuScene.layout = function () {
 function zaMenuCompact() {
   bgFill(); zaHeader('MAIN MENU'); const L = this.layout(), items = this.items(), st = this.st, s = L.s, now = zaUiNow();
   if (st._cn !== ZA.sceneN) { st._cn = ZA.sceneN; st._cborn = now; }
-  if (st.sel > 4) st.sel = 0;
+  if (!items[st.sel]) st.sel = 0;
   const cards = [['BATTLE', 'VS A CPU TRAINER', profileAvatar(), 'charizard', 'pikachu'], ['ONLINE', 'PLAY OTHER PLAYERS', 'blue', 'lapras', 'gyarados']];
   // entrances: alpha with a short slide; reduced motion (ZA.calm): a 120 ms fade, no slide (VISUAL-PLAN §1.7)
   const E = (d, dur) => { const T = now - st._cborn - d; return ZA.calm ? ZA.c01(T / 120) : ZA.ease(T / dur); };
@@ -1271,10 +1259,10 @@ function zaMenuCompact() {
     ctx.save(); ctx.globalAlpha *= a; ctx.translate(0, ZA.calm ? 0 : (1 - a) * 30); zaCard(x, L.top, L.cw, L.ch, st.sel === i, c[0], c[1], cleanAvatar(c[2]) || AVATAR_DEFAULT, c[3], c[4]); ctx.restore();
     if (st.sel === i) cur = [x + L.cw / 2, L.top + 10, 'down', a];
   });
-  const bh = (L.ch - 2 * 14 * s) / 3, F = zaFrame(), u = zaC() ? 1 : F.u, r = 20 * F.u;
+  const rows = ZA_MENU_ROWS.filter(i => items[i]), gap = 10 * s, bh = (L.ch - (rows.length - 1) * gap) / rows.length, F = zaFrame(), u = zaC() ? 1 : F.u, r = Math.min(20 * F.u, bh * 0.3);
   const tsh = ['rgba(1,22,51,0.45)', 6 * u, 0];   // front §4c's tile text shadow, baked (zaTextB)
-  [2, 3, 4].forEach((i, k) => {
-    const y = L.top + k * (bh + 14 * s), on = st.sel === i, a = E(160 + k * 70, 300), it = items[i];
+  rows.forEach((i, k) => {
+    const y = L.top + k * (bh + gap), on = st.sel === i, a = E(160 + k * 70, 300), it = items[i];
     const val = it.sub || '';
     hot(L.lx, y, L.lw, bh, { hover: () => st.sel = i, click: () => { st.sel = i; zaMenuPick(this, i); } });
     if (on) cur = [L.lx + 8, y + bh / 2, 'right', a];
@@ -1286,7 +1274,9 @@ function zaMenuCompact() {
     let tf = ZA.slab; if (on) { tf = zaGrad('tl' + L.lw + 'x' + bh, () => { const g = ctx.createLinearGradient(0, 0, 0, bh); g.addColorStop(0, ZA.litA); g.addColorStop(1, ZA.litB); return g; }); ctx.globalAlpha *= 0.95; }
     zaGlass(0, 0, L.lw, bh, { r, fill: tf }); ctx.globalAlpha = a0 * a;
     if (on) { zaRR(0, 0, L.lw, bh, r); ctx.fillStyle = zaGrad('tb' + L.lw, () => { const g = ctx.createLinearGradient(0, 0, L.lw * 0.6, 0); g.addColorStop(0, 'rgba(3,16,40,0.4)'); g.addColorStop(1, 'rgba(3,16,40,0)'); return g; }); ctx.fill(); }
-    ctx.save(); zaRR(0, 0, L.lw, bh, r); ctx.clip(); ZI.draw(ctx, ZA_TILE_GLYPH[i], L.lw - bh * 0.42, bh * 0.58, bh, '#fff', on ? 0.42 : 0.26); ctx.restore();   // fill glyphs cropped by the tile (front §4c)
+    ctx.save(); zaRR(0, 0, L.lw, bh, r); ctx.clip();   // fill glyphs cropped by the tile (front §4c); Adventure wears your bust
+    if (i === ZA_MENU_ADV) zaBust(zaBustSrc('me'), L.lw - bh * 0.62, bh * 1.08, bh * 1.5, 'l', on ? 1 : 0.82); else ZI.draw(ctx, ZA_TILE_GLYPH[i], L.lw - bh * 0.42, bh * 0.58, bh, '#fff', on ? 0.42 : 0.26);
+    ctx.restore();
     zaTextB(it.label, 26 * s, bh / 2 - (val ? 10 * s : 0), { font: ZA.fB(Math.max(14, 23 * s)), color: '#fff', sh: tsh });
     if (val) zaTextB(val, 26 * s, bh / 2 + 18 * s, { font: ZA.fB(Math.max(11, 15 * s)), color: on ? '#fff' : 'rgba(255,255,255,0.75)', sh: tsh });
     ctx.restore();
@@ -1343,7 +1333,7 @@ const ZA_CREDITS = [
     'Pok\u00E9mon type icons by duiker101. Item icons from PokeSprite (msikma).',
     'Key prompts: Input Prompts Pixel by Kenney (CC0).'] },
   { name: 'Fonts', tag: 'OFL', glyph: 'ph-fill-text-aa', foot: 'SIL Open Font License 1.1', lines: [
-    'M PLUS Rounded 1c and Barlow, both under the SIL Open Font License.'] },
+    'M PLUS Rounded 1c, under the SIL Open Font License.'] },
   { name: 'Built with', tag: 'MIT \u00B7 APACHE', glyph: 'ph-fill-code', foot: 'threejs.org \u00B7 peerjs.com \u00B7 pokemonshowdown.com', lines: [
     'three.js, three.quarks and PeerJS (MIT).',
     'Battle data from Pok\u00E9mon Showdown, through @pkmn/dex (MIT).',
@@ -1573,11 +1563,14 @@ const ZA_FAN = 'Fan-made and non-commercial. Pok\u00E9mon \u00A9 Nintendo / Crea
 }
 
 // ---- the main menu as Z-A's Link Play hub (PLAN F.P1; visual-front §4c-4d; za_za-clubmenu.jpg) ----
-// On the 1536×864 frame: two hero cards 422×528 at x 96 and 540, y 180, their art breaking out of the top edge; three tiles 452×157 at
-// x 988 (rows 180 / 366 / 551) with filled glyphs cropped by their edges; the Quick battle news bar over the tiles (only once a fight
-// has saved a setup); the brand lockup as the header; the description on 754 and Back on 830. Lit and unlit differ by fill alone, nothing
-// scales on selection, one lime cursor. Phones keep zaMenuCompact.
-const ZA_MENU = { cardX: [96, 540], cardY: 180, cardW: 422, cardH: 528, tileX: 988, tileW: 452, tileH: 157, tileY: [180, 366, 551], qb: [1118, 115, 322, 41] };
+// On the 1536×864 frame: two hero cards 422×528 at x 96 and 540, y 180, their art breaking out of the top edge; four tiles 452×122 at
+// x 988 (rows 180 / 315 / 451 / 586: Adventure, Profile, Team Builder, Settings) with filled glyphs (Adventure: your bust) cropped by
+// their edges; the Quick battle news bar over the tiles (only once a fight has saved a setup); the brand lockup as the header; the
+// description on 754 and Back on 830. Lit and unlit differ by fill alone, nothing scales on selection, one lime cursor. Phones keep
+// zaMenuCompact. Items: ui.js's five, then Adventure (5), then Quick battle (6, when there is one)
+const ZA_MENU = { cardX: [96, 540], cardY: 180, cardW: 422, cardH: 528, tileX: 988, tileW: 452, tileH: 122, tileY: [180, 315, 451, 586], qb: [1118, 115, 322, 41] };
+const ZA_MENU_ROWS = [5, 2, 3, 4];   // the tile column, top to bottom, as item indices
+const ZA_MENU_ADV = 5;
 // card art, back to front: the hero Pokémon (breaks the top), the trainer bust (cut by the card's foot), the partner (never over the
 // trainer's face). Boxes in card units: x, y the top-left as fractions of w and h, s the side as a fraction of w (front §4c, tuned
 // against captures: the trainers face into the card, the partners sit at their shoulder)
@@ -1585,7 +1578,7 @@ const ZA_MENU_CARDS = [
   { title: ['CPU', 'BATTLES'], sub: () => `VS ${TRAINERS.length} TRAINERS`, art: [{ mon: 'charizard', x: 0.30, y: -0.25, s: 0.92 }, { trainer: 'me', x: -0.06, y: 0.255, s: 0.94 }, { mon: 'pikachu', x: 0.63, y: 0.48, s: 0.36 }] },
   { title: ['ONLINE', 'BATTLES'], sub: () => 'PUBLIC LOBBY \u00B7 PRIVATE CODE', art: [{ mon: 'gyarados', x: 0.20, y: -0.13, s: 0.96 }, { trainer: 'blue', x: 0.12, y: 0.255, s: 0.94, flip: true }, { mon: 'lapras', x: -0.05, y: 0.49, s: 0.42 }] },
 ];
-const ZA_TILE_GLYPH = { 2: 'ph-fill-identification-card', 3: 'ph-fill-users-three', 4: 'ph-fill-gear-six' };
+const ZA_TILE_GLYPH = { 2: 'ph-fill-identification-card', 3: 'ph-fill-users-three', 4: 'ph-fill-gear-six', 5: 'ph-fill-tree' };
 // the header each item opens, for the handoff (premium D4): the child's zaHeader travels from the item's label to (96, 55)
 const ZA_MENU_HEAD = ['BATTLE SETUP', 'PLAY ONLINE', 'PROFILE', 'TEAMS', 'SETTINGS'];
 // Quick battle (flow R11): the saved setup, read once per visit (no storage read per frame). null until a fight has saved one (§6 Q11)
@@ -1613,6 +1606,8 @@ function zaQuickBattle() {
     it[0].desc = 'Fight a CPU trainer in a real-time arena battle.'; it[1].desc = 'Battle other players with a public lobby or a private code.';
     it[2].sub = zaYouName() || 'Set your name'; it[2].desc = 'Your name, portrait and 3D trainer.';   // no "Profile / You" (flow F21, R18)
     it[3].desc = 'Build and edit your teams of six.'; it[4].desc = 'Camera, audio, controls and credits.';
+    it.push({ label: 'Adventure', sub: 'Cirra', desc: 'Set out as your own trainer: walk Cirra, meet its people and battle along the way.',
+      act: () => { if (window.R3D && R3D.adventure && typeof R3D.adventure.start === 'function') R3D.adventure.start(); else { zaToast('Adventure is still loading.'); zaSfx('deny'); } } });
     const q = !zaC() && zaQuickInfo();
     if (q) it.push({ label: 'Quick battle', sub: `vs ${q.tr.name}`, desc: `vs ${q.tr.title} ${q.tr.name} \u00B7 ${q.tier} \u00B7 ${q.ar}. Your last setup, straight into the fight.`, act: zaQuickBattle });
     return it;
@@ -1622,7 +1617,8 @@ function zaQuickBattle() {
 function zaMenuLabel(i, it) {
   const F = zaFrame(), u = F.u;
   if (i <= 1) return { x: F.X(ZA_MENU.cardX[i] + 211), y: F.Y(180 + 528 - 74), size: 36 * u };
-  if (i <= 4) return { x: F.X(988 + 24) + zaW(zaPk(it.label), ZA.fB(26 * u)) / 2, y: F.Y(ZA_MENU.tileY[i - 2] + 78.5 - (it.sub ? 11 : 0)), size: 26 * u };
+  const k = ZA_MENU_ROWS.indexOf(i);
+  if (k >= 0) return { x: F.X(988 + 24) + zaW(zaPk(it.label), ZA.fB(26 * u)) / 2, y: F.Y(ZA_MENU.tileY[k] + ZA_MENU.tileH / 2 - (it.sub ? 11 : 0)), size: 26 * u };
   return null;
 }
 // confirm an item: the press dip (0.97, 120 ms), the exit (§2.5), then its act with the header handoff written as the child arrives
@@ -1638,14 +1634,14 @@ const zaMenuBack = st => zaMenuGo(st, () => { ZA.from = 'menu'; setScene(TitleSc
 // moves; a fresh press against an edge denies (ui-code #23)
 MenuScene.update = function () {
   const st = this.st; if (st.leave) return;
-  const items = this.items(), qb = items.length > 5 ? 5 : -1, d = INPUT.menu, s0 = st.sel;
-  if (st.sel > 4 && qb < 0) st.sel = 0;
-  if (!(st.row >= 2 && st.row <= 4)) st.row = 2;
+  const items = this.items(), qb = items.length > ZA_MENU_ADV + 1 ? ZA_MENU_ADV + 1 : -1, d = INPUT.menu, s0 = st.sel, R = ZA_MENU_ROWS, k = R.indexOf(st.sel);
+  if (!items[st.sel]) st.sel = 0;
+  if (!R.includes(st.row)) st.row = R[0];
   if (d === 'left') st.sel = st.sel <= 1 ? 0 : 1;
   else if (d === 'right') st.sel = st.sel === 0 ? 1 : st.sel === 1 ? st.row : st.sel;
-  else if (d === 'up') st.sel = st.sel === 2 && qb > 0 ? qb : st.sel === 3 || st.sel === 4 ? st.sel - 1 : st.sel;
-  else if (d === 'down') st.sel = st.sel === qb ? 2 : st.sel === 2 || st.sel === 3 ? st.sel + 1 : st.sel;
-  if (st.sel >= 2 && st.sel <= 4) st.row = st.sel;
+  else if (d === 'up') st.sel = k === 0 && qb > 0 ? qb : k > 0 ? R[k - 1] : st.sel;
+  else if (d === 'down') st.sel = st.sel === qb ? R[0] : k >= 0 && k < R.length - 1 ? R[k + 1] : st.sel;
+  if (R.includes(st.sel)) st.row = st.sel;
   if (d) { if (st.sel !== s0) zaSfx('move'); else if (INPUT.menuFresh) zaSfx('deny'); }
   if (okHit()) zaMenuPick(this, st.sel);
   else if (qb > 0 && (INPUT.hit('X') || INPUT.hit('MEGA'))) zaMenuPick(this, qb);   // F / pad X from anywhere on the menu
@@ -1656,12 +1652,12 @@ MenuScene.draw = function () {
   if (zaC()) return zaMenuCompact.call(this);
   const F = zaFrame(), u = F.u, st = this.st, items = this.items(), V = zaVisit(st), E = V.E, T = V.T, un = V.now, calm = ZA.calm;
   if (st._fn !== ZA.sceneN) { st._fn = ZA.sceneN; st.fromTitle = ZA.from === 'title'; ZA.from = null; st.lit = []; st.press = null; st.cur = null; st.dI = -1; }
-  const qb = items.length > 5 ? 5 : -1; if (st.sel > 4 && qb < 0) st.sel = 0;
+  const qb = items.length > ZA_MENU_ADV + 1 ? ZA_MENU_ADV + 1 : -1; if (!items[st.sel]) st.sel = 0;
   const sel = st.sel, X = F.X, Y = F.Y, M = ZA_MENU;
   // pops (§1.7 art): easeOutBack(1.2) from its delay; the Back entrance, reduced motion and a hurried entrance go straight to E
   const pop = (d, dur) => calm || V.back ? E(d, dur) : Math.max(V.k, ZA.eBack(ZA.c01((T - d) / dur), 1.2));
   const kd = 1 - Math.exp(-zaDt() / 0.06);
-  for (let i = 0; i < 6; i++) { const t = i === sel ? 1 : 0; st.lit[i] = calm ? t : (st.lit[i] || 0) + (t - (st.lit[i] || 0)) * kd; }
+  for (let i = 0; i < items.length; i++) { const t = i === sel ? 1 : 0; st.lit[i] = calm ? t : (st.lit[i] || 0) + (t - (st.lit[i] || 0)) * kd; }
   const dip = i => { if (!st.press || st.press.i !== i) return 1; return 1 - 0.03 * Math.sin(Math.PI * ZA.c01((un - st.press.t0) / 120)); };
   bgFill();
   // the header lockup (zaLogo k 0.4). Arriving from the title it is already in place (the logo has just morphed into it); on Back it stays
@@ -1690,14 +1686,14 @@ MenuScene.draw = function () {
     ctx.restore();
   }
   // ---- the tile column
-  for (let k = 0; k < 3; k++) {
-    const i = k + 2, it = items[i], x = X(M.tileX), y = Y(M.tileY[k]), w = M.tileW * u, h = M.tileH * u, ta = E(0.15 + 0.06 * k, 0.28);
+  ZA_MENU_ROWS.forEach((i, k) => {
+    const it = items[i], x = X(M.tileX), y = Y(M.tileY[k]), w = M.tileW * u, h = M.tileH * u, ta = E(0.15 + 0.06 * k, 0.28); if (!it) return;
     hot(x, y, w, h, { hover: () => { if (!st.leave) st.sel = i; }, click: () => zaMenuPick(this, i) });
     ctx.save(); ctx.globalAlpha *= ta; if (!calm) ctx.translate((1 - ta) * 40 * u, 0);
     const kk = dip(i); if (kk !== 1) { ctx.translate(x + w / 2, y + h / 2); ctx.scale(kk, kk); ctx.translate(-(x + w / 2), -(y + h / 2)); }
-    zaLinkTile(x, y, w, h, { lit: st.lit[i], glyph: ZA_TILE_GLYPH[i], label: it.label, sub: it.sub, gdx: calm ? 0 : (1 - ta) * 20 * u }, u);
+    zaLinkTile(x, y, w, h, { lit: st.lit[i], glyph: ZA_TILE_GLYPH[i], bust: i === ZA_MENU_ADV ? zaBustSrc('me') : null, label: it.label, sub: it.sub, gdx: calm ? 0 : (1 - ta) * 20 * u }, u);
     ctx.restore();
-  }
+  });
   // ---- Quick battle: the news bar (VISUAL-PLAN §2.1) with its key, only once a fight has saved a setup
   if (qb > 0) {
     const it = items[qb], x = X(M.qb[0]), y = Y(M.qb[1]), w = M.qb[2] * u, h = M.qb[3] * u, qa = E(0.12, 0.28);
@@ -1709,7 +1705,8 @@ MenuScene.draw = function () {
   // ---- the cursor: down above a card, right at a tile's or the bar's left edge. It arrives at +380 ms (§1.7); on a move it re-pops at
   // the target (140 ms easeOutBack, 6u along its axis); idle it bobs 3u
   {
-    const tg = sel <= 1 ? [X(M.cardX[sel] + 211), Y(M.cardY + 12), 'down'] : sel <= 4 ? [X(M.tileX + 12), Y(M.tileY[sel - 2] + 78.5), 'right'] : [X(M.qb[0] - 4), Y(M.qb[1] + 20.5), 'right'];
+    const row = ZA_MENU_ROWS.indexOf(sel);
+    const tg = sel <= 1 ? [X(M.cardX[sel] + 211), Y(M.cardY + 12), 'down'] : row >= 0 ? [X(M.tileX + 12), Y(M.tileY[row] + M.tileH / 2), 'right'] : [X(M.qb[0] - 4), Y(M.qb[1] + 20.5), 'right'];
     if (!st.cur || st.cur.i !== sel) st.cur = { i: sel, t0: st.cur ? un : -1e9 };
     const kc = ZA.c01((un - st.cur.t0) / 140), cp = calm ? 1 : ZA.eBack(kc), ar = pop(0.38, 0.18), along = calm ? 0 : 6 * u * (1 - ZA.ease(kc)) + 3 * u * ZA.breathe(T, 1.2);
     const cs = 45 * u * (0.6 + 0.4 * Math.min(cp, ar));
@@ -1978,9 +1975,11 @@ function zaShutterP(h, top, bot, t) {
 // { cpu?, remote?, sprite?, name? }, team: [sets, fight order], x, y, w, h (CSS px), radius, mirror }. Until it exists, or once it throws,
 // both screens keep the tiles
 const zaShotOn = () => !ZA.shotErr && !!(window.R3D && typeof R3D.teamShot === 'function');
-// the 3D trainer a side shows: trainer.ts's trainerFor (yours from STORE 'trainer3d', else the sprite's Masters id, else the name)
+// the 3D trainer a side shows: trainer.ts's trainerFor (an online opponent's own pick, p.tr3d, from NET; yours from STORE 'trainer3d';
+// else the sprite's Masters id, else the name). An opponent's 'custom' wears their look3d (zaTeamShot passes it)
 function zaShotTrainer(p) {
   const ids = ((window.R3D && R3D.trainers) || []).map(t => t.id);
+  if (p.tr3d === 'custom' || ids.includes(p.tr3d)) return p.tr3d;
   if (!p.cpu && !p.remote) { const c = STORE.get('trainer3d', ''); if (c === 'custom' || ids.includes(c)) return c; }
   const spr = String(p.sprite || '').split('/').pop().replace(/\.\w+$/, '');
   return ids.includes(spr) ? spr : p.name || null;
@@ -1988,7 +1987,8 @@ function zaShotTrainer(p) {
 function zaTeamShot(o) {
   if (!zaShotOn()) return false;
   try {
-    return !!R3D.teamShot(o.side, { trainer: zaShotTrainer(o.trainer || {}), team: (o.team || []).map(m => toId(m.species || m)), mirror: !!o.mirror,
+    const t = o.trainer || {};
+    return !!R3D.teamShot(o.side, { trainer: zaShotTrainer(t), look: t.tr3d === 'custom' ? t.look3d || null : undefined, team: (o.team || []).map(m => toId(m.species || m)), mirror: !!o.mirror,
       rect: { x: o.x, y: o.y, w: o.w, h: o.h }, radius: o.radius, bg: o.side === 'foe' ? [ZA.foeA, ZA.foeB] : [ZA.youA, ZA.youB] });
   } catch (e) { ZA.shotErr = true; console.error('[UI] R3D.teamShot failed; the tiles stand in', e); return false; }
 }
@@ -2326,7 +2326,7 @@ SetupScene.draw = function () {
 };
 profileChip = function (x, y, w, h, from) {   // phones only (the desktop's trainer card opens Profile)
   const s = S(), on = overRect(x, y, w, h);
-  zaGlass(x, y, w, h, { r: h / 2, fill: on ? 'rgba(30,110,190,0.85)' : 'rgba(5,30,80,0.55)', glow: on ? ZA.cyan : null });
+  zaGlass(x, y, w, h, { r: h / 2, fill: on ? 'rgba(30,110,190,0.85)' : 'rgba(5,30,80,0.55)', glow: on ? ZA.val : null });
   avatarTile(profileAvatar(), x + 5, y + 4, h - 8, null);
   text(profileName(), x + h + 10, y + h / 2 + 1, Math.max(11, 15 * s), '#fff', 'left', null);
   hot(x, y, w, h, { click: () => { if (from === SetupScene) zaSetupSave(SetupScene.st); ProfileScene.back = from; uiBlip(880, 0.05); setScene(ProfileScene); } });
@@ -2586,13 +2586,16 @@ LoadingScene = function (cfg) {
     others: others.length ? [0, 1, 2].map(k => others[(k * 3 + Math.floor(Math.random() * others.length)) % others.length]) : [],
     fights: Math.max(0, Number(STORE.get('fights', 0)) || 0), tip: ZA_TIPS[Math.floor(Math.random() * ZA_TIPS.length)] };
   const yn = zaYouName(), tier = cfg.cpu.tier ? zaTierName(cfg.cpu.tier).toUpperCase() : '';
+  // a guest plays side 1 (cfg.me): its own team is cfg.cpu and the host's is cfg.player (NET). The foe's trainer carries the other
+  // player's 3D pick (tr3d, look3d: zaShotTrainer)
+  const mine = cfg.me === 1 ? cfg.cpu : cfg.player, them = cfg.me === 1 ? cfg.player : cfg.cpu;
   ZA.fight = {
     online: net, arena: cfg.arena, weather: cfg.weather || '',
-    you: { side: 'you', name: yn || 'You', title: (yn || 'You').toUpperCase(), sub: ('Your team \u00B7 ' + zaLvRange(cfg.player.team)).toUpperCase(), bust: zaBustSrc(cfg.player.avatar), team: cfg.player.team,
-      trainer: { sprite: cfg.player.sprite, name: cfg.player.name } },
-    foe: { side: 'foe', name: cfg.cpu.name || 'Opponent', title: String(cfg.cpu.name || 'Opponent').toUpperCase(), sub: net ? 'ONLINE' : zaPk(tr ? tr.title : '').toUpperCase(), tag: net ? '' : tier,
-      tier: cfg.cpu.tier, bust: zaBustSrc(cfg.cpu.avatar, net ? null : cfg.cpu.sprite, tr && tr.id), team: cfg.cpu.team,
-      trainer: { cpu: !net, remote: net, sprite: cfg.cpu.sprite, name: cfg.cpu.name } },
+    you: { side: 'you', name: yn || 'You', title: (yn || 'You').toUpperCase(), sub: ('Your team \u00B7 ' + zaLvRange(mine.team)).toUpperCase(), bust: zaBustSrc(mine.avatar), team: mine.team,
+      trainer: { sprite: mine.sprite, name: mine.name } },
+    foe: { side: 'foe', name: them.name || 'Opponent', title: String(them.name || 'Opponent').toUpperCase(), sub: net ? 'ONLINE' : zaPk(tr ? tr.title : '').toUpperCase(), tag: net ? '' : tier,
+      tier: them.tier, bust: zaBustSrc(them.avatar, net ? null : them.sprite, tr && tr.id), team: them.team,
+      trainer: { cpu: !net, remote: net, sprite: them.sprite, name: them.name, tr3d: them.tr3d, look3d: them.look3d } },
   };
   sc.update = function (dt) {
     const now = zaUiNow();
@@ -2610,7 +2613,7 @@ LoadingScene = function (cfg) {
   const draw0 = function () {   // phones keep their compact layout (the shutter still closes over it)
     bgFill(); f = lerp(f, sc.frac, 0.25);   // real px, stacked from y 56 so nothing meets (the names under the cards, then the arena)
     const k = Math.min(1, VH / 390), top = 56 * k, sz = 64 * k;
-    if (cfg.player.avatar && cfg.cpu.avatar) vsCards(VW / 2, top, sz, cfg.player, cfg.cpu);
+    if (mine.avatar && them.avatar) vsCards(VW / 2, top, sz, mine, them);
     const bw = Math.min(420, VW - 80), bx = VW / 2 - bw / 2, by = top + sz + 104 * k;
     if (cfg.arena && cfg.arena.name) text(cfg.arena.name.toUpperCase(), VW / 2, top + sz + 44 * k, 14, '#a8fbff', 'center', '#000');
     const prep = sc.started, pulse = 0.6 + 0.4 * Math.sin(performance.now() / 260);
@@ -2620,7 +2623,7 @@ LoadingScene = function (cfg) {
     text(prep ? 'Preparing the fighters' : Math.round(f * 100) + '%', VW / 2, by + 30, 13, '#a8fbff', 'center', null);
     ctx.restore();
     if (S0.closeT == null) zaBusy({ x: VW / 2, y: by + (net ? 84 : 62), size: 20 });
-    if (net) text(`Opponent: ${Math.round(NET.peerLoad * 100)}%`, VW / 2, by + 54, 12, ZA.mute, 'center', null);
+    if (net) text(`Opponent: ${Math.round(NET.peerLoad * 100)}%`, VW / 2, by + 54, 12, 'rgba(255,255,255,0.7)', 'center', null);
     zaLoadShutter(S0, zaUiNow());
   };
   sc.draw = function () { if (zaC()) return draw0(); zaMatchup(cfg, sc, S0); };
@@ -2712,7 +2715,7 @@ drawHUD = function () {
 drawSideHUD = function () { };   // the original side panels are gone; drawHUD above does everything
 ZA.perf = /[?&]perf\b/.test(location.search); ZA.hudqa = /[?&]hudqa\b/.test(location.search);
 // ?hudqa (premium E1): every HUD text box this frame, for X's contrast tool
-function zaQA(x, y, w, h, s) { if (ZA.hudqa) window.ZA_HUD_RECTS.push({ x, y, w, h, s }); }
+function zaQA(x, y, w, h, s) { if (ZA.hudqa) (window.ZA_HUD_RECTS ||= []).push({ x, y, w, h, s }); }   // the intro's plates draw before the HUD's first frame
 
 // ==== H.P2-P3 (docs/improve/PLAN.md UI-13; VISUAL-PLAN §3.2 H, §4.2; visual-hud §2.5, §4c.10, §4d.9, §4d.12, §6) ====
 // ---- the attention ladder (premium-game-ui E3): L0 a value changing in place, L1 fade + rise, L2 a pop (ready pings, numbers, a ring
@@ -3991,14 +3994,6 @@ function zaChooseWait(sd) {
 // in SEAMS), the intro (P), choose-next (H), the pause and the results (E), the frozen fight's blur, the exit (E). Its update and pause
 // list go through E's seams (zaBattleUpdate, zaPauseItems) inside K2's fight gate (SEAMS): whatever hands control back to the fight
 // (Resume, Esc, B, a pick) holds the moves until every fight button is up, so the press that resumed never fires a move (ui-code #2)
-function zaBanner(t0, label, col, y, h, sub) {   // a wide dark band with a big condensed italic word and a glow (K2's until X: choose-next, pause, results)
-  const a = ZA.ease((performance.now() - t0) / 380);
-  ctx.save(); ctx.globalAlpha = a;
-  ctx.fillStyle = zaGrad('zab' + VW, () => { const g = ctx.createLinearGradient(0, 0, VW, 0); g.addColorStop(0, 'rgba(2,14,40,0)'); g.addColorStop(0.12, 'rgba(2,14,40,0.82)'); g.addColorStop(0.88, 'rgba(2,14,40,0.82)'); g.addColorStop(1, 'rgba(2,14,40,0)'); return g; });   // kept per width, not built every frame
-  ctx.fillRect(0, y - h / 2, VW, h); ctx.restore();
-  ctx.save(); ctx.globalAlpha = a; zaSplash(label, VW / 2 + (1 - a) * 160, y - (sub ? h * 0.06 : 0), Math.min(h * 0.82, VW / (label.length * 0.42)), { glow: col, color: '#fff' }); ctx.restore();
-  if (sub) { ctx.globalAlpha = a; ZA.track = 2; text(sub, VW / 2, y + h * 0.36, Math.max(13, h * 0.19), '#fff', 'center', '#000'); ZA.track = 0; ctx.globalAlpha = 1; }
-}
 const _BattleScene = BattleScene;
 BattleScene = function (cfg) {
   const sc = _BattleScene(cfg), up0 = sc.update, pi0 = sc.pauseItems;
@@ -4098,7 +4093,7 @@ function zaLeave(sc) {
   const lv = sc.leave; if (!lv) return;
   if (lv.shut) {
     const e = zaUiNow() - lv.t0, k = ZA.calm ? ZA.c01(e / 120) : ZA.eIn(e / 260);
-    if (ZA.calm) { ctx.save(); ctx.globalAlpha = k; ctx.fillStyle = ZA.band; ctx.fillRect(0, 0, VW, VH); ctx.restore(); } else zaShutter((VH / 2) * k + (k >= 1 ? 1 : 0), '', '', 0);
+    if (ZA.calm) { ctx.save(); ctx.globalAlpha *= k; ctx.fillStyle = ZA.band; ctx.fillRect(0, 0, VW, VH); ctx.restore(); } else zaShutter((VH / 2) * k + (k >= 1 ? 1 : 0), '', '', 0);
     if (k >= 1) { sc.leave = null; lv.fn(); }
     return;
   }
@@ -4358,7 +4353,7 @@ const ZR = { band: 0.4, thin: 1.6, list: 1.7, gate: 2.2 };   // seconds since B.
 // so the ring can animate from the old value
 function zaResultsBegin(sc, mi) {
   const win = B.winner === mi, r = { t0: zaUiNow(), b: B, win, rec: null, best: null, list: false, gate: false, flip: false, stamp: false, tick: false };
-  sc.res.sel = NET.role === 'guest' ? 1 : 0;
+  sc.res.sel = 0;   // online too: the guest's first row asks for a rematch (NET)
   if (!NET.role && !B.demo) {
     const f = B.sides[1 - mi], tr = zaFoeTrainer(f.name, f.trainerSprite), key = (tr ? tr.id : f.name) + ':' + f.tier;
     let all = STORE.get('record', {}); if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
@@ -4609,7 +4604,7 @@ ControlsScene.draw = function () {
     ['Dodge jump', ['xbox_lb'], ['key_space', ' or ', 'key_shift']], ['Swap', ['xbox_rb', ' hold + stick'], ['key_1', 'key_2', 'key_3', 'key_4', 'key_5', 'key_6']],
     ['Mega Evolve', ['xbox_lt', ' + ', 'xbox_rt'], ['key_f']], ['Pause', ['xbox_start'], ['key_esc', ' or P']]];
   ZA.track = 2;
-  text('ACTION', cA, top - (C ? 12 : RH * 0.7), fs * 0.9, ZA.mute, 'left', null); if (!touch) { text('CONTROLLER', cP, top - (C ? 12 : RH * 0.7), fs * 0.9, ZA.cyan, 'left', null); text('KEYBOARD + MOUSE', cK, top - (C ? 12 : RH * 0.7), fs * 0.9, '#7cf0a4', 'left', null); } else text('TOUCH', cP, top - (C ? 12 : RH * 0.7), fs * 0.9, ZA.cyan, 'left', null);
+  text('ACTION', cA, top - (C ? 12 : RH * 0.7), fs * 0.9, 'rgba(255,255,255,0.7)', 'left', null); if (!touch) { text('CONTROLLER', cP, top - (C ? 12 : RH * 0.7), fs * 0.9, ZA.val, 'left', null); text('KEYBOARD + MOUSE', cK, top - (C ? 12 : RH * 0.7), fs * 0.9, '#7cf0a4', 'left', null); } else text('TOUCH', cP, top - (C ? 12 : RH * 0.7), fs * 0.9, ZA.val, 'left', null);
   ZA.track = 0;
   rows.forEach(([a, p, k], i) => {
     const y = top + i * RH + RH / 2;
@@ -4647,7 +4642,7 @@ SetupScene.draw = function () {
   const rowH = 86, step = Math.min(pw / 6, 60), ps = Math.min(step - 6, 46);
   const row = (label, name, col, mons, y) => {
     ctx.fillStyle = col; zaRR(x0, y + 2, 5, 14, 2.5); ctx.fill();
-    text(label, x0 + 12, y + 9, 13, '#fff', 'left', '#000'); text(name, x0 + pw, y + 9, 10, ZA.mute, 'right', null, 'Silkscreen');
+    text(label, x0 + 12, y + 9, 13, '#fff', 'left', '#000'); text(name, x0 + pw, y + 9, 10, 'rgba(255,255,255,0.7)', 'right', null, 'Silkscreen');
     mons.slice(0, 6).forEach((m, i) => {
       const x = x0 + i * step, yy = y + 20, on = i === 0, sp = DEX.species[toId(m.species)];
       portraitTile(toId(m.species), x, yy, ps, on ? '#fff' : 'rgba(255,255,255,0.3)');
@@ -5061,14 +5056,14 @@ function zaCopyDrawC() {
   TRAINERS.slice(off, off + per).forEach((tr, j) => {
     const i = j + off, y = top + j * rh, on = i === this.st.sel;
     hot(x, y, w, rh - 4, { hover: () => this.st.sel = i, click: () => { const t = savedTeams(); t.push({ name: tr.name + ' (copy)', mons: JSON.parse(JSON.stringify(tr.team)) }); saveTeams(t); setScene(TeamsScene); }, wheel: wheelAll });
-    zaGlass(x, y, w, rh - 4, { r: 12, fill: on ? 'rgba(30,110,190,0.85)' : 'rgba(5,30,80,0.5)', glow: on ? ZA.cyan : null });
+    zaGlass(x, y, w, rh - 4, { r: 12, fill: on ? 'rgba(30,110,190,0.85)' : 'rgba(5,30,80,0.5)', glow: on ? ZA.val : null });
     text(`${tr.title} ${tr.name}`, x + 14, y + (rh - 4) / 2 + 1, C ? 14 : Math.max(14, 18 * s), '#fff', 'left', null);
     const ps = rh - 12; tr.team.forEach((m, k) => { const im = portrait(toId(m.species)); if (im) ctx.drawImage(im, x + w - 10 - (tr.team.length - k) * (ps + 2), y + 4, ps, ps); });
   });
   // more teams than fit: say so (the eleventh sat off the bottom with nothing hinting the list scrolls)
   const more = TRAINERS.length - (off + per), cs = C ? 16 : 18 * s + 4;
-  if (off > 0) ZI.draw(ctx, 'ph-caret-up', VW / 2, top - (C ? 8 : 14 * s), cs, ZA.cyan);
-  if (more > 0) { const yb = top + per * rh + (C ? 4 : 8 * s); ZI.draw(ctx, 'ph-caret-down', VW / 2 - (C ? 34 : 44 * s), yb, cs, ZA.cyan); text(`${more} more`, VW / 2 + 6, yb + 1, C ? 12 : Math.max(11, 14 * s), '#a8fbff', 'center', null); }
+  if (off > 0) ZI.draw(ctx, 'ph-caret-up', VW / 2, top - (C ? 8 : 14 * s), cs, ZA.val);
+  if (more > 0) { const yb = top + per * rh + (C ? 4 : 8 * s); ZI.draw(ctx, 'ph-caret-down', VW / 2 - (C ? 34 : 44 * s), yb, cs, ZA.val); text(`${more} more`, VW / 2 + 6, yb + 1, C ? 12 : Math.max(11, 14 * s), '#a8fbff', 'center', null); }
   hint('A / click copy   B / right-click back'); backButton(() => setScene(TeamsScene), { top: C });
 };
 
@@ -5227,7 +5222,7 @@ function zaEditDrawC(scene, st, team) {
   const nfs = C ? 17 : Math.round(28 * u);
   ctx.font = ZA.fB(nfs); ctx.letterSpacing = '2px'; const name = zaFit(zaPk(team.name).toUpperCase(), C ? 200 : 600), nw = ctx.measureText(name).width; ctx.letterSpacing = '0px';
   const nx = m + 4, hy = hh / 2;
-  zaRR(nx - 4, hy - nfs, 4, nfs * 2, 2); ctx.fillStyle = ZA.cyan; ctx.fill();
+  zaRR(nx - 4, hy - nfs, 4, nfs * 2, 2); ctx.fillStyle = ZA.val; ctx.fill();
   ZA.track = 2; text(name, nx + 8, hy + 1, nfs, '#fff', 'left', '#000'); ZA.track = 0;
   const rbh = C ? 36 : Math.round(40 * u), rbw = C ? 100 : Math.round(130 * u);
   zaBtn(nx + 8 + nw + 14, hy - rbh / 2, rbw, rbh, 'RENAME', scene.rename, { icon: 'ph-pencil-simple', size: C ? 12 : 14 });
@@ -5236,7 +5231,7 @@ function zaEditDrawC(scene, st, team) {
   for (let i = 0; i < nSlots; i++) {
     const mn = team.mons[i], y = bodyY + i * sp2, on = i === st.slot, hov = overRect(m, y, pw, sh), armed = on && st.col === 0 && st.arm === i;
     hot(m, y, pw, sh, { click: () => { st.slot = i; st.col = 0; if (!mn) scene.addMon(); } });
-    zaGlass(m, y, pw, sh, { r: C ? 10 : 14, fill: armed ? ZA.foe : on ? (st.col === 0 ? 'rgba(30,130,210,0.92)' : 'rgba(30,110,190,0.7)') : hov ? 'rgba(40,100,180,0.6)' : 'rgba(5,30,80,0.55)', glow: on && st.col === 0 ? ZA.cyan : null });
+    zaGlass(m, y, pw, sh, { r: C ? 10 : 14, fill: armed ? ZA.foe : on ? (st.col === 0 ? 'rgba(30,130,210,0.92)' : 'rgba(30,110,190,0.7)') : hov ? 'rgba(40,100,180,0.6)' : 'rgba(5,30,80,0.55)', glow: on && st.col === 0 ? ZA.val : null });
     if (!mn) {   // glyph + label centred as one group (the + used to sit on the A once the label grew wider)
       const fs = C ? 12 : Math.round(16 * u), gs = C ? 14 : 20, gap = C ? 6 : 8 * u, tw = ctxW('Add Pokemon', fs), x0 = m + pw / 2 - (gs + gap + tw) / 2;
       ZI.draw(ctx, 'ph-plus', x0 + gs / 2, y + sh / 2, gs, '#a8fbff'); text('Add Pokemon', x0 + gs + gap, y + sh / 2 + 1, fs, '#fff', 'left', null); continue;
@@ -5309,11 +5304,11 @@ function zaEditDrawC(scene, st, team) {
   const fsz = C ? 13 : Math.round(17 * u), lsz = C ? 10 : Math.round(13 * u);
   ZA_FIELDS.forEach((fn, i) => {
     const y = bodyY + rowsY[i] - st.off, on = st.col === 1 && i === st.f, hov = overRect(fx, y, fw, rh), mid = y + rh / 2, move = fn.startsWith('move');
-    if (i === 5) { ZA.track = 2; text('MOVES', fx + 4, y - secH * 0.45, C ? 11 : Math.round(14 * u), ZA.gold, 'left', null); ZA.track = 0; if (!C) text(pad ? 'LB/RB reorder' : 'use the arrows to reorder', fx + fw, y - secH * 0.45, Math.round(12 * u), ZA.mute, 'right', null); }
+    if (i === 5) { ZA.track = 2; text('MOVES', fx + 4, y - secH * 0.45, C ? 11 : Math.round(14 * u), ZA.gold, 'left', null); ZA.track = 0; if (!C) text(pad ? 'LB/RB reorder' : 'use the arrows to reorder', fx + fw, y - secH * 0.45, Math.round(12 * u), 'rgba(255,255,255,0.7)', 'right', null); }
     if (!vis(rowsY[i], rh)) return;
     const lrRow = ['level', 'ability', 'nature'].includes(fn), act = lr => (fn === 'level' ? scene.level : fn === 'ability' ? scene.cycleAbility : scene.cycleNature)(lr);
     hot(fx, Math.max(y, bodyY), fw, Math.min(rh, bodyB - Math.max(y, bodyY), y + rh - bodyY), { hover: () => { if (!touch) focus(i); }, click: px => { focus(i); if (lrRow) act(px < 0.5 ? -1 : 1); else scene.open(fn); }, wheel: d => lrRow && !touch && !C ? (focus(i), act(-d)) : wheel(d) });
-    zaGlass(fx, y, fw, rh, { r: C ? 10 : 14, fill: on ? 'rgba(30,130,210,0.92)' : hov ? 'rgba(40,100,180,0.6)' : 'rgba(5,30,80,0.55)', glow: on ? ZA.cyan : null });
+    zaGlass(fx, y, fw, rh, { r: C ? 10 : 14, fill: on ? 'rgba(30,130,210,0.92)' : hov ? 'rgba(40,100,180,0.6)' : 'rgba(5,30,80,0.55)', glow: on ? ZA.val : null });
     if (move) {
       const k = +fn[4], mv = DEX.moves[set.moves[k]], gl = (pad || touch) ? PAD_ICONS[k] : PC_ICONS[k], gh = C ? 24 : Math.round(30 * u);
       let x = fx + (C ? 8 : 14 * u);
@@ -5327,10 +5322,10 @@ function zaEditDrawC(scene, st, team) {
       const [cl, cc] = CAT[mv.category];
       if (wide && !C) {
         const px0 = rgt - btnsW - 236 * u;
-        text(archWord(mv).toUpperCase(), x, mid + 12 * u, Math.round(11 * u), on ? '#e0f2ff' : ZA.mute, 'left', null);
+        text(archWord(mv).toUpperCase(), x, mid + 12 * u, Math.round(11 * u), on ? '#e0f2ff' : 'rgba(255,255,255,0.7)', 'left', null);
         zaRR(px0, mid - 11 * u, 74 * u, 22 * u, 11 * u); ctx.fillStyle = cc; ctx.fill(); text(cl, px0 + 37 * u, mid + 1, Math.round(10 * u), '#fff', 'center', null);
         text(mv.basePower ? 'POW ' + mv.basePower : 'POW -', px0 + 150 * u, mid, Math.round(14 * u), '#fff', 'right', null); text(`CD ${moveCd(mv).toFixed(1)}s`, px0 + 232 * u, mid, Math.round(14 * u), '#fff', 'right', null);
-      } else text(`${cl}  ${mv.basePower ? 'POW ' + mv.basePower : 'POW -'}  CD ${moveCd(mv).toFixed(1)}s`, x, mid + (C ? 10 : 12 * u), C ? 10 : Math.round(11 * u), on ? '#e0f2ff' : ZA.mute, 'left', null);
+      } else text(`${cl}  ${mv.basePower ? 'POW ' + mv.basePower : 'POW -'}  CD ${moveCd(mv).toFixed(1)}s`, x, mid + (C ? 10 : 12 * u), C ? 10 : Math.round(11 * u), on ? '#e0f2ff' : 'rgba(255,255,255,0.7)', 'left', null);
       const bh = C ? 32 : Math.round(34 * u), by = mid - bh / 2;
       zaBtn(rgt - bw * 2 - 4, by, bw, bh, '', () => scene.moveSwap(k, -1), { icon: 'ph-caret-up', iconOnly: true, r: 8, dis: k === 0 });
       zaBtn(rgt - bw, by, bw, bh, '', () => scene.moveSwap(k, 1), { icon: 'ph-caret-down', iconOnly: true, r: 8, dis: k >= set.moves.length - 1 });
@@ -5342,7 +5337,7 @@ function zaEditDrawC(scene, st, team) {
       return;
     }
     const label = { species: 'SPECIES', level: 'LEVEL', ability: 'ABILITY', item: 'ITEM', nature: 'NATURE' }[fn], lx = fx + (C ? 12 : 18 * u), vx = fx + (C ? 90 : 130 * u);
-    ZA.track = 1; text(label, lx, mid, lsz, on ? '#d8f4ff' : ZA.mute, 'left', null); ZA.track = 0;
+    ZA.track = 1; text(label, lx, mid, lsz, on ? '#d8f4ff' : 'rgba(255,255,255,0.7)', 'left', null); ZA.track = 0;
     const val = { species: sp.name, level: '', ability: set.ability, item: set.item || '(none)', nature: set.nature }[fn], rgt = fx + fw - (C ? 10 : 16 * u);
     let x = vx;
     if (fn === 'species') { const im = portrait(sp.id); if (im) { const ps = rh - 6; ctx.drawImage(im, x - 2, y + 3, ps, ps); x += ps + 4; } }
@@ -5360,11 +5355,11 @@ function zaEditDrawC(scene, st, team) {
     ctx.font = `${fsz}px Bungee, sans-serif`; const vsz = fsz * Math.min(1, maxW / Math.max(1, ctx.measureText(val).width));
     text(val, x, mid, vsz, '#fff', 'left', null);
     if (fn === 'nature' && nm?.plus && nm.plus !== nm.minus) text(`+${nm.plus.toUpperCase()} -${nm.minus.toUpperCase()}`, rgt - (C ? 20 : 30 * u), mid, C ? 10 : Math.round(12 * u), '#ffd6de', 'right', null);
-    if (lrRow) { ZI.draw(ctx, 'ph-caret-left', vx - (C ? 12 : 16 * u), mid, C ? 14 : 18 * u, on ? '#fff' : ZA.cyan); ZI.draw(ctx, 'ph-caret-right', rgt - 4, mid, C ? 14 : 18 * u, on ? '#fff' : ZA.cyan); }
-    else ZI.draw(ctx, 'ph-caret-right', rgt - 4, mid, C ? 14 : 18 * u, on ? '#fff' : ZA.cyan);
+    if (lrRow) { ZI.draw(ctx, 'ph-caret-left', vx - (C ? 12 : 16 * u), mid, C ? 14 : 18 * u, on ? '#fff' : ZA.val); ZI.draw(ctx, 'ph-caret-right', rgt - 4, mid, C ? 14 : 18 * u, on ? '#fff' : ZA.val); }
+    else ZI.draw(ctx, 'ph-caret-right', rgt - 4, mid, C ? 14 : 18 * u, on ? '#fff' : ZA.val);
   });
   ctx.restore();
-  if (maxOff > 0) { const th = bodyH, kh = Math.max(18, th * bodyH / total); zaRR(fx + fw + 3, bodyY, 3, th, 1.5); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill(); zaRR(fx + fw + 3, bodyY + (th - kh) * st.off / maxOff, 3, kh, 1.5); ctx.fillStyle = ZA.cyan; ctx.fill(); }
+  if (maxOff > 0) { const th = bodyH, kh = Math.max(18, th * bodyH / total); zaRR(fx + fw + 3, bodyY, 3, th, 1.5); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill(); zaRR(fx + fw + 3, bodyY + (th - kh) * st.off / maxOff, 3, kh, 1.5); ctx.fillStyle = ZA.val; ctx.fill(); }
   zaEditFoot(scene, st, team, Math.min(bodyB, bodyY + rowsY[ZA_FIELDS.length - 1] + rh - st.off));   // the fields' foot (the last move row)
 }
 // ---- the editor, desktop (B.P1-P2: visual-builder §4c-§4d, §2.5; VISUAL-PLAN §4.2 Team editor) ----
@@ -5737,25 +5732,21 @@ function zaEditDraw(scene, st, team) {
 
 // ================================================================ pickers: species grid, searchable lists (moves, items) ================================================================
 function zaSearchBox(x, y, w, h, q, placeholder) {
-  zaGlass(x, y, w, h, { r: h / 2, fill: 'rgba(2,16,44,0.7)', glow: q ? ZA.cyan : null, line: 'rgba(255,255,255,0.4)' });
-  ZI.draw(ctx, 'ph-magnifying-glass', x + h * 0.55, y + h / 2, h * 0.45, q ? ZA.cyan : ZA.mute);
+  zaGlass(x, y, w, h, { r: h / 2, fill: 'rgba(2,16,44,0.7)', glow: q ? ZA.val : null, line: 'rgba(255,255,255,0.4)' });
+  ZI.draw(ctx, 'ph-magnifying-glass', x + h * 0.55, y + h / 2, h * 0.45, q ? ZA.val : 'rgba(255,255,255,0.7)');
   const caret = Math.floor(performance.now() / 500) % 2 ? '_' : ' ', fs = Math.max(12, Math.min(16, h * 0.4));
-  ctxW(q || placeholder, fs); text(q ? q + caret : placeholder, x + h * 0.95, y + h / 2 + 1, fs, q ? '#fff' : '#8fb4dc', 'left', null);
+  text(q ? q + caret : placeholder, x + h * 0.95, y + h / 2 + 1, fs, q ? '#fff' : '#8fb4dc', 'left', null);
   hot(x, y, w, h, { field: true });   // touch.js: a tap opens the phone keyboard
 }
+// teambuilder.js's searchKeys, with an extra hook first (X: no copy of its typing rules): extra(e) true eats the key
 function zaPickKeys(st, refilter, extra) {
-  return e => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (extra && extra(e)) return;
-    if (e.key === 'Backspace' && st.q) { st.q = st.q.slice(0, -1); refilter(); st.ate = true; }
-    else if (e.key === 'Escape' && st.q) { st.q = ''; refilter(); st.ate = true; }
-    else if (e.key.length === 1 && /[a-z0-9.' :-]/i.test(e.key) && (e.key !== ' ' || st.q) && st.q.length < 20) { st.q += e.key; refilter(); st.ate = true; }
-  };
+  const type = searchKeys(st, refilter);
+  return e => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (extra && extra(e)) return; type(e); };
 }
 function zaScrollRail(x, y, h, off, vis, total, onJump) {
   if (total <= vis) return;
   const kh = Math.max(18, h * vis / total), ky = y + (h - kh) * off / (total - vis);
-  zaRR(x, y, 4, h, 2); ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fill(); zaRR(x, ky, 4, kh, 2); ctx.fillStyle = ZA.cyan; ctx.fill();
+  zaRR(x, y, 4, h, 2); ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fill(); zaRR(x, ky, 4, kh, 2); ctx.fillStyle = ZA.val; ctx.fill();
   hot(x - 14, y, 32, h, { click: () => onJump(clamp(Math.round((MOUSE.y - y - kh / 2) / (h - kh) * (total - vis)), 0, total - vis)) });
 }
 // B.P3 pickers pass (VISUAL-PLAN §4.2 Pickers, §7; reviewed against za_tm.jpg): on the desktop the three pickers take Teams' grammar on the
@@ -5841,7 +5832,7 @@ SpeciesPicker = function (edit, slot) {
       const tr = Math.ceil(ids.length / cols), mo = Math.max(0, tr - rows);
       if (st.follow) { const row = Math.floor(st.sel / cols); st.off = row < st.off ? row : row >= st.off + rows ? row - rows + 1 : st.off; st.follow = false; }
       st.off = clamp(st.off | 0, 0, mo); const off = st.off;
-      zaSearchBox(m, 4, VW - m - 110, 38, st.q, pad ? 'LT/RT: generation' : 'Search a name'); text(`${ids.length}`, VW - 118 - 14, 24, 11, ZA.mute, 'right', null, 'Silkscreen');
+      zaSearchBox(m, 4, VW - m - 110, 38, st.q, pad ? 'LT/RT: generation' : 'Search a name'); text(`${ids.length}`, VW - 118 - 14, 24, 11, 'rgba(255,255,255,0.7)', 'right', null, 'Silkscreen');
       const tabY = 46, tabH = 34, tabW = (VW - m * 2) / 10;
       for (let t = 0; t < 10; t++) { const x = m + t * tabW, on = t === st.tab; zaBtn(x + 1, tabY, tabW - 2, tabH, t ? 'G' + t : 'ALL', () => setTab(t), { on, size: 12, r: 10 }); }
       const wheel = d => { st.off = clamp(st.off + d, 0, mo); const rw = clamp(Math.floor(st.sel / cols), st.off, st.off + rows - 1); st.sel = clamp(rw * cols + st.sel % cols, 0, Math.max(0, ids.length - 1)); };
@@ -5858,11 +5849,11 @@ SpeciesPicker = function (edit, slot) {
       const sp = DEX.species[ids[st.sel]];
       if (sp) {   // name, types, base stats
         const by = VH - g.bot, nm = `#${sp.num} ${sp.name.toUpperCase()}`, ns = 14, cy = by + 10, cth = 20;
-        ctxW(nm, ns); const nw = ctx.measureText(nm).width; let cx = m + 6; text(nm, cx, cy, ns, '#fff', 'left', '#000'); cx += nw + 12;
+        const nw = ctxW(nm, ns); let cx = m + 6; text(nm, cx, cy, ns, '#fff', 'left', '#000'); cx += nw + 12;
         for (const t of sp.types) cx += zaTypeChip(t, cx, cy - cth / 2, cth, 1) + 5;   // B4: no text on a type colour
         const bs = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'], top2 = Math.max(...bs.map(k => sp.baseStats[k])), fs = 11;
-        const parts = [...bs.map(k => [`${k.toUpperCase()} ${sp.baseStats[k]}`, sp.baseStats[k] === top2 ? ZA.gold : '#e0f2ff']), ['BST ' + bs.reduce((a, k) => a + sp.baseStats[k], 0), ZA.mute]];
-        let sx = m + 6; const sy = cy + 18; ctxW('x', fs); parts.forEach(p => { ctx.font = `${fs}px Bungee, sans-serif`; text(p[0], sx, sy, fs, p[1], 'left', null); sx += ctx.measureText(p[0]).width + 14; });
+        const parts = [...bs.map(k => [`${k.toUpperCase()} ${sp.baseStats[k]}`, sp.baseStats[k] === top2 ? ZA.gold : '#e0f2ff']), ['BST ' + bs.reduce((a, k) => a + sp.baseStats[k], 0), 'rgba(255,255,255,0.7)']];
+        let sx = m + 6; const sy = cy + 18; parts.forEach(p => { text(p[0], sx, sy, fs, p[1], 'left', null); sx += ctxW(p[0], fs) + 14; });
       }
       backButton(back, { top: C });
     },
@@ -6008,7 +5999,7 @@ SearchList = function (o) {
       if (!st.list.length) text('Nothing matches', m + LW / 2, y0 + 40, 16, '#fff', 'center', null);
       zaScrollRail(m + LW - 6, y0, per * rh - 4, st.off, per, st.list.length, v => st.off = v);
       const it = st.list[st.sel];
-      if (o.sorts) { zaBtn(SX, by, SW - 100, bh, `${o.sorts[st.sort][0]}`, () => { const nx = (st.sort + 1) % o.sorts.length; if (!nx) st.rev = !st.rev; st.sort = nx; refilter(); }, { icon: st.rev ? 'ph-sort-descending' : 'ph-sort-ascending', size: 12 }); text(`${st.list.length}`, SX + SW - 100 + 20, by + bh / 2, 11, ZA.mute, 'left', null, 'Silkscreen'); }
+      if (o.sorts) { zaBtn(SX, by, SW - 100, bh, `${o.sorts[st.sort][0]}`, () => { const nx = (st.sort + 1) % o.sorts.length; if (!nx) st.rev = !st.rev; st.sort = nx; refilter(); }, { icon: st.rev ? 'ph-sort-descending' : 'ph-sort-ascending', size: 12 }); text(`${st.list.length}`, SX + SW - 100 + 20, by + bh / 2, 11, 'rgba(255,255,255,0.7)', 'left', null, 'Silkscreen'); }
       if (it) o.drawSide(it, SX, y0, SW, listB - y0);
       backButton(goBack, { top: C });
     },
@@ -6136,7 +6127,7 @@ MovePicker = function (set, k, onPick, back) {
       if (!m.id) { text(m.name, x + w / 2, mid, 13, on ? '#fff' : '#ff9db4', 'center', null); return; }
       const bd = 28; zaTypeBadge(m.type, x + 10 + bd / 2, mid, bd);
       const tx = x + 20 + bd, [cl] = CAT[m.category];
-      text(m.name, tx, mid - 7, 13, '#fff', 'left', null); text(`${cl}  ${m.basePower ? 'POW ' + m.basePower : 'POW -'}  CD ${moveCd(m).toFixed(1)}s`, tx, mid + 9, 10, on ? '#e0f2ff' : ZA.mute, 'left', null);
+      text(m.name, tx, mid - 7, 13, '#fff', 'left', null); text(`${cl}  ${m.basePower ? 'POW ' + m.basePower : 'POW -'}  CD ${moveCd(m).toFixed(1)}s`, tx, mid + 9, 10, on ? '#e0f2ff' : 'rgba(255,255,255,0.7)', 'left', null);
     },
     drawSide(m, x, y, w, hAvail) {
       if (!m.id) { text('Leaves this slot empty', x, y + 30, 15, '#fff', 'left', null); return; }
@@ -6195,7 +6186,7 @@ ItemPicker = function (set, onPick, back) {
       const mid = y + h / 2;
       itemIcon(it.name, x + 24, mid, 24);
       const tag = it.id && !ITEM_WORKS(it.id) ? 'does nothing yet' : mine(it) ? 'MEGA STONE' : '';
-      ctxW(it.name, 13); text(it.name, x + 46, mid + (tag ? -6 : 0), 13, '#fff', 'left', null);
+      text(it.name, x + 46, mid + (tag ? -6 : 0), 13, '#fff', 'left', null);
       if (tag) text(tag, x + 46, mid + 9, 10, mine(it) ? ZA.gold : (on ? '#e0f2ff' : '#8fb4dc'), 'left', null, 'Silkscreen');
     },
     drawSide(it, x, y, w, hAvail) {
@@ -6324,24 +6315,24 @@ ProfileScene.draw = function () {
   const c = this.cols = Math.max(3, Math.floor(gw / cell)), r = this.rows = Math.max(1, Math.floor((VH - top - 8) / cell));
   // left: the chosen trainer + name
   zaGlass(8, top, lw, VH - top - 8, { r: 16 });
-  const as = 92; avatarTile(this.cur, 8 + (lw - as) / 2, top + 10, as, ZA.cyan);
-  text((avatarById(this.cur)?.name || '').toUpperCase(), 8 + lw / 2, top + as + 22, 11, ZA.mute, 'center', null);
-  const ny = top + as + 40; ZA.track = 2; text('NAME', 20, ny, 10, ZA.cyan, 'left', null); ZA.track = 0;
+  const as = 92; avatarTile(this.cur, 8 + (lw - as) / 2, top + 10, as, ZA.val);
+  text((avatarById(this.cur)?.name || '').toUpperCase(), 8 + lw / 2, top + as + 22, 11, 'rgba(255,255,255,0.7)', 'center', null);
+  const ny = top + as + 40; ZA.track = 2; text('NAME', 20, ny, 10, ZA.val, 'left', null); ZA.track = 0;
   zaSearchBox(16, ny + 10, lw - 16, 38, this.name, 'You');
-  text(`${this.name.length} / 12`, 8 + lw - 12, ny, 10, ZA.mute, 'right', null, 'Silkscreen');
+  text(`${this.name.length} / 12`, 8 + lw - 12, ny, 10, 'rgba(255,255,255,0.7)', 'right', null, 'Silkscreen');
   zaBtn(16, ny + 54, lw - 16, 38, 'EDIT NAME', () => this.rename(), { icon: 'ph-pencil-simple', size: 12 });
   // right: portraits
   const trows = Math.ceil(n / c), mo = Math.max(0, trows - r);
   if (this.follow) { const row = Math.floor(st.sel / c); st.off = row < st.off ? row : row >= st.off + r ? row - r + 1 : st.off; this.follow = false; }
   st.off = clamp(st.off, 0, mo);
   zaGlass(gx - 6, top, gw + 12, VH - top - 8, { r: 16 });
-  ZA.track = 2; text('CHOOSE A PORTRAIT', gx + 4, top + 12, 11, ZA.cyan, 'left', null); ZA.track = 0;
+  ZA.track = 2; text('CHOOSE A PORTRAIT', gx + 4, top + 12, 11, ZA.val, 'left', null); ZA.track = 0;
   const gy = top + 22, rr = Math.max(1, Math.floor((VH - gy - 8) / cell)); this.rows = rr;
   const wheel = d => { st.off = clamp(st.off + d, 0, Math.max(0, trows - rr)); };
   for (let i = st.off * c; i < Math.min(n, (st.off + rr) * c); i++) {
     const x = gx + (i % c) * cell, y = gy + (Math.floor(i / c) - st.off) * cell, sz = cell - 4, cur = A[i].id === this.cur, on = i === st.sel;
     hot(x, y, sz, sz, { hover: () => { if (!zaTouch()) st.sel = i; }, click: () => { st.sel = i; this.choose(i); }, wheel });
-    zaGlass(x, y, sz, sz, { r: 10, fill: cur ? 'rgba(30,130,210,0.85)' : 'rgba(5,30,80,0.5)', glow: cur ? ZA.cyan : on ? '#fff' : null, line: 'rgba(255,255,255,0.2)' });
+    zaGlass(x, y, sz, sz, { r: 10, fill: cur ? 'rgba(30,130,210,0.85)' : 'rgba(5,30,80,0.5)', glow: cur ? ZA.val : on ? '#fff' : null, line: 'rgba(255,255,255,0.2)' });
     drawAvatar(A[i].id, x + 4, y + 4, sz - 8);
   }
   zaScrollRail(gx + gw + 2, gy, rr * cell - 4, st.off, rr, trows, v => st.off = v);
@@ -6709,7 +6700,7 @@ OnlineScene.draw = function () {
   const lw = 232, rx = lw + 18, rw = VW - rx - 8, top = 52;
   // ----- left: team + lead -----
   zaGlass(8, top, lw, VH - top - 8, { r: 16 });
-  ZA.track = 2; text('YOUR TEAM', 20, top + 14, 11, ZA.cyan, 'left', null); ZA.track = 0;
+  ZA.track = 2; text('YOUR TEAM', 20, top + 14, 11, ZA.val, 'left', null); ZA.track = 0;
   const vis = 3, th = 44; this.tOff = clamp(this.tOff, 0, Math.max(0, teams.length - vis));
   if (st.team < this.tOff) this.tOff = st.team; if (st.team >= this.tOff + vis) this.tOff = st.team - vis + 1;
   const wheel = d => { this.tOff = clamp(this.tOff + d, 0, Math.max(0, teams.length - vis)); };
@@ -6723,7 +6714,7 @@ OnlineScene.draw = function () {
   if (teams.length > vis) zaScrollRail(8 + lw - 8, top + 26, vis * (th + 3) - 3, this.tOff, vis, teams.length, v => this.tOff = v);
   const ey = top + 26 + vis * (th + 3) + 2;
   uiBtn(this, 'edit', 16, ey, lw - 16, 34, { label: 'EDIT TEAMS', size: 12 }, () => setScene(TeamsScene));
-  ZA.track = 1; text('GOES OUT FIRST', 20, ey + 48, 10, ZA.cyan, 'left', null); ZA.track = 0;
+  ZA.track = 1; text('GOES OUT FIRST', 20, ey + 48, 10, ZA.val, 'left', null); ZA.track = 0;
   team.mons.slice(0, 6).forEach((mn, k) => { const id = toId(mn.species), tw = 34; uiBtn(this, 'lead' + k, 14 + k * (tw + 1), ey + 58, tw, 38, { selected: k === st.lead, r: 8, draw: (x, y2, w, h) => { const im = portrait(id); if (im) ctx.drawImage(im, x + 2, y2 + 4, w - 4, w - 4); } }, () => { st.lead = k; this.save(); }); });
   // ----- right: host, join, lobbies -----
   uiBtn(this, 'hostpub', rx, top, (rw - 6) / 2, 52, { label: 'PUBLIC LOBBY', sub: 'listed for anyone', size: 14 }, () => hostGame(true));
@@ -6739,15 +6730,15 @@ OnlineScene.draw = function () {
   });
   const ly = jy + 54, open = [...this.lobbies.values()].filter(l => Date.now() - l.t < 120000).sort((a, b) => b.t - a.t);
   zaGlass(rx, ly, rw, VH - ly - 8, { r: 14 });
-  ZA.track = 2; text('OPEN LOBBIES', rx + 12, ly + 13, 11, ZA.cyan, 'left', null); ZA.track = 0; if (!this.lstatus) text(`${open.length} OPEN`, rx + rw - 12, ly + 13, 10, ZA.mute, 'right', null, 'Silkscreen');
+  ZA.track = 2; text('OPEN LOBBIES', rx + 12, ly + 13, 11, ZA.val, 'left', null); ZA.track = 0; if (!this.lstatus) text(`${open.length} OPEN`, rx + rw - 12, ly + 13, 10, 'rgba(255,255,255,0.7)', 'right', null, 'Silkscreen');
   const rows = 3, rh = 46; this.lOff = clamp(this.lOff, 0, Math.max(0, open.length - rows));
   const lwheel = d => { this.lOff = clamp(this.lOff + d, 0, Math.max(0, open.length - rows)); };
-  if (!open.length) { if (this.lstatus.startsWith('Connecting')) spinner(rx + rw / 2, ly + 60, 10); text(this.lstatus || 'No open lobbies. Host one!', rx + rw / 2, ly + (this.lstatus.startsWith('Connecting') ? 90 : 70), 12, ZA.mute, 'center', null); }
+  if (!open.length) { if (this.lstatus.startsWith('Connecting')) spinner(rx + rw / 2, ly + 60, 10); text(this.lstatus || 'No open lobbies. Host one!', rx + rw / 2, ly + (this.lstatus.startsWith('Connecting') ? 90 : 70), 12, 'rgba(255,255,255,0.7)', 'center', null); }
   open.slice(this.lOff, this.lOff + rows).forEach((l, k) => {
     const y = ly + 26 + k * rh;
     hot(rx + 6, y, rw - 12, rh - 4, { wheel: lwheel });
     avatarTile(l.av, rx + 10, y + 2, rh - 8, '#ffffff66'); text(l.name, rx + rh + 6, y + 14, 13, '#fff', 'left', null);
-    text(`${l.lead ? l.lead + ' / ' : ''}${l.n} mons  ${l.code}`, rx + rh + 6, y + 31, 10, ZA.mute, 'left', null, 'Silkscreen');
+    text(`${l.lead ? l.lead + ' / ' : ''}${l.n} mons  ${l.code}`, rx + rh + 6, y + 31, 10, 'rgba(255,255,255,0.7)', 'left', null, 'Silkscreen');
     uiBtn(this, 'lob' + l.code, rx + rw - 92, y + 1, 84, rh - 6, { label: 'JOIN', size: 13, color: '#5ad25a', wheel: lwheel }, () => { this.unwatch(); joinGame(l.code); });
   });
   if (this.msg) { zaGlass(rx, VH - 44, rw, 34, { r: 10, fill: 'rgba(170,30,64,0.92)' }); text(this.msg, rx + rw / 2, VH - 27, 12, '#fff', 'center', null); }
@@ -6761,14 +6752,14 @@ WaitScene = function (code, isPublic) {
     if (!zaC()) return orig.call(sc);
     bgFill(); sc.reg = []; zaHeader('LOBBY OPEN'); backButton(() => netLeave(), { top: true });
     const m = me(), cx = VW / 2, bw = 46, bh = 58;
-    ZA.track = 2; text(isPublic ? 'PUBLIC: ALSO IN THE LOBBY LIST' : 'PRIVATE: SHARE THIS CODE', cx, 62, 11, ZA.cyan, 'center', null); ZA.track = 0;
+    ZA.track = 2; text(isPublic ? 'PUBLIC: ALSO IN THE LOBBY LIST' : 'PRIVATE: SHARE THIS CODE', cx, 62, 11, ZA.val, 'center', null); ZA.track = 0;
     code.split('').forEach((ch, i) => { const bx = cx - 2.5 * (bw + 6) + i * (bw + 6); zaGlass(bx, 74, bw, bh, { r: 10 }); text(ch, bx + bw / 2, 74 + bh / 2 + 1, 30, '#fff', 'center', null); });
     const recent = performance.now() - sc.copied < 1500, copy = (t, what) => { try { navigator.clipboard.writeText(t); sc.copied = performance.now(); sc.what = what; } catch {} };
     uiBtn(sc, 'copy', cx - 190, 144, 184, 42, { label: recent && sc.what === 'code' ? 'COPIED!' : 'COPY CODE', size: 13 }, () => copy(code, 'code'));
     uiBtn(sc, 'link', cx + 6, 144, 184, 42, { label: recent && sc.what === 'link' ? 'COPIED!' : 'COPY INVITE LINK', size: 12 }, () => copy(joinLink(code), 'link'));
     spinner(cx - 120, 218, 9); text('Waiting for an opponent' + '.'.repeat(Math.floor(performance.now() / 400) % 4), cx - 100, 218, 14, '#fff', 'left', null);
-    ZA.track = 1; text('YOUR TEAM', cx - 108, 248, 10, ZA.cyan, 'left', null); ZA.track = 0;
-    m.team.forEach((t, i) => portraitTile(toId(t.species), cx - 108 + i * 38, 258, 34, i === 0 ? ZA.cyan : 'rgba(255,255,255,0.3)'));
+    ZA.track = 1; text('YOUR TEAM', cx - 108, 248, 10, ZA.val, 'left', null); ZA.track = 0;
+    m.team.forEach((t, i) => portraitTile(toId(t.species), cx - 108 + i * 38, 258, 34, i === 0 ? ZA.val : 'rgba(255,255,255,0.3)'));
     uiBtn(sc, 'cancel', cx - 92, 306, 184, 42, { label: 'CLOSE LOBBY', size: 13 }, () => netLeave());
   };
   return sc;
@@ -6781,7 +6772,7 @@ StatusScene = function (title, sub, cancel, showMe) {
     bgFill(); sc.reg = []; const cx = VW / 2;
     if (showMe) vsCards(cx, 28, 70, me(), null); else spinner(cx, 80, 18);
     text(title.toUpperCase(), cx, 160, 22, '#fff', 'center', null);
-    if (sub) text(sub, cx, 192, 13, ZA.mute, 'center', null);
+    if (sub) text(sub, cx, 192, 13, 'rgba(255,255,255,0.7)', 'center', null);
     uiBtn(sc, 'cancel', cx - 100, 240, 200, 44, { label: 'CANCEL', size: 14 }, () => { sc.cancelled = true; cancel(); });
   };
   return sc;
@@ -6793,7 +6784,7 @@ onlineOverlay = function () {
   bgFill(); const cx = VW / 2;
   vsCards(cx, 30, 64, NET.cfg?.player, NET.cfg?.cpu);
   text(`WAITING FOR ${(NET.guestName || 'YOUR OPPONENT').toUpperCase()}`, cx, 158, 16, '#fff', 'center', null);
-  text('Loading the arena...', cx, 182, 12, ZA.mute, 'center', null);
+  text('Loading the arena...', cx, 182, 12, 'rgba(255,255,255,0.7)', 'center', null);
   zaBar(cx - 160, 200, 320, 14, Math.max(0.03, NET.peerLoad), ['#8ff8ff', '#1fb8d8'], 0); text(Math.round(NET.peerLoad * 100) + '%', cx, 232, 13, '#fff', 'center', null);
   backButton(() => netLeave(''), { top: true });
 };
@@ -7830,21 +7821,8 @@ function zaOnlineDraw(sc) {
   };
   OnlineScene.draw = function () { if (zaC()) return d0.call(this); zaOnlineDraw(this); };
 }
-// R12.2: the host's arena pick (the Wait screen's Arena row, OnlineScene.st.arena: -1 Random). online.js's hostStart with that one change;
-// NET's own copy of hostStart takes this over when it lands
-{ const hs0 = hostStart;
-  hostStart = function (guest) {
-    const a = OnlineScene.st.arena, arena = Number.isInteger(a) && a >= 0 ? ARENAS[a] : null;
-    if (!arena) return hs0(guest);
-    const h = me();
-    NET.cfg = { arena, weather: '', music: arena.music, player: h, cpu: { ...guest, remote: true } };
-    NET.guestReady = false; NET.peerLoad = 0; NET.guestName = guest.name; NET.waitT = 0;
-    NETSYNC.lastIn = 0; NETSYNC.ack = 0;
-    lobbyStop(true);
-    NETSYNC.send({ t: 'start', ai: ARENAS.indexOf(arena), host: h, guest });
-    setScene(LoadingScene(NET.cfg));
-  };
-}
+// R12.2: the host's arena pick (the Wait screen's Arena row, OnlineScene.st.arena: -1 Random) is read by NET's copy of hostStart
+// (section NET + DATA, before SEAMS)
 
 // ---- M.P4 Wait and Status (visual-menus §3e; VISUAL-PLAN §4.2): the code card (the cells pop in one by one; Copy flashes mint and reads
 // "Copied"; the Arena row) beside the matchup (your bust, VS, the radar ping on the empty side); Status as one card with your bust in the
@@ -8294,6 +8272,297 @@ function zaAutoPause() {
 }
 addEventListener('blur', zaAutoPause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) zaAutoPause(); });
+
+// ==== NET + DATA (PLAN NET) ====
+// Online and saved-data robustness (docs/improve/PLAN.md UI-19; bug-audit B09-B12, B15, B16; flow-audit R12). The only wrappers of:
+//   data, boot   savedTeams, STORE.set, window.BOOT, joinGame, TitleScene.prep; hostGame and SetupScene.go (refused without 3D)
+//   the sim      NETSYNC.onInput / hostTick / input / send / sendFast (the match tag on snapshots), aimAt, startBattle (tr3d onto
+//                the sides, inside startBattleA)
+//   the flow     onData, hostStart (a copy: the Wait screen's arena pick), onlineRematch, zaResults / zaResultItems (the online rows)
+// plus window.zaSysDraw, which SEAMS's frame guard draws on every screen. Old peers omit every new field and ignore the new message
+// ('again'), so ONLINE.VERSION stays 3
+const ZN = { join: '', booted: false, warned: false, teamsRaw: undefined, teams: null, match: 0, gmatch: 0, peerTr: null,
+  inAt: 0, msgAt: 0, visAt: 0, liveAt: 0, live: false, apSent: 1e9, apT: 0, dev: null };
+const ZA_NO3D = '3D graphics unavailable. Turn on hardware acceleration or update the browser.';
+const zaNo3dRefuse = () => { if (!window.R3D_ERROR) return false; zaToast(ZA_NO3D); zaSfx('deny'); return true; };
+
+// ---- saved data (B09). The team list as saved, cleaned: non-arrays, teams without a name or a mons list, mons of unknown species and
+// teams left empty are dropped, and a team keeps at most 6; nothing left is ui.js's own Red copy. Cleaned once per change of the stored
+// string; every call still gets its own copy, as before (callers push to it and save it)
+const zaRedCopy = () => [{ name: 'Red (copy)', mons: JSON.parse(JSON.stringify((TRAINERS.find(t => t.id === 'red') || TRAINERS[0]).team)) }];
+savedTeams = function () {
+  let raw = null; try { raw = localStorage.getItem('pokearena3d.teams'); } catch { }
+  if (raw !== ZN.teamsRaw) {
+    ZN.teamsRaw = raw; let list = null;
+    try { list = raw ? JSON.parse(raw) : null; } catch { }
+    const ok = !Array.isArray(list) ? [] : list.filter(t => t && typeof t === 'object' && typeof t.name === 'string' && Array.isArray(t.mons))
+      .map(t => ({ ...t, mons: t.mons.filter(m => m && typeof m === 'object' && DEX.species[toId(String(m.species || ''))]).slice(0, 6) })).filter(t => t.mons.length);
+    ZN.teams = ok.length ? ok : null;
+  }
+  return ZN.teams ? structuredClone(ZN.teams) : zaRedCopy();
+};
+// a save that the browser refuses (storage full, or blocked) says so once a visit, instead of losing team edits in silence
+STORE.set = function (k, v) {
+  try { localStorage.setItem('pokearena3d.' + k, JSON.stringify(v)); }
+  catch (e) { if (!ZN.warned) { ZN.warned = true; console.warn('[STORE] could not save', k, e); zaToast('Can\u2019t save: browser storage is full or blocked'); } }
+};
+// boot (B09, B16): a stored volume that isn't a number in 0..1 is dropped before boot applies it (a NaN volume throws on every sound),
+// and every AUDIO.vol channel is clamped after it. An invite link that arrived before boot (joinGame queued it) runs right after
+{ const boot0 = window.BOOT;
+  window.BOOT = function () {
+    const d = Object.assign({}, AUDIO.vol), v = STORE.get('vol', null);
+    if (v !== null) {
+      const o = {}; if (v && typeof v === 'object' && !Array.isArray(v)) for (const k in v) if (typeof v[k] === 'number' && Number.isFinite(v[k])) o[k] = clamp(v[k], 0, 1);
+      if (JSON.stringify(o) !== JSON.stringify(v)) STORE.set('vol', o);
+    }
+    const r = boot0.apply(this, arguments);
+    if (AUDIO.vol && typeof AUDIO.vol === 'object') for (const k of Object.keys(AUDIO.vol)) {
+      const n = AUDIO.vol[k]; if (typeof n === 'number' && n >= 0 && n <= 1) continue;
+      AUDIO.vol[k] = typeof n === 'number' && Number.isFinite(n) ? clamp(n, 0, 1) : typeof d[k] === 'number' && Number.isFinite(d[k]) ? clamp(d[k], 0, 1) : 0.7;
+    }
+    ZN.booted = true;
+    if (ZN.join) { const c = ZN.join; ZN.join = ''; setScene(OnlineScene); joinGame(c); }
+    return r;
+  };
+}
+// invite links (B16): online.js's ?join= timer can fire before boot; the code waits for it, and the title loads no demo bout meanwhile
+{ const j0 = joinGame;
+  joinGame = function (raw) {
+    if (!ZN.booted) { ZN.join = String(raw || ''); return; }
+    if (zaNo3dRefuse()) return;
+    return j0.apply(this, arguments);
+  };
+}
+{ const p0 = TitleScene.prep; TitleScene.prep = function () { if (ZN.join) return; return p0.apply(this, arguments); }; }
+// no 3D (B15, the UI half; lane 3D's DEV sets window.R3D_ERROR): fights and lobbies are refused with the reason
+{ const h0 = hostGame; hostGame = function () { if (zaNo3dRefuse()) return; return h0.apply(this, arguments); }; }
+{ const g0 = SetupScene.go; SetupScene.go = function () { if (zaNo3dRefuse()) return; return g0.apply(this, arguments); }; }
+
+// ---- 3D trainer picks (B12; the creator's look online). Each player's own pick rides hello (the guest's) and start (the host's) as
+// tr3d (STORE 'trainer3d': a Masters id, or 'custom') and, for 'custom', look3d (STORE 'avatar3d'). They land on the other player's cfg
+// (cfg.cpu on the host, cfg.player on the guest) and, through startBattle, on that side (B.sides[i].tr3d): trainer.ts's trainerFor
+// and the Loading group shot (zaShotTrainer) prefer them. Your own side never carries one, so it shows your own pick as before
+const ZA_LOOK_KEYS = ['body', 'face', 'hair', 'hat', 'top', 'bottom', 'shoes', 'bag', 'skin', 'hairColour', 'iris'];
+const zaNetIds = () => ((window.R3D && R3D.trainers) || []).map(t => t.id);
+// a look's own fields only, each a short string or null (trainer.ts cleanLook checks each against the catalogue's rules)
+function zaNetLook(L) {
+  if (!L || typeof L !== 'object' || Array.isArray(L)) return null;
+  const o = {}; for (const k of ZA_LOOK_KEYS) { const v = L[k]; if (v === null || (typeof v === 'string' && v.length <= 40)) o[k] = v; }
+  return o;
+}
+function zaNetMyTr() {
+  const c = STORE.get('trainer3d', '');
+  return c === 'custom' ? { tr3d: 'custom', look3d: zaNetLook(STORE.get('avatar3d', null)) } : zaNetIds().includes(c) ? { tr3d: c } : {};
+}
+function zaNetPeerTr(p) {
+  const t = p && p.tr3d;
+  return t === 'custom' ? { tr3d: 'custom', look3d: zaNetLook(p.look3d) } : typeof t === 'string' && zaNetIds().includes(t) ? { tr3d: t } : {};
+}
+{ const sb0 = startBattle;
+  startBattle = function (cfg) {
+    const r = sb0.apply(this, arguments);
+    if (cfg && typeof B !== 'undefined' && B && B.sides) [cfg.player, cfg.cpu].forEach((p, i) => { const s = B.sides[i]; if (s && p && p.tr3d) { s.tr3d = p.tr3d; s.look3d = p.look3d; } });
+    return r;
+  };
+}
+// the other player's name: the host's guest, or the guest's host
+function zaNetFoe() { const c = NET.cfg, p = c ? (c.me === 1 ? c.player : c.cpu) : null; return (p && p.name) || NET.guestName || 'your opponent'; }
+
+// ---- the wire. hello carries the guest's pick; a rematch and every snapshot carry the match number (ZN.match), so a snapshot of the
+// match before (or after) a rematch is dropped instead of applied to the wrong fight
+{ const s0 = NETSYNC.send;
+  NETSYNC.send = function (m) {
+    if (m && m.t === 'hello') Object.assign(m, zaNetMyTr());
+    else if (m && m.t === 'rematch' && NET.role === 'host') m.mc = ZN.match;
+    return s0.apply(this, arguments);
+  };
+}
+{ const f0 = NETSYNC.sendFast;
+  NETSYNC.sendFast = function (m) { if (m && m.t === 's' && NET.role === 'host') m.mc = ZN.match; return f0.apply(this, arguments); };
+}
+{ const d0 = onData;
+  onData = function (m) {
+    if (!m || typeof m !== 'object') return;
+    ZN.msgAt = performance.now();
+    if (NET.role === 'host') {
+      if (m.t === 'hello' && !NET.cfg) ZN.peerTr = zaNetPeerTr(m);
+      else if (m.t === 'again') {   // the guest's REMATCH? (flow R12.1)
+        if (typeof B !== 'undefined' && B && B.over && !NET.again) { NET.again = true; zaToast(`${zaNetFoe()} wants a rematch`, true); }
+        return;
+      }
+    } else if (NET.role === 'guest') {
+      if (m.t === 'start') return zaNetStart(m);
+      if (m.t === 's' && m.mc !== undefined && (m.mc | 0) !== ZN.gmatch) return;
+      if (m.t === 'rematch' && NET.cfg) { ZN.gmatch = m.mc | 0; NET.asked = false; }
+    }
+    return d0.apply(this, arguments);
+  };
+}
+// the guest's start: online.js's, plus the host's pick, the match number, and a second start ignored once one has been taken
+function zaNetStart(m) {
+  if (NET.cfg) return;
+  const arena = ARENAS[m.ai | 0] || ARENAS[0], host = cleanPeer(m.host, cleanTeam(m.host && m.host.team)), mine = cleanPeer(m.guest, cleanTeam(m.guest && m.guest.team));
+  if (!host.team.length || !mine.team.length) return netLeave('Bad match data.');
+  Object.assign(host, zaNetPeerTr(m.host));
+  NETSYNC.reset(); ZN.gmatch = m.mc | 0; NET.asked = false;
+  NET.cfg = { arena, weather: '', music: arena.music, player: host, cpu: mine, me: 1, guest: true };
+  setScene(LoadingScene(NET.cfg));
+}
+// the host's start: online.js's, with the arena from the Wait screen's row (OnlineScene.st.arena, -1 Random; flow R12.2) and the picks
+hostStart = function (guest) {
+  const a = OnlineScene.st.arena, arena = Number.isInteger(a) && a >= 0 && ARENAS[a] ? ARENAS[a] : pick(ARENAS), h = me();
+  const g = Object.assign({}, guest, ZN.peerTr || {}); ZN.peerTr = null;
+  NET.cfg = { arena, weather: '', music: arena.music, player: h, cpu: { ...g, remote: true } };
+  NET.guestReady = false; NET.peerLoad = 0; NET.guestName = g.name; NET.waitT = 0; NET.again = false;
+  NETSYNC.lastIn = 0; NETSYNC.ack = 0; ZN.match = 0; ZN.inAt = 0;
+  lobbyStop(true);
+  NETSYNC.send({ t: 'start', ai: ARENAS.indexOf(arena), host: Object.assign({}, h, zaNetMyTr()), guest, mc: 0 });
+  setScene(LoadingScene(NET.cfg));
+};
+{ const r0 = onlineRematch; onlineRematch = function () { ZN.match = (ZN.match + 1) & 0xffff; NET.again = false; return r0.apply(this, arguments); }; }
+
+// ---- the guest's aim (B11): its crosshair's pitch (ap) and point (at: [x, y, h], sim px) ride its input. A pitch-only change goes out
+// at once (30 Hz at most), since guestTick only watches the stick and the aim's direction. The host takes them when they are finite and
+// near the arena (the crosshair reaches 120 m out), and aimAt aims a remote side through its point while it is under 250 ms old
+{ const ni0 = NETSYNC.input;
+  NETSYNC.input = function (dt) {
+    const r = ni0.apply(this, arguments), a = r && r.analog, s = typeof B !== 'undefined' && B && B.sides ? B.sides[B.me] : null, e = s && s.ent;
+    if (a && e) {
+      if (typeof e.aimPitch === 'number' && Number.isFinite(e.aimPitch)) a.ap = Math.round(e.aimPitch * 100) / 100;
+      const t = e.aimT; if (t && Number.isFinite(t.x) && Number.isFinite(t.y) && Number.isFinite(t.h)) a.at = [Math.round(t.x), Math.round(t.y), Math.round(t.h)];
+      const now = performance.now();
+      if (a.ap !== undefined && Math.abs(a.ap - ZN.apSent) >= 0.03 && now - ZN.apT >= 33) { ZN.apSent = a.ap; ZN.apT = now; NETSYNC.sendFast(a); }
+    }
+    return r;
+  };
+}
+function zaNetAimIn(m) {
+  const s = typeof B !== 'undefined' && B && !B.guest && B.sides ? B.sides.find(x => x.remote) : null, e = s && s.ent; if (!e) return;
+  const ap = m.ap, at = m.at, ar = B.arena || {}, M = 6000, fin = v => typeof v === 'number' && Number.isFinite(v);
+  if (fin(ap) && Math.abs(ap) <= 1.3) e.aimPitch = ap; else delete e.aimPitch;
+  if (Array.isArray(at) && at.length === 3 && at.every(fin) && at[0] > -M && at[0] < (ar.w || 0) + M && at[1] > -M && at[1] < (ar.h || 0) + M && Math.abs(at[2]) < M) { e.aimT = { x: at[0], y: at[1], h: at[2] }; e._aimAt = performance.now(); }
+  else { e.aimT = undefined; e._aimAt = 0; }
+}
+{ const aim0 = aimAt;
+  aimAt = function (side) {
+    if (!side || !side.remote || side.cpu || (typeof B !== 'undefined' && B && B.guest)) return aim0(side);
+    const e = side.ent, t = e && e.aimT;
+    if (!t || !(performance.now() - (e._aimAt || 0) < 250)) return null;
+    const o = fireOrigin(side), dx = t.x - o.x, dy = t.y - o.y, d = Math.hypot(dx, dy);
+    if (d < 6) return null;
+    return { ang: Math.atan2(dy, dx), pitch: clamp(Math.atan2(t.h - o.h, d), -1.3, 1.3), d, o };
+  };
+}
+
+// ---- hidden players (B10). The host stamps the guest's input; after 400 ms without any it lets go of the guest's stick, held move and
+// aim. A guest whose tab hides sends a still input and pauses the match; a host whose tab hides pauses it and pushes that at once (its
+// loop is about to stop). zaNetWatch: "Waiting for <name>…" after 3 s with no message at all, and the match ends after 30 s (only
+// time this tab is visible counts)
+{ const in0 = NETSYNC.onInput;
+  NETSYNC.onInput = function (m) {
+    const fresh = (m.q | 0) > NETSYNC.lastIn;
+    NETSYNC._inAt = ZN.inAt = performance.now();
+    const r = in0.apply(this, arguments);
+    if (fresh) zaNetAimIn(m);
+    return r;
+  };
+}
+{ const ht0 = NETSYNC.hostTick;
+  NETSYNC.hostTick = function (dt) {
+    if (NETSYNC.on && performance.now() - ZN.inAt > 400) {
+      const r = NETSYNC.rin; if (r.mx || r.my || r.hold !== -1) Object.assign(r, { mx: 0, my: 0, hold: -1 });
+      const s = typeof B !== 'undefined' && B && B.sides ? B.sides.find(x => x.remote) : null; if (s && s.ent && s.ent.aimT) { s.ent.aimT = undefined; delete s.ent.aimPitch; }
+    }
+    return ht0.apply(this, arguments);
+  };
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { ZN.visAt = performance.now(); return; }
+  if (!NET.role || !NET.conn || typeof B === 'undefined' || !B || !SCENE || !SCENE.battle) return;
+  try {
+    if (NET.role === 'guest') {
+      const e = B.sides[B.me] && B.sides[B.me].ent, q2 = v => Math.round((Number(v) || 0) * 100) / 100;
+      NETSYNC.sendFast({ t: 'in', q: ++NETSYNC.seq, sa: NETSYNC.sa, mx: 0, my: 0, ax: e ? q2(e.aimX) : 1, ay: e ? q2(e.aimY) : 0, hold: -1 });
+      if (!B.paused && !B.over) NETSYNC.send({ t: 'pause' });
+    } else if (NETSYNC.on && NET.guestReady && !B.over) {
+      if (!B.paused) { B.paused = true; B.pausedBy = 0; if (SCENE.pause) { SCENE.pause.sel = 0; SCENE.pause.arm = -1; } }
+      const m = NETSYNC.snapMsg(); if (m) NETSYNC.sendFast(m);
+    }
+  } catch (e) { console.warn('[net] hidden tab', e); }
+});
+function zaNetWatch() {
+  const now = performance.now(), live = !!NET.role && !!NET.conn && typeof B !== 'undefined' && !!B && !!SCENE && !!SCENE.battle && (NET.role === 'host' ? !!NET.guestReady && NETSYNC.on : NETSYNC.lastQ > 0);
+  if (live && !ZN.live) ZN.liveAt = now;
+  ZN.live = live;
+  if (!live || document.hidden) return;
+  const quiet = now - Math.max(ZN.msgAt, ZN.visAt, ZN.liveAt);
+  if (quiet > 30000) { netLeave('Connection lost.'); return; }
+  if (quiet > 3000 && now - ZT.t > 2200 && !B.paused) {   // the message line, unless a toast or the pause (its own line names who paused) holds it
+    const C = zaC(), E = zaEdges(), u = C ? 1 : E.u;
+    zaMsgLine(zaPk(`Waiting for ${zaNetFoe()}\u2026`), VW / 2, C ? VH - 37 : E.B - 110 * u, C ? 0.64 : u, Math.min(1, (quiet - 3000) / 200));
+  }
+}
+
+// ---- the online results (flow R12.1): the guest's first row asks for a rematch ({ t: 'again' }) and then reads "Asked"; the host's
+// Rematch gets a badge, "<NAME> WANTS A REMATCH", and the description says so. The host's onlineRematch clears it
+{ const ri0 = zaResultItems;
+  zaResultItems = function (sc, cfg) {
+    const items = ri0.apply(this, arguments);
+    if (!NET.role || !items.length) return items;
+    const foe = zaNetFoe();
+    if (NET.role === 'host') { if (NET.again) items[0] = Object.assign({}, items[0], { desc: [`Fight ${foe} again.`, `${foe} wants a rematch.`] }); }
+    else items[0] = NET.asked ? { label: 'Asked', dis: true, desc: `Waiting for ${foe} to start the rematch.` }
+      : { label: 'Rematch?', primary: true, desc: `Ask ${foe} for a rematch. The host starts it.`, act: () => { NETSYNC.send({ t: 'again' }); NET.asked = true; } };
+    return items;
+  };
+}
+{ const rs0 = zaResults;
+  zaResults = function (sc, cfg) {
+    const r = rs0.apply(this, arguments);
+    if (NET.role === 'host' && NET.again && typeof B !== 'undefined' && B && B.over && sc._rs && !sc.leave && !zaC()) {
+      const T = (zaUiNow() - sc._rs.t0) / 1000;
+      if (T >= ZR.list) {
+        const F = zaFrame(), u = F.u, lab = `${zaNetFoe().toUpperCase()} WANTS A REMATCH`, h = 26 * u, o = { u, fs: 13 * u, track: 0.1, ink: ZA.ink }, w = zaPennantW(h, lab, o);
+        ctx.save(); ctx.globalAlpha *= ZA.calm ? 1 : ZA.ease((T - ZR.list) / 0.24); zaPennant(F.X(656) - w - 12 * u, F.Y(404) - h / 2, w, h, ZA.mint, lab, o); ctx.restore();
+      }
+    }
+    return r;
+  };
+}
+
+// ---- 3D failure (B15, the UI half). window.R3D_ERROR (DEV: 3D never started): the reason on the title and the menu. window.R3D_LOST
+// (the GPU device was lost mid-session; until DEV sets it, the device's own lost promise does): a card over everything with Reload,
+// and an offline fight pauses under it
+function zaNetDevice() {
+  const R = window.R3D && R3D.battle && R3D.battle.R, dev = R && R.renderer && R.renderer.backend && R.renderer.backend.device;
+  if (!dev || dev === ZN.dev) return;
+  ZN.dev = dev;
+  if (dev.lost && typeof dev.lost.then === 'function') dev.lost.then(i => { if (!window.R3D_LOST) window.R3D_LOST = { reason: (i && i.reason) || 'unknown', message: (i && i.message) || '' }; });
+}
+function zaLostCard() {
+  const sc = SCENE;
+  if (sc && sc.battle && sc.pause && typeof B !== 'undefined' && B && !B.demo && !NET.role && !B.over && !B.paused) { B.paused = true; sc.pause.sel = 0; sc.pause.arm = -1; }
+  const C = zaC(), u = C ? 0.6 : zaFrame().u, w = Math.min(VW - 24, 640 * u), h = 268 * u, x = (VW - w) / 2, y = (VH - h) / 2;
+  ctx.save();
+  ctx.fillStyle = 'rgba(1,14,34,0.7)'; ctx.fillRect(0, 0, VW, VH); hot(0, 0, VW, VH, {});   // nothing under it takes a click
+  zaRR(x, y, w, h, 20 * u); ctx.fillStyle = ZA.card3DF; ctx.fill();
+  ZI.draw(ctx, 'ph-warning-circle', x + 52 * u, y + 60 * u, 36 * u, '#fff');
+  zaTxt('Graphics were reset', x + 84 * u, y + 62 * u, 30 * u, '#fff', 'left', ZA.fB, w - 120 * u);
+  zaTxt('The graphics card stopped drawing the 3D view.', x + 36 * u, y + 118 * u, 18 * u, 'rgba(255,255,255,0.8)', 'left', ZA.fBR, w - 72 * u);
+  zaTxt('Reload the page to keep playing.', x + 36 * u, y + 146 * u, 18 * u, 'rgba(255,255,255,0.8)', 'left', ZA.fBR, w - 72 * u);
+  const bx = x + 36 * u, by = y + h - 88 * u, bw = w - 72 * u, bh = 56 * u;
+  zaPrimaryBar(bx, by, bw, bh, 'Reload', { u }); hot(bx, by, bw, bh, { click: () => location.reload() });
+  ctx.restore();
+  if (INPUT.hit('OK') || INPUT.hit('A')) location.reload();
+}
+window.zaSysDraw = function () {
+  zaNetWatch(); zaNetDevice();
+  if (window.R3D_LOST) zaLostCard();
+  else if (window.R3D_ERROR && (SCENE === TitleScene || SCENE === MenuScene)) {
+    const C = zaC(), E = zaEdges(), u = C ? 1 : E.u;
+    zaMsgLine(ZA_NO3D, VW / 2, C ? VH - 37 : E.B - 110 * u, C ? 0.64 : u, 1);
+  }
+};
 // ==== SEAMS (VISUAL-PLAN K2) ====
 // Kit: seams, sound, data (docs/improve/PLAN.md UI-4; VISUAL-PLAN §1.8, §1.10, §3.2 K2; docs/ui/premium-game-ui.md A1-A4, B1, B3;
 // ui-code-audit #2, #8; bug-audit B01, B13; audio-audit F1, F2, F7). It wraps the final definitions of globals other sections and

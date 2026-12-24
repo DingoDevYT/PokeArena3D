@@ -44,7 +44,7 @@ declare global {
     ko?: { side: number; t: number; both?: number } | null;
   };
   let B: Battle | null;
-  const DEX: any, SPRITES: any, VFX: any, MOVE_BEHAVIOUR: any, MOVE_SFX: any, NETSYNC: any;
+  const DEX: any, SPRITES: any, VFX: any, MOVE_BEHAVIOUR: any, MOVE_SFX: any, NETSYNC: any, NET: any;
   const AUDIO: any, INPUT: any, KEYS: Record<string, boolean>, MOUSE: any, STORE: { get<T>(k: string, d: T): T; set(k: string, v: unknown): void };
   const TYPE_COLOR: Record<string, string>, TUNE: any, SS: number, LASERS: Record<string, any>;
   let AIM_WORLD: { x: number; y: number };

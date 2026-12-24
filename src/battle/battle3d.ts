@@ -623,7 +623,7 @@ export class Battle3D {
   private cinematics(b: Battle, wall: number) {
     const I = this.introCine, D = this.dir;
     if (I.state === 'armed' && !this.introAdded && !b.guest && !b.demo && (b.countdown ?? 0) >= 2.9) { b.countdown = (b.countdown ?? 0) + INTRO_ADD; this.introAdded = true; }
-    const online = !!(globalThis as unknown as { NET?: { role?: string } }).NET?.role;
+    const online = typeof NET !== 'undefined' && !!NET.role;   // a classic script's top-level const: by name, never on globalThis
     if (I.state === 'run' && D.skippable && !online && !b.paused && (INPUT.hit('OK') || INPUT.hit('A') || INPUT.hit('M1') || INPUT.hit('DODGE'))) D.skipAsked = true;
     const cx = (this.cx ??= { b, mons: this.mons, trainers: this.trainers, me: this.me, dir: D, vfx: this.vfx!, arena: this.arena!, eye: new Vector3(), onReveal: (s) => this.playCry(s) });
     cx.b = b; cx.me = this.me; cx.vfx = this.vfx!; cx.arena = this.arena!; cx.eye.copy(this.camera.cam.position);

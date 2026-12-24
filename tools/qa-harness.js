@@ -52,6 +52,33 @@
     }
     QA.state.running = false;
   };
+  /** The HUD contrast probe (premium E1; PLAN X). Needs ?hudqa, so za-theme.js fills window.ZA_HUD_RECTS with every HUD text box
+   *  (CSS px) each frame. Draws one frame, copies #view3d alone (no HUD) in that same task, and for each box reads the 3D picture
+   *  under it: the mean and 90th-percentile relative luminance, and white text's contrast against both (WCAG). A box fails when white
+   *  on its brightest tenth is under 3:1 (the HUD's large-text floor). Rows go to reports/hudqa/<tag>.txt as CSV (the dev /__save);
+   *  returns { rows, fails }. Failures are what S2's per-arena hudSeat values are for. */
+  QA.hudContrast = async (tag = 'hud') => {
+    if (!/[?&]hudqa\b/.test(location.search)) throw new Error('load the page with ?hudqa');
+    draw();
+    const v = document.getElementById('view3d'), W = innerWidth, H = innerHeight, o = document.createElement('canvas');
+    o.width = W; o.height = H; const x = o.getContext('2d', { willReadFrequently: true }); x.drawImage(v, 0, 0, W, H);
+    const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    const cr = (L) => 1.05 / (L + 0.05);   // white (L 1) on L
+    const rows = [], arena = (B && B.arena && (B.arena.id || B.arena.name)) || '';
+    for (const r of (window.ZA_HUD_RECTS || [])) {
+      const rx = Math.max(0, Math.floor(r.x)), ry = Math.max(0, Math.floor(r.y)), rw = Math.min(W - rx, Math.ceil(r.w)), rh = Math.min(H - ry, Math.ceil(r.h));
+      if (rw < 1 || rh < 1) continue;
+      const d = x.getImageData(rx, ry, rw, rh).data, Ls = [];
+      for (let i = 0; i < d.length; i += 4 * 3) Ls.push(0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2]));
+      Ls.sort((a, b) => a - b);
+      const mean = Ls.reduce((a, b) => a + b, 0) / Ls.length, p90 = Ls[Math.floor(Ls.length * 0.9)];
+      rows.push({ tag, arena, s: String(r.s || '').replace(/[,\n]/g, ' ').slice(0, 40), x: rx, y: ry, w: rw, h: rh, mean: +mean.toFixed(3), p90: +p90.toFixed(3), crMean: +cr(mean).toFixed(2), crP90: +cr(p90).toFixed(2), pass: cr(p90) >= 3 });
+    }
+    const head = 'tag,arena,box,x,y,w,h,meanL,p90L,whiteOnMean,whiteOnP90,pass';
+    const csv = [head, ...rows.map((r) => [r.tag, r.arena, r.s, r.x, r.y, r.w, r.h, r.mean, r.p90, r.crMean, r.crP90, r.pass ? 'yes' : 'NO'].join(','))].join('\n');
+    await fetch('/__save?name=hudqa/' + tag + '.txt', { method: 'POST', body: csv });
+    return { rows, fails: rows.filter((r) => !r.pass) };
+  };
   /** problems only, compact */
   QA.report = () => QA.state.results.filter((r) => r.fatal || r.errs?.length || r.missing?.length || r.noClips?.length || r.partial?.length || !r.over)
     .map((r) => ({ t: r.tag, fatal: r.fatal, over: r.over, missing: r.missing, noClips: r.noClips, partial: r.partial, errs: r.errs }));

@@ -85,8 +85,9 @@ export class IntroCine {
     const { b, mons, trainers } = x;
     if (this.state === 'off' || this.state === 'done') return;
     const cd = b.countdown ?? 0;
-    // a guest has no count until the host's first snapshot: it waits in the dark with the bodies held
-    const waiting = b.guest && !((globalThis as unknown as { NETSYNC?: { sa?: number } }).NETSYNC?.sa! > 0);
+    // a guest has no count until the host's first snapshot: it waits in the dark with the bodies held. NETSYNC is a classic
+    // script's top-level const: reachable by name, never as a globalThis property (that read kept a guest waiting for good)
+    const waiting = b.guest && !(typeof NETSYNC !== 'undefined' && NETSYNC.sa > 0);
     if (waiting) { this.info.phase = 'aerial'; return; }
     this.cdMax = Math.max(this.cdMax, cd);
     if (this.state === 'armed') {

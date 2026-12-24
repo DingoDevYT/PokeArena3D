@@ -1277,26 +1277,7 @@ function zaMenuCompact() {
   ctx.restore();
   backButton(() => zaMenuGo(st, () => { ZA.from = 'menu'; setScene(TitleScene); }, 1));
 }
-// Settings: the four option rows plus a Credits row that opens the attribution page (the credits used to be printed over the bottom controls)
-SettingsScene.items = function () {
-  // a PC game in a browser tab: fullscreen from the menu (Esc or F11 leaves it; the mouse-aim lock still works in it). M.P0 (ui-code #15):
-  // a pad press is no user activation, so the browser refuses the request; say how instead of failing silently
-  const fs = !!document.fullscreenElement, toggleFs = () => {
-    if (document.fullscreenElement) { document.exitFullscreen?.(); return; }
-    if (navigator.userActivation && !navigator.userActivation.isActive) { zaToast('Press F11, or click the row, to go fullscreen.'); zaSfx('deny'); return; }
-    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {});
-  };
-  // "Mouse sensitivity" scales the right stick too: it reads Camera speed (M.P0)
-  const base = settingsItems().map(it => it.label === 'Mouse sensitivity' ? { ...it, label: 'Camera speed' } : it);
-  // G3's effect lights (OPTS.lights through the K2 options API): 4, 2 or Off, ← → step it, Enter steps on. battle3d.ts reads it when a
-  // fight loads (a new count rebuilds every lit shader), so it says it applies from the next fight
-  const LV = [0, 2, 4], lv = zaOpt('lights'), li = Math.max(0, LV.indexOf(lv)), stepL = d => { zaSetOpt('lights', LV[clamp(li + (d < 0 ? -1 : 1), 0, LV.length - 1)]); };
-  const lights = { label: 'Effect lights', kind: 'value', value: lv > 0 ? String(lv) : 'Off', cycle: stepL, act: () => zaSetOpt('lights', LV[(li + 1) % LV.length]),
-    desc: 'Light cast by moves and hits. Fewer runs faster. Takes effect when the next fight loads.' };
-  return [{ label: 'Controls', act: () => { ControlsScene.back = SettingsScene; setScene(ControlsScene); } }, ...base, lights,
-    ...(document.fullscreenEnabled && !zaTouch() ? [{ label: 'Fullscreen', value: fs ? 'On' : 'Off', cycle: toggleFs, act: toggleFs }] : []),
-    { label: 'Credits', act: () => { CreditsScene.back = this; setScene(CreditsScene); } }];
-};
+// Settings: the rows (SettingsScene.items) and the desktop screen are MENUS'; this draw is the phone list
 ZA_DESC['Camera speed'] = 'How fast the camera turns, with the mouse or the right stick.';
 SettingsScene.draw = function () {
   bgFill(); const C = zaC(), s = S(); zaHeader('SETTINGS');
@@ -4180,8 +4161,7 @@ function zaChooseGate(sc) {
 }
 
 // ================================================================ controls ================================================================
-// M.P0 (visual-menus §2.6): Enter and Space no longer leave the page silently; only Back does
-ControlsScene.update = function () { if (backHit()) setScene(this.back || MenuScene); };
+// the phone layout (touch rows when touch drives); update and the desktop screen are MENUS'
 ControlsScene.draw = function () {
   bgFill(); const C = zaC(), s = S(); zaHeader('CONTROLS');
   const touch = zaTouch(), RH = C ? 25 : Math.max(34, 46 * s), ih = C ? 20 : Math.max(26, 32 * s), fs = C ? 12 : Math.max(13, 17 * s), x0 = C ? 16 : Math.max(26, VW * 0.06);
@@ -5903,7 +5883,7 @@ function zaEditPairs(scene, st, team) {
 // ================================================================ profile + online on phones ================================================================
 const _ProfileDraw = ProfileScene.draw;
 ProfileScene.draw = function () {
-  if (!zaC()) return zaProfileDesk.call(this);   // M.P0: ui.js's desktop draw without its empty scrollbar and prose hint (MENUS)
+  if (!zaC()) return zaProfileDraw(this);   // desktop: the Profile tab (MENUS)
   bgFill(); zaHeader('PROFILE');
   const A = window.TRAINER_AVATARS || [], st = this.st, n = A.length, lw = 214, top = 52, gx = lw + 18, cell = 58, gw = VW - gx - 18;
   const c = this.cols = Math.max(3, Math.floor(gw / cell)), r = this.rows = Math.max(1, Math.floor((VH - top - 8) / cell));
@@ -6036,6 +6016,7 @@ const TrainerScene = {
     this.say(id === 'custom' ? 'Your own trainer will stand at your side of the arena.' : `${t ? t.name : id} will stand at your side of the arena.`);
   },
   setTab(i) {
+    if (i < 0 && !zaC()) return zaProfileTab(this, 0);   // Q on Presets (LB on a pad): back to the Profile tab (MENUS); phones wrap
     this.tab = (i + ZA_CR_TABS.length) % ZA_CR_TABS.length; this.zone = 'grid'; this.scroll = 0; zaSfx('tab');
     if (this.tab) this.syncFocus(); else this.focus = Math.max(0, this.presets().findIndex(t => t.id === this.mine));
   },
@@ -6098,7 +6079,7 @@ const TrainerScene = {
     if (kP || INPUT.hit('RT')) this.setPose(this.pose + 1);
     if (INPUT.hit('LT')) this.setPose(this.pose - 1);
     if (okHit()) this.activate();
-    if (backHit()) { zaSfx('back'); setScene(this.back || ProfileScene); return; }
+    if (backHit()) { zaTrainerBack(this); return; }
     // turning: a drag on the stage, or the right stick
     const S = this.geo && this.geo.stage;
     if (MOUSE.hit && S && MOUSE.x > S.x && MOUSE.x < S.x + S.w && MOUSE.y > S.y && MOUSE.y < S.y + S.h) this.drag = MOUSE.x;
@@ -6132,16 +6113,17 @@ const TrainerScene = {
     return `${p.name}. From ${p.src.replace(/^Let's Go: /, '')}'s wardrobe in Let\u2019s Go.`;
   },
   draw() {
-    bgFill(); zaHeader('YOUR TRAINER');
+    if (zaC()) { bgFill(); zaHeader('YOUR TRAINER'); }   // desktop: MENUS' wrapper drew the ground and the Profile · 3D trainer tab bar
     const C = zaC(), ix = this.ix(), L = this.ensure(), G = this.geo = this.layout(C), u = G.u, S = G.stage, mine = this.mine;
     // ---- the turntable: the creator's look, or the focused preset
     const id = this.shownId(), clip = TRAINER_POSES[this.pose][0], sr = C ? 12 : 14 * u;
     // M.P0 (visual-menus §5d.1): the 3D hole is clipped to the stage's rounded rect (Stage.frame's clearRect honours the clip), so the
     // corners show the ground, not squares of sky and grass; no frame stroke. While the model streams in: a slab and the spinner, no text
     ctx.save(); zaRR(S.x, S.y, S.w, S.h, sr); ctx.clip();
-    const ok = !!window.R3D && (id === 'custom' ? !!L && R3D.avatar.show(L, S.x, S.y, S.w, S.h, clip, this.yaw) : R3D.trainer(id, S.x, S.y, S.w, S.h, clip));
+    const ok = !this._flat && !!window.R3D && (id === 'custom' ? !!L && R3D.avatar.show(L, S.x, S.y, S.w, S.h, clip, this.yaw) : R3D.trainer(id, S.x, S.y, S.w, S.h, clip));
     ctx.restore();
-    if (!ok) { zaRR(S.x, S.y, S.w, S.h, sr); ctx.fillStyle = ZA.slabD; ctx.fill(); zaBusy({ x: S.x + S.w / 2, y: S.y + S.h / 2, size: C ? 22 : 28 * u }); } else zaBusy(null);
+    // the studio's pastel in 2D while the model loads (with the ring) or while the screen fades or slides (this._flat: 3D can't fade)
+    if (!ok) { zaStudio(S.x, S.y, S.w, S.h, sr); zaBusy(this._flat ? null : { x: S.x + S.w / 2, y: S.y + S.h / 2, size: C ? 22 : 28 * u }); } else zaBusy(null);
     {
       // the name on the stage's pale pastel studio (Stage's backdrop): dark ink, no splash. A mint pennant says what it is, the name in
       // the body face at 42u in proper case (VISUAL-PLAN §1.3 "trainer name on a stage"), the sub-line in the sentence face under it;
@@ -6162,7 +6144,7 @@ const TrainerScene = {
       ZI.draw(ctx, 'ph-caret-left', px + ph * 0.5, py + ph / 2, ph * 0.42); ZI.draw(ctx, 'ph-caret-right', px + pw - ph * 0.5, py + ph / 2, ph * 0.42);
       hot(px, py, ph, ph, { click: () => this.setPose(this.pose - 1) }); hot(px + pw - ph, py, ph, ph, { click: () => this.setPose(this.pose + 1) });
     }
-    if (!ix || !L) { zaTxt('LOADING THE WARDROBE', G.x0 + G.pw / 2, G.gy + 40 * u, C ? 13 : 20 * u, '#fff', 'center'); backButton(() => setScene(this.back || ProfileScene), { top: C }); return; }
+    if (!ix || !L) { zaTxt('LOADING THE WARDROBE', G.x0 + G.pw / 2, G.gy + 40 * u, C ? 13 : 20 * u, '#fff', 'center'); backButton(() => zaTrainerBack(this), { top: C }); return; }
     // ---- tabs: a row of chips (a phone: one tab between carets)
     if (!C) {
       ctx.font = ZA.fB(G.tf); ctx.letterSpacing = '0px';
@@ -6250,7 +6232,7 @@ const TrainerScene = {
         ax += w + gap;
       });
     }
-    backButton(() => { zaSfx('back'); setScene(this.back || ProfileScene); }, { top: C });
+    backButton(() => zaTrainerBack(this), { top: C });
     if (!C) {
       const E = zaEdges(), pad = INPUT.usingPad, ok = this.tab ? 'Wear' : 'Choose';
       zaDesc(this.descOf(), (E.L + E.R) / 2, E.B - 110 * u, E.L + 96 * u, E.R - 96 * u, u);
@@ -6261,19 +6243,23 @@ const TrainerScene = {
     }
   },
 };
-// the Profile opens it: a button under the name, or Y on a pad
+// Profile: on desktop the tabbed screen (MENUS: zaProfileDraw / zaProfileUpdate); a phone opens the creator with a button under the
+// name, or Y on a pad
 {
   const _pd = ProfileScene.draw, _pu = ProfileScene.update;
-  ProfileScene.update = function () { if (INPUT.hit('Y')) { TrainerScene.back = this; uiBlip(880, 0.05); setScene(TrainerScene); return; } _pu.call(this); };
+  ProfileScene.update = function () {
+    if (!zaC()) return zaProfileUpdate(this);
+    if (INPUT.hit('Y')) { TrainerScene.back = this; uiBlip(880, 0.05); setScene(TrainerScene); return; }
+    _pu.call(this);
+  };
   ProfileScene.draw = function () {
+    if (!zaC()) return zaProfileDraw(this);
     _pd.call(this);
     if (this._tN !== ZA.sceneN) { this._tN = ZA.sceneN; this._mine = STORE.get('trainer3d', ''); }   // once per visit (M.P0: no storage read per frame)
     const L = (window.R3D && R3D.trainers) || [], mine = this._mine, cur = L.find(t => t.id === mine);
     const label = 'YOUR TRAINER' + (mine === 'custom' ? ': CUSTOM' : cur ? ': ' + cur.name.toUpperCase() : '');
     const open = () => { TrainerScene.back = this; uiBlip(880, 0.05); setScene(TrainerScene); };
-    if (zaC()) { const lw = 214, ny = 52 + 92 + 40; zaBtn(16, ny + 100, lw - 16, 38, label, open, { icon: 'ph-user', size: 11 }); return; }
-    const { X, Y, L: LL } = layout();
-    zaBtn(X(30), Y(652), LL(380), LL(52), label, open, { icon: 'ph-user', size: Math.max(12, LL(17)) });
+    const lw = 214, ny = 52 + 92 + 40; zaBtn(16, ny + 100, lw - 16, 38, label, open, { icon: 'ph-user', size: 11 });
   };
 }
 
@@ -6378,70 +6364,1296 @@ onlineOverlay = function () {
 };
 
 // ==== MENUS (VISUAL-PLAN M) ====
-// M.P0 (docs/improve/PLAN.md UI-10): the quick fixes before M's rebuilds. Here: Profile's desktop draw, Online's key and prompt seams.
+// The menus (docs/improve/PLAN.md UI-10 M.P0, UI-16 M.P1-P4; VISUAL-PLAN §3.2 M, §4.2; visual-menus §2-§9): Online as Link Play, Profile
+// and the 3D trainer as one tabbed place, Settings as a za_tm list beside a detail card, Controls with device tabs, a drawing of the device
+// and live input, the Wait and Status screens, the host's wait over the fight (the shut shutter) and the on-screen keyboard for pads.
+// Desktop layouts sit on the 1536×864 design frame; phones (zaC) keep their compact layouts above, which still get the re-skinned
+// widget kit (uiBtn, uiNav, spinner) and the new Settings rows.
 
-// Profile on desktop: ui.js's draw as it was, minus the scrollbar track that showed with nothing to scroll (it only draws while the
-// portraits overflow) and the prose key help (visual-menus §2.6): glyph + verb prompts instead, only for what works today. Letters type
-// into the name, so the keyboard has no Q / E here until M.P2's name editing; the pad's Y opens the 3D trainer
-function zaProfileDesk() {
-  bgFill();
-  const { X, Y, L } = layout(), A = window.TRAINER_AVATARS || [], st = this.st, c = this.cols, r = this.rows, pitch = 80, n = A.length;
-  text('PROFILE', X(660), Y(50), L(44), '#ffde3b', 'center', '#1a2a6c');
-  backButton(() => setScene(this.back || MenuScene));
-  panel(X(0), Y(96), L(440), L(660), 'YOUR TRAINER');
-  avatarTile(this.cur, X(100), Y(150), L(240), '#ffde3b');
-  text((avatarById(this.cur)?.name || '').toUpperCase(), X(220), Y(412), L(18), '#aab4c8', 'center', null);
-  text('NAME', X(30), Y(470), L(14), '#ffde3b', 'left', null);
-  rrect(X(30), Y(486), L(380), L(60), L(12), '#00000066', '#ffde3b', 2); hot(X(30), Y(486), L(380), L(60), { field: true });
-  const caret = Math.floor(performance.now() / 500) % 2 ? '_' : ' ';
-  text(this.name ? this.name + caret : 'You' + caret, X(46), Y(517), L(26), this.name ? '#fff' : '#ffffff66', 'left', null);
-  text(`${this.name.length} / 12`, X(410), Y(564), L(12), '#9aa6c0', 'right', null, 'Silkscreen');
-  text(INPUT.usingPad ? 'Press X to type a name' : 'Just type. Backspace deletes.', X(30), Y(564), L(12), '#9aa6c0', 'left', null, 'Silkscreen');
-  rrect(X(30), Y(590), L(380), L(46), L(10), '#ffffff14', '#ffffff55', 2); text('EDIT NAME', X(220), Y(614), L(16), '#fff', 'center', null);
-  hot(X(30), Y(590), L(380), L(46), { click: () => this.rename() });
-  panel(X(470), Y(96), L(850), L(660), 'CHOOSE A PORTRAIT', A[st.sel] ? A[st.sel].name.toUpperCase() : '');
-  const trows = Math.ceil(n / c), mo = Math.max(0, trows - r), x0 = X(485), y0 = Y(140);
-  if (this.follow) { const row = Math.floor(st.sel / c); st.off = row < st.off ? row : row >= st.off + r ? row - r + 1 : st.off; this.follow = false; }
-  st.off = clamp(st.off, 0, mo);
-  hot(x0, y0, L(pitch * c), L(pitch * r), { wheel: d => { st.off = clamp(st.off + d, 0, mo); } });
-  for (let i = st.off * c; i < Math.min(n, (st.off + r) * c); i++) {
-    const x = x0 + (i % c) * L(pitch), y = y0 + (Math.floor(i / c) - st.off) * L(pitch), sz = L(72), cur = A[i].id === this.cur, on = i === st.sel;
-    hot(x, y, sz, sz, { hover: () => { st.sel = i; }, click: () => { st.sel = i; this.choose(i); }, wheel: d => { st.off = clamp(st.off + d, 0, mo); } });
-    rrect(x, y, sz, sz, L(10), on ? '#ffffff30' : '#ffffff10', cur ? '#ffde3b' : on ? '#fff' : '#ffffff22', cur ? 4 : on ? 3 : 2);
-    drawAvatar(A[i].id, x + L(6), y + L(6), sz - L(12));
+// ---- M.P1: the generated online screens' widget kit (online.js uiBtn, uiNav, spinner), re-skinned in place (visual-menus §2.3)
+// online.js labels arrive in caps: proper case (§2.6, R7)
+const ZA_LABEL = { 'COPY CODE': 'Copy code', 'COPY INVITE LINK': 'Copy invite link', 'CLOSE LOBBY': 'Close lobby', CANCEL: 'Cancel', 'COPIED!': 'Copied',
+  'PUBLIC LOBBY': 'Public lobby', 'PRIVATE MATCH': 'Private match', 'EDIT TEAMS': 'Edit teams', JOIN: 'Join', PASTE: 'Paste' };
+// a focusable widget for uiNav (spatial pad and keys) and the mouse; returns its state. o: { dis, wheel, cur: the cursor's tip and way
+// ({ x, y, dir, s, key }), quiet: its act plays its own sound }. The focused one leaves sc._cur for zaNavCursor
+function zaReg(sc, id, x, y, w, h, act, o = {}) {
+  const dis = !!o.dis; (sc.reg || (sc.reg = [])).push({ id, x, y, w, h, act, dis, quiet: !!o.quiet });
+  if (!dis) hot(x, y, w, h, { hover: () => { if (!zaTouch()) sc.focus = id; }, click: () => { sc.focus = id; if (!o.quiet) zaSfx('confirm'); act(); }, wheel: o.wheel });
+  else hot(x, y, w, h, { dis: true, click: () => zaSfx('deny') });   // blocks, never focuses (R2)
+  const foc = sc.focus === id && !dis;
+  if (foc) sc._cur = o.cur || { x: x + 10 * (zaC() ? 1 : zaFrame().u), y: y + h / 2, dir: 'right' };
+  return { foc, hov: !dis && !INPUT.usingPad && overRect(x, y, w, h), dis };
+}
+// the one lime cursor of a uiNav screen, at the focused widget: it pops (140 ms easeOutBack from 0.6) when the focus moves and bobs 3u
+function zaNavCursor(sc, a = 1) {
+  const c = sc._cur; sc._cur = null; if (!c || a <= 0) return;
+  const now = zaUiNow(), u = zaC() ? 1 : zaFrame().u, key = c.key ?? sc.focus;
+  if (sc._curId !== key) { sc._curId = key; sc._curT = now; }
+  const p = ZA.calm ? 1 : ZA.eBack(ZA.c01((now - sc._curT) / 140)), bob = ZA.calm ? 0 : 3 * u * ZA.breathe(now / 1000, 1.2);
+  zaCursor(c.x - (c.dir === 'right' ? bob : 0), c.y - (c.dir === 'down' ? bob : 0), c.dir, (c.s || 40) * u * (0.6 + 0.4 * p), a);
+}
+// a loading placeholder row: a faint slab with a soft band sweeping left to right (1.1 s, linear); still under reduced motion
+function zaSkel(x, y, w, h, u, phase = 0) {
+  zaRR(x, y, w, h, 8 * u); ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fill(); if (ZA.calm) return;
+  const k = ((zaUiNow() / 1000 + phase) % 1.1) / 1.1, bx = x - 140 * u + k * (w + 280 * u), g = ctx.createLinearGradient(bx - 70 * u, 0, bx + 70 * u, 0);
+  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,0.10)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.save(); zaRR(x, y, w, h, 8 * u); ctx.clip(); ctx.fillStyle = g; ctx.fillRect(x, y, w, h); ctx.restore();
+}
+// the 8-square web loader becomes one ring (the zaBusy look, on the canvas)
+spinner = function (cx, cy, r) {
+  const a0 = (zaUiNow() / 900) * 2 * Math.PI % (2 * Math.PI);
+  ctx.save(); ctx.lineCap = 'round'; ctx.lineWidth = Math.max(2, r * 0.22);
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.283); ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, r, a0, a0 + Math.PI * 0.6); ctx.strokeStyle = ZA.cue; ctx.stroke(); ctx.restore();
+};
+// every uiBtn in R1's language: idle 10% white, hover 18%, focused or selected the white slab with ink; no pulse, no ring, no accent
+uiBtn = function (sc, id, x, y, w, h, o, act) {
+  const C = zaC(), u = C ? 1 : zaFrame().u, s = zaReg(sc, id, x, y, w, h, act, { dis: !!o.disabled, wheel: o.wheel, cur: o.cur }), on = s.foc || !!o.selected, r = o.r ?? Math.min(8 * u, h / 2);
+  zaRR(x, y, w, h, r); ctx.fillStyle = s.dis ? ZA.dis : on ? ZA.rowOn : s.hov || o.fill ? ZA.rowHov : ZA.row; ctx.fill();
+  const tc = s.dis ? 'rgba(255,255,255,0.35)' : on ? ZA.inkL : '#fff';
+  if (o.draw) { o.draw(x, y, w, h, tc, on, s.foc); return; }
+  if (!o.label) return;
+  ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px';
+  const fs = Math.min(o.size || 20 * u, h * 0.42); ctx.font = ZA.fB(fs); ctx.fillStyle = tc;
+  ctx.fillText(zaFit(zaPk(ZA_LABEL[o.label] || o.label), w - 24 * u), x + w / 2, y + h / 2 + (o.sub ? -9 * u : u));
+  if (o.sub) { ctx.font = ZA.fBR(Math.max(C ? 10 : 0, 15 * u)); ctx.fillStyle = on ? 'rgba(46,45,50,0.65)' : 'rgba(255,255,255,0.65)'; ctx.fillText(zaFit(o.sub, w - 16 * u), x + w / 2, y + h / 2 + 14 * u); }
+  ctx.restore();
+};
+// spatial focus between the registered widgets (online.js's scoring), with the kit's sounds: move, deny at an edge on a fresh press, and
+// confirm unless the widget plays its own. A widget far off to the side of the way pressed is no target (Down on a card goes nowhere)
+uiNav = function (sc) {
+  const reg = (sc.reg || []).filter(w => !w.dis); if (!reg.length) return;
+  const cur = reg.find(w => w.id === sc.focus), dir = INPUT.menu;
+  if (!cur) { if (dir || okHit()) { sc.focus = reg[0].id; zaSfx('move'); } return; }
+  if (dir) {
+    const cx = cur.x + cur.w / 2, cy = cur.y + cur.h / 2; let best = null, bs = Infinity;
+    for (const w of reg) {
+      if (w === cur) continue;
+      const dx = w.x + w.w / 2 - cx, dy = w.y + w.h / 2 - cy;
+      const [main, side] = dir === 'left' ? [-dx, dy] : dir === 'right' ? [dx, dy] : dir === 'up' ? [-dy, dx] : [dy, dx];
+      if (main <= 4 || Math.abs(side) > main * 3) continue;
+      const score = main + Math.abs(side) * 2.2; if (score < bs) { bs = score; best = w; }
+    }
+    if (best) { sc.focus = best.id; zaSfx('move'); } else if (INPUT.menuFresh) zaSfx('deny');
   }
-  if (mo > 0) {   // only while there is something to scroll
-    const bx = x0 + L(pitch * c) + L(4), bw = L(12), th = L(pitch * r - 8), kh = Math.max(L(24), th * r / trows), ky = y0 + (th - kh) * st.off / mo;
-    const jump = () => { st.off = clamp(Math.round((MOUSE.y - y0 - kh / 2) / (th - kh) * mo), 0, mo); };
-    zaRR(bx, y0, bw, th, bw / 2); ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fill();
-    zaRR(bx, ky, bw, kh, bw / 2); ctx.fillStyle = st.drag ? '#fff' : ZA.cue; ctx.fill();
-    hot(bx - 6, y0, bw + 12, th, { click: () => { st.drag = true; jump(); }, wheel: d => { st.off = clamp(st.off + d, 0, mo); } });
-    if (st.drag) { if (MOUSE.down) jump(); else st.drag = false; }
-  }
-  const E = zaEdges(), pad = INPUT.usingPad;
-  zaPrompts(pad ? [[['xbox_a'], 'Choose'], [['xbox_x'], 'Name'], [['xbox_y'], '3D trainer']] : [[['key_enter'], 'Choose']], zaSlotR(E), E.B - 34 * E.u, E.u);
+  if (okHit()) { if (!cur.quiet) zaSfx('confirm'); cur.act(); }
+};
+// Z-A's studio pastel, untinted (the 3D stage's backdrop for people): the 2D stand-in while a 3D trainer loads, enters or leaves
+function zaStudio(x, y, w, h, r) {
+  const g = zaGrad('stu' + Math.round(y) + 'x' + Math.round(h), () => { const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, ZA.pastT); g.addColorStop(1, ZA.pastB); return g; });
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, r || 0); ctx.fillStyle = g; ctx.fill();
+}
+// the prompts' width as zaPrompts lays them out (to centre a row of them)
+function zaPromptsW(pairs, u) {
+  let w = 0; ctx.save(); ctx.font = ZA.fB(22 * u); ctx.letterSpacing = '0px';
+  pairs.forEach(([gl, verb], i) => { const gh = 28 * u; w += gl.reduce((a, g) => a + iconW(g, gh), 0) + (gl.length - 1) * 4 * u + 8 * u + ctx.measureText(verb).width + (i ? 28 * u : 0); });
+  ctx.restore(); return w;
+}
+// centred lines (at most max) of s in font, w wide, the first centred on (cx, y)
+function zaWrapC(s, cx, y, w, font, lead, max = 2, color = '#fff') {
+  ctx.save(); ctx.font = font; ctx.letterSpacing = '0px'; const f = ctx.font, lines = []; let line = '';
+  for (const wd of zaPk(String(s || '')).split(' ')) { const t = line ? line + ' ' + wd : wd; if (zaW(t, f) > w && line) { lines.push(line); line = wd; } else line = t; }
+  if (line) lines.push(line);
+  if (lines.length > max) { lines.length = max; lines[max - 1] = zaFit(lines[max - 1] + '\u2026', w); }
+  ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  lines.forEach((l, i) => ctx.fillText(zaFit(l, w), cx, y + i * lead)); ctx.restore(); return lines.length;
 }
 
-// Online (visual-menus §2.6, ui-code §2.3). The join code survives Esc and Backspace: while typing they only edit or stop the typing, and
-// the same press can't also reach update()'s backHit() and leave Online with the code. Q / E (LB / RB) step the team. The prose key help
-// goes (ZA.noHint around the original draw); glyph + verb prompts take its place
-{ const k0 = OnlineScene.onKey, u0 = OnlineScene.update, d0 = OnlineScene.draw;
+// ---- a za_tm list with section labels (Settings, Controls): rows rh tall at a pitch, the section labels (ZADisp 13u, 65%) between them,
+// scrolled so the selected row (and the label over its section's first row) stays inside top..bot (a follower, τ 70 ms), clipped there
+// with ▲▼ cues. A click on a row selects it (o.click(it, i) adds the rest: a toggle flips, an open row opens), never steps a value: the
+// carets do (fixes S5). The wheel steps the selection by its sign (R4). o = { x, w, top, bot, rh, pitch (design px), V (zaVisit),
+// click, draw(it, i, x, y, w, h, on) → geo (default zaRow) }
+function zaSecList(F, st, items, o) {
+  const u = F.u, V = o.V, x0 = F.X(o.x), w = o.w * u, top = F.Y(o.top), bot = F.Y(o.bot), rh = o.rh * u, pitch = o.pitch * u, lab = 28 * u, gap = 12 * u, now = zaUiNow(), n = items.length;
+  if (!n) return;
+  const ys = [], labs = []; let y = 0, sec;
+  items.forEach((it, i) => { if (it.sec !== sec) { sec = it.sec; if (i) y += gap; if (sec) { labs.push({ s: sec, y, i }); y += lab; } } ys[i] = y; y += pitch; });
+  const H = ys[n - 1] + rh, view = bot - top, maxOff = Math.max(0, H - view), sel = clamp(st.sel | 0, 0, n - 1);
+  const lb = labs.find(l => l.i === sel), y0 = lb ? lb.y : ys[sel], y1 = ys[sel] + rh;
+  let want = clamp(st._syW || 0, 0, maxOff); if (y0 < want) want = y0; if (y1 > want + view) want = y1 - view; st._syW = want = clamp(want, 0, maxOff);
+  st._sy = st._sy == null || ZA.calm ? want : st._sy + (want - st._sy) * (1 - Math.exp(-zaDt() / 0.07)); if (Math.abs(st._sy - want) < 0.3) st._sy = want;
+  // a row cut by the view's edge fades with how much of it shows (gone by half), so the list never ends on half a row
+  const off = st._sy, ord = yy => clamp((yy - off) / pitch, 0, 12), edge = (yy, hh) => ZA.c01(((Math.min(bot, yy + hh) - Math.max(top, yy)) / hh - 0.5) * 2);
+  const wheel = d => {
+    if (now - (st._whT || 0) < 90) return; st._whT = now;
+    let t = st.sel | 0; do t += Math.sign(d); while (t >= 0 && t < n && zaRowKind(items[t]) === 'dis');
+    if (t >= 0 && t < n && t !== st.sel) { st.sel = t; zaSfx('move'); }
+  };
+  hot(x0 - 8 * u, top, w + 40 * u, view, { wheel });   // the gaps between rows take the wheel too
+  ctx.save(); ctx.beginPath(); ctx.rect(x0 - 48 * u, top - 6 * u, w + 96 * u, view + 12 * u); ctx.clip();
+  for (const l of labs) {
+    const ly = top + l.y - off; if (ly + lab < top || ly > bot) continue;
+    const a = V.E(0.04 + 0.04 * ord(l.y), 0.24) * edge(ly, lab);
+    ctx.save(); ctx.globalAlpha *= a * 0.65; ctx.font = ZA.fD(13 * u); ctx.letterSpacing = 2.6 * u + 'px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+    ctx.fillText(l.s, x0 + (ZA.calm ? 0 : -(1 - a) * 32 * u), ly + 12 * u); ctx.restore(); ctx.letterSpacing = '0px';
+  }
+  let cur = null;
+  items.forEach((it, i) => {
+    const ry = top + ys[i] - off; if (ry + rh < top - 2 || ry > bot + 2) return;
+    const a = V.E(0.04 + 0.04 * ord(ys[i]), 0.24), ea = edge(ry, rh), dx = ZA.calm ? 0 : -(1 - a) * 32 * u, on = i === sel, dis = zaRowKind(it) === 'dis';
+    if (ea <= 0) return;
+    ctx.save(); ctx.globalAlpha *= a * ea; ctx.translate(dx, 0);
+    const geo = (o.draw ? o.draw(it, i, x0, ry, w, rh, on) : zaRow(x0, ry, w, rh, it, on, u)) || {};
+    ctx.restore();
+    const hy = Math.max(top, ry), hh = Math.min(bot, ry + rh) - hy; if (hh <= 4 * u) return;
+    if (dis) hot(x0, hy, w, hh, { dis: true, click: () => zaSfx('deny'), wheel });
+    else hot(x0, hy, w, hh, { hover: () => { if (!zaTouch()) st.sel = i; }, click: () => { st.sel = i; if (o.click) o.click(it, i); }, wheel });
+    if (geo.l && it.cycle && a > 0.98) {   // after the row, so resolveHot's reverse scan gives the carets the click
+      hot(geo.l[0], hy, geo.l[1], hh, { hover: () => { st.sel = i; }, click: () => { st.sel = i; it.cycle(-1); zaSfx('cycle'); }, wheel });
+      hot(geo.r[0], hy, geo.r[1], hh, { hover: () => { st.sel = i; }, click: () => { st.sel = i; it.cycle(1); zaSfx('cycle'); }, wheel });
+    }
+    if (on) cur = { y: ry + rh / 2, a, dx };
+  });
+  ctx.restore();
+  if (off > 1) zaCues(x0 + w / 2, top - 2 * u, 0, true, false, u);
+  if (off < maxOff - 1) zaCues(x0 + w / 2, 0, bot + 2 * u, false, true, u);
+  if (cur && cur.y > top && cur.y < bot) {   // one lime chevron: pops where the selection lands, bobs 3u
+    if (!st._lc || st._lc.sel !== sel) st._lc = { sel, t: now };
+    const p = ZA.calm ? 1 : ZA.eBack((now - st._lc.t) / 140), bob = ZA.calm ? 0 : 3 * u * ZA.breathe(now / 1000, 1.2);
+    zaCursor(x0 + 10 * u + cur.dx - bob, cur.y, 'right', 40 * u * (0.6 + 0.4 * p), cur.a * V.E(0.36, 0.18));
+  }
+}
+
+// ---- M.P3 Settings (visual-menus §6; PLAN UI-16 items 4 and 7): one za_tm list in CAMERA, AUDIO, DISPLAY and INFO sections beside a
+// detail card that shows the value large. Row kinds: value (carets; the card shows a slider or the choices as panels), toggle, meter
+// (0-10), open. Every value's right edge sits on x 636. A row hides while the hook it needs is missing (R3D.setQuality, R3D.fps, the
+// HUD's size, a pad for rumble). Rows write window.OPTS through zaSetOpt, or AUDIO.vol and STORE 'vol' (src/audio reads it every
+// frame); never AUDIO.music.volume. The same items feed the phone list (drawMenu) and E's pause sub-list
+const zaSnap = (v, step) => +(Math.round(v / step) * step).toFixed(4);
+SettingsScene.items = function () {
+  const st = this.st, Lk = window.LOOK, A = AUDIO.vol, eng = !!A && typeof A === 'object' && 'master' in A, rows = [];
+  const go = fn => () => { if (zaC()) fn(); else zaMenuGo(st, fn, -1); };
+  // a number: carets step it; the card shows it big over a slider (min..max, step, def: the mint tick, lo / hi: the end labels)
+  const num = o => {
+    const v = o.get(), f = o.fmt(v);
+    return { kind: 'value', ...o, value: f, chip: f, slider: o, cols: o.cols || [['Default', o.fmt(o.def)], ['Range', `${o.fmt(o.min)} \u2013 ${o.fmt(o.max)}`]],
+      cycle: d => { const x = clamp(zaSnap(o.get() + Math.sign(d) * o.step, o.step), o.min, o.max); if (x !== o.get()) o.set(x); } };
+  };
+  // one of a few named values: carets step and stop at the ends, Enter steps on and wraps; the card shows them as panels
+  const pick = o => {
+    const cur = o.get(), n = o.choices.length; let ci = o.choices.findIndex(c => c[0] === cur); if (ci < 0) ci = o.near ? o.near(cur) : 0;
+    const lab = o.choices[ci][1];
+    return { kind: 'value', ...o, value: lab, chip: lab, ci, pick: i => o.set(o.choices[clamp(i, 0, n - 1)][0]),
+      cycle: d => { const j = clamp(ci + Math.sign(d), 0, n - 1); if (j !== ci) o.set(o.choices[j][0]); }, act: () => o.set(o.choices[(ci + 1) % n][0]) };
+  };
+  // on / off: Enter, a click, ← or → flip it (never the wheel: R4); the card shows the two states as panels
+  const tog = o => { const on = !!o.get(); return { kind: 'toggle', ...o, on, value: on ? 'On' : 'Off', chip: on ? 'On' : 'Off', cycle: () => o.set(!o.get()), act: () => o.set(!o.get()) }; };
+  // a volume, 0-10 segments over AUDIO.vol[k] (0..1)
+  const vol = (k, o) => {
+    const get = () => (A[k] ?? (k === 'cry' ? A.sfx : 0.5)), n = clamp(Math.round(get() * 10), 0, 10), set = m => { AUDIO.vol[k] = clamp(m, 0, 10) / 10; STORE.set('vol', AUDIO.vol); };
+    return { kind: 'meter', sec: 'AUDIO', ...o, n, value: String(n), chip: `${n} / 10`, meter: { n, set }, cycle: d => set(n + Math.sign(d)),
+      cols: [['Default', `${Math.round(o.def * 10)} / 10`], ['Range', '0 \u2013 10'], ['Saved in', 'This browser']] };
+  };
+  const x1 = v => v.toFixed(1) + '\u00D7', pc = v => Math.round(v * 100) + '%';
+  // ---- CAMERA
+  if (Lk) {
+    rows.push(num({ sec: 'CAMERA', label: 'Camera speed', glyph: 'ph-mouse-simple', get: () => Lk.sens, set: v => Lk.setSens(Math.round((v - Lk.sens) * 10)),
+      min: 0.2, max: 3, step: 0.1, def: 1, fmt: x1, lo: 'Slow', hi: 'Fast', desc: 'How fast the mouse turns the camera.',
+      cols: [['Default', '1.0\u00D7'], ['Range', '0.2 \u2013 3.0'], ['Applies to', zaOpt('stickSens') == null ? 'Mouse \u00B7 Stick' : 'Mouse']] }));
+    rows.push(num({ sec: 'CAMERA', label: 'Stick speed', glyph: 'ph-game-controller', get: () => zaOpt('stickSens') ?? Lk.sens, set: v => zaSetOpt('stickSens', zaSnap(clamp(v, 0.2, 3), 0.1)),
+      min: 0.2, max: 3, step: 0.1, def: null, fmt: x1, lo: 'Slow', hi: 'Fast', desc: 'How fast the right stick turns the camera. It follows Camera speed until you change it.',
+      cols: [['Default', 'Camera speed'], ['Range', '0.2 \u2013 3.0'], ['Applies to', 'Right stick']] }));
+    rows.push(tog({ sec: 'CAMERA', label: 'Invert camera Y', glyph: 'ph-arrows-down-up', get: () => Lk.invertY, set: v => { if (!!v !== !!Lk.invertY) Lk.toggleInvert(); },
+      panels: [['ph-arrow-fat-up', 'Normal', 'Push up to look up.'], ['ph-arrow-fat-down', 'Inverted', 'Push up to look down.']],
+      desc: 'Flip up and down for the camera, with the mouse and the right stick.', cols: [['Default', 'Off'], ['Applies to', 'Mouse \u00B7 Stick']] }));
+  }
+  rows.push(num({ sec: 'CAMERA', label: 'Field of view', glyph: 'ph-eye', get: () => zaOpt('fov'), set: v => zaSetOpt('fov', Math.round(v)), min: 50, max: 80, step: 2, def: 62,
+    fmt: v => Math.round(v) + '\u00B0', lo: 'Narrow', hi: 'Wide', desc: 'How much of the arena the camera takes in.' }));
+  rows.push(pick({ sec: 'CAMERA', label: 'Camera distance', glyph: 'ph-arrows-out-cardinal', get: () => zaOpt('camZoom'), set: v => zaSetOpt('camZoom', v), near: v => v < 0.9 ? 0 : v < 1.15 ? 1 : 2,
+    choices: [[0.8, 'Near', 'Close behind your Pok\u00E9mon.'], [1, 'Default', 'The usual view.'], [1.3, 'Far', 'More of the arena in view.']],
+    desc: 'How far behind your Pok\u00E9mon the camera sits. The mouse wheel zooms in a fight too.', cols: [['Default', 'Default'], ['Zoom in a fight', INPUT.usingPad ? 'D-pad' : 'Mouse wheel']] }));
+  rows.push(pick({ sec: 'CAMERA', label: 'Lock-on', glyph: 'ph-target', get: () => zaOpt('lockMode'), set: v => zaSetOpt('lockMode', v),
+    choices: [['toggle', 'Toggle', 'Press once to lock on, again to let go.'], ['hold', 'Hold', 'Locked on while you hold the button.']],
+    desc: 'How the lock-on button works.', cols: [['Default', 'Toggle'], ['Button', INPUT.usingPad ? 'Right stick in' : 'Tab \u00B7 Middle click']] }));
+  rows.push(num({ sec: 'CAMERA', label: 'Screen shake', glyph: 'ph-star-four', get: () => clamp(zaOpt('shake'), 0, 1), set: v => zaSetOpt('shake', v), min: 0, max: 1, step: 0.25, def: 1,
+    fmt: pc, lo: 'Off', hi: 'Full', desc: 'How much the camera shakes on big hits.' }));
+  // ---- AUDIO
+  if (A && typeof A === 'object') {
+    if (eng) rows.push(vol('master', { label: 'Master volume', glyph: 'ph-speaker-high', def: 1, desc: 'How loud everything is.' }));
+    rows.push(vol('music', { label: 'Music volume', glyph: 'ph-fill-music-notes', def: 0.7, desc: 'How loud the music is.' }));
+    rows.push(vol('sfx', { label: 'Sound effects', glyph: 'ph-speaker-high', def: 0.8, desc: 'How loud moves, hits and the menus are.' }));
+    if (eng) rows.push(vol('cry', { label: 'Pok\u00E9mon cries', glyph: 'ph-chat-circle-dots', def: 0.8, desc: 'How loud the Pok\u00E9mon cries are. They follow Sound effects until you change them.' }));
+    rows.push(tog({ sec: 'AUDIO', label: 'Mute in background', glyph: 'ph-speaker-slash', get: () => zaOpt('muteBg'), set: v => zaSetOpt('muteBg', !!v),
+      panels: [['ph-speaker-high', 'Keep playing', 'Sound goes on in another window.'], ['ph-speaker-slash', 'Go quiet', 'Silent while another window is in front.']],
+      desc: 'Go quiet while another window is in front.', cols: [['Default', 'On'], ['Applies to', 'Music \u00B7 Sound']] }));
+  }
+  // ---- DISPLAY. Fullscreen from the menu (Esc or F11 leaves it; mouse aim still works in it). A pad press is no user activation, so
+  // the browser refuses the request: say how instead of failing silently (M.P0, ui-code #15)
+  if (document.fullscreenEnabled && !zaTouch()) {
+    const fsSet = v => {
+      if (!v) { if (document.fullscreenElement) document.exitFullscreen?.(); return; }
+      if (document.fullscreenElement) return;
+      if (navigator.userActivation && !navigator.userActivation.isActive) { zaToast('Press F11, or click the row, to go fullscreen.'); zaSfx('deny'); return; }
+      document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {});
+    };
+    rows.push(tog({ sec: 'DISPLAY', label: 'Fullscreen', glyph: 'ph-corners-out', get: () => !!document.fullscreenElement, set: fsSet,
+      panels: [['ph-monitor', 'Windowed', 'The game in its browser tab.'], ['ph-corners-out', 'Fullscreen', 'The whole screen. Esc or F11 leaves it.']],
+      desc: 'Fill the whole screen. Esc or F11 leaves it.', cols: [['Default', 'Off'], ['Leave with', 'Esc \u00B7 F11'], ['Mouse aim', 'Still works']] }));
+  }
+  if (window.R3D && typeof R3D.setQuality === 'function') rows.push(pick({ sec: 'DISPLAY', label: 'Graphics', glyph: 'ph-monitor', get: () => zaOpt('gfx'), set: v => zaSetOpt('gfx', v),   // r3d.ts applies it on the za-opt event
+    choices: [['auto', 'Auto', 'Picks for your computer.'], ['performance', 'Performance', 'Smoother on slower computers.'], ['quality', 'Quality', 'Sharper, for fast computers.']],
+    desc: 'Trade sharpness for smoothness.', cols: [['Default', 'Auto']] }));
+  if (window.R3D && 'fps' in R3D) rows.push(tog({ sec: 'DISPLAY', label: 'Show FPS', glyph: 'ph-timer', get: () => zaOpt('fps'), set: v => zaSetOpt('fps', !!v),
+    panels: [['ph-x', 'Hidden', 'No counter.'], ['ph-timer', 'Shown', 'Frames a second, top left.']], desc: 'Show how many frames a second the game draws.', cols: [['Default', 'Off']] }));
+  rows.push(pick({ sec: 'DISPLAY', label: 'Screen flashes', glyph: 'ph-sun', get: () => zaOpt('flash'), set: v => zaSetOpt('flash', v),
+    choices: [['full', 'Full', 'Every flash, as the game shows it.'], ['reduced', 'Reduced', 'Softer and shorter.'], ['off', 'Off', 'No flashes at all.']],
+    desc: 'How strong the flashes on big hits are.', cols: [['Default', ZA.calm ? 'Reduced' : 'Full'], ['Reduced motion', ZA.calm ? 'On' : 'Off']] }));
+  if (ZA.hudScaleOn) rows.push(num({ sec: 'DISPLAY', label: 'HUD size', glyph: 'ph-squares-four', get: () => zaOpt('hudScale'), set: v => zaSetOpt('hudScale', v), min: 0.8, max: 1.3, step: 0.1, def: 1,
+    fmt: pc, lo: 'Smaller', hi: 'Larger', desc: 'How big the battle HUD is.' }));
+  if ((INPUT.pads || []).some(Boolean)) rows.push(tog({ sec: 'DISPLAY', label: 'Controller rumble', glyph: 'ph-game-controller', get: () => zaOpt('rumble'), set: v => zaSetOpt('rumble', !!v),
+    panels: [['ph-x', 'Off', 'The controller stays still.'], ['ph-game-controller', 'On', 'It shakes on hits and KOs.']], desc: 'Let the controller shake on hits and knockouts.', cols: [['Default', 'On']] }));
+  rows.push(pick({ sec: 'DISPLAY', label: 'Battle intro', glyph: 'ph-fill-play', get: () => zaOpt('intro'), set: v => zaSetOpt('intro', v),
+    choices: [['full', 'Full', 'The camera flies over the arena first.'], ['off', 'Off', 'Straight to 3, 2, 1.']],
+    desc: 'The flyover before a fight starts.', cols: [['Default', 'Full']] }));
+  rows.push(pick({ sec: 'DISPLAY', label: 'Effect lights', glyph: 'ph-star', get: () => zaOpt('lights'), set: v => zaSetOpt('lights', v), near: v => v >= 3 ? 0 : v >= 1 ? 1 : 2,
+    choices: [[4, '4', 'The most light from moves and hits.'], [2, '2', 'Lighter on the graphics card.'], [0, 'Off', 'The fastest.']],
+    desc: 'Light cast by moves and hits. Fewer runs faster. Takes effect when the next fight loads.', note: 'Applies when the next fight loads.', cols: [['Default', '4'], ['Applies', 'Next fight']] }));
+  // ---- INFO
+  rows.push({ sec: 'INFO', label: 'Controls', open: true, glyph: 'ph-keyboard', show: 'controls', desc: 'Every button and key, and a place to try them.',
+    cols: [['Devices', '2'], ['Controller', (INPUT.pads || []).some(Boolean) ? 'Connected' : 'None']], act: go(() => { ControlsScene.back = SettingsScene; setScene(ControlsScene); }) });
+  rows.push({ sec: 'INFO', label: 'Credits', open: true, glyph: 'ph-scroll', show: 'credits', desc: 'Who made the icons, models and sounds.',
+    act: go(() => { CreditsScene.back = SettingsScene; setScene(CreditsScene); }) });
+  return rows;
+};
+// the detail card (za_tm's, extrapolated): the white strip (glyph, name, the value in the navy chip), the value large in the body, the
+// footer's facts. The body crossfades in over 140 ms when the selection moves. a: the body's entrance alpha
+function zaSetCard(F, it, st, a = 1) {
+  if (!it) return;
+  const u = F.u, x = F.X(720), y = F.Y(120), w = 720 * u, h = 600 * u, now = zaUiNow();
+  if (st._ci !== it.label) { st._ci = it.label; st._ct = now; }
+  const k = (ZA.calm ? 1 : ZA.ease((now - st._ct) / 140)) * a;
+  zaInfoCard(x, y, w, h, { glyph: it.glyph, title: it.label, chip: it.open ? '' : it.chip ?? it.value, cols: it.cols, body: (bx, by, bw, bh) => {
+    ctx.save(); ctx.globalAlpha *= k;
+    if (it.slider) zaSetSlider(it, st, bx, by, bw, bh, u);
+    else if (it.meter) zaSetMeter(it, st, bx, by, bw, bh, u);
+    else if (it.panels || it.choices) zaSetPanels(it, st, bx, by, bw, bh, u);
+    else if (it.show === 'controls') zaSetCtlMini(bx, by, bw, bh, u);
+    else if (it.show === 'credits') zaSetCredits(bx, by, bw, bh, u);
+    ctx.restore();
+  } }, u);
+}
+// a number: the value in the wide caps 72u, a slider (track 560u, the fill to the knob in the value tone, a mint tick at the default),
+// the end labels. Click or drag along it; the knob follows the value (τ 60 ms)
+function zaSetSlider(it, st, bx, by, bw, bh, u) {
+  const s = it.slider, v = s.get(), cx = bx + bw / 2, tx = bx + 80 * u, tw = 560 * u, ty = by + 254 * u, fr = x => ZA.c01((x - s.min) / (s.max - s.min));
+  zaTextB(s.fmt(v), cx, by + 150 * u, { font: ZA.fD(72 * u), color: '#fff', align: 'center' });
+  const kn = st._kn || (st._kn = {}), want = tx + tw * fr(v), kx = kn[it.label] = kn[it.label] == null || ZA.calm ? want : kn[it.label] + (want - kn[it.label]) * (1 - Math.exp(-zaDt() / 0.06));
+  zaRR(tx, ty - 3 * u, tw, 6 * u, 3 * u); ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fill();
+  zaRR(tx, ty - 3 * u, Math.max(6 * u, kx - tx), 6 * u, 3 * u); ctx.fillStyle = ZA.val; ctx.fill();
+  if (s.def != null) {
+    const dx = tx + tw * fr(s.def); ctx.fillStyle = ZA.mint; ctx.fillRect(dx - 1.5 * u, ty - 7 * u, 3 * u, 14 * u);
+    zaTxt('Default', dx, ty - 26 * u, 15 * u, 'rgba(255,255,255,0.7)', 'center', ZA.fBR);
+  }
+  ctx.beginPath(); ctx.arc(kx, ty, 14 * u, 0, 6.283); ctx.fillStyle = '#fefefe'; ctx.fill(); ctx.lineWidth = 2 * u; ctx.strokeStyle = ZA.ink; ctx.stroke();
+  zaTxt(s.lo, tx, ty + 40 * u, 16 * u, 'rgba(255,255,255,0.7)', 'left', ZA.fBR); zaTxt(s.hi, tx + tw, ty + 40 * u, 16 * u, 'rgba(255,255,255,0.7)', 'right', ZA.fBR);
+  const at = () => { const x = zaSnap(s.min + fr(s.min + (MOUSE.x - tx) / tw * (s.max - s.min)) * (s.max - s.min), s.step); if (Math.abs(x - s.get()) >= s.step / 2) { s.set(clamp(x, s.min, s.max)); zaSfx('cycle'); } };
+  hot(tx - 20 * u, ty - 30 * u, tw + 40 * u, 60 * u, { click: () => { st.drag = it.label; at(); }, wheel: d => { if (zaUiNow() - (st._whT || 0) < 90) return; st._whT = zaUiNow(); it.cycle(-Math.sign(d)); zaSfx('cycle'); } });
+  if (st.drag === it.label) { if (MOUSE.down) at(); else st.drag = null; }
+}
+// a volume: the speaker (a click mutes it and brings the level back), the big 10-segment meter (a click sets that level)
+function zaSetMeter(it, st, bx, by, bw, bh, u) {
+  const m = it.meter, n = m.n, cy = by + 220 * u, sx = bx + 100 * u, mute = st._mute || (st._mute = {});
+  const sh = overRect(sx - 40 * u, cy - 40 * u, 80 * u, 80 * u) && !INPUT.usingPad;
+  if (sh) { ctx.beginPath(); ctx.arc(sx, cy, 44 * u, 0, 6.283); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill(); }
+  ZI.draw(ctx, n ? 'ph-fill-speaker-high' : 'ph-speaker-slash', sx, cy, 72 * u, '#fff', n ? 1 : 0.7);
+  hot(sx - 40 * u, cy - 40 * u, 80 * u, 80 * u, { click: () => { if (n) { mute[it.label] = n; m.set(0); } else m.set(mute[it.label] || 5); zaSfx('cycle'); } });
+  const mw = zaMeter(bx + 660 * u, cy, n, false, u, [40, 96, 8]), x0 = bx + 660 * u - mw;
+  for (let j = 0; j < 10; j++) hot(x0 + j * 48 * u - 4 * u, cy - 56 * u, 48 * u, 112 * u, { click: () => { m.set(j + 1 === n && j === 0 ? 0 : j + 1); zaSfx('cycle'); }, wheel: d => { if (zaUiNow() - (st._whT || 0) < 90) return; st._whT = zaUiNow(); it.cycle(-Math.sign(d)); zaSfx('cycle'); } });
+  zaTxt('0', x0, cy + 74 * u, 15 * u, 'rgba(255,255,255,0.6)', 'left', ZA.fBR); zaTxt('10', bx + 660 * u, cy + 74 * u, 15 * u, 'rgba(255,255,255,0.6)', 'right', ZA.fBR);
+}
+// a toggle's two states, or a few named values, as panels side by side: the current one lit (litA → litB, crossfading 160 ms); a click
+// picks one. it.note: a line under them (Effect lights' "applies when the next fight loads")
+function zaSetPanels(it, st, bx, by, bw, bh, u) {
+  const opts = it.choices ? it.choices.map(c => [null, c[1], c[2]]) : it.panels, n = opts.length, act = it.choices ? it.ci : it.on ? 1 : 0;
+  const gap = 16 * u, pw = (640 * u - (n - 1) * gap) / n, ph = 220 * u, py = by + (bh - ph) / 2 - (it.note ? 24 * u : 0), pl = st._pl || (st._pl = {}), dt = zaDt();
+  opts.forEach(([g, lab, sub], j) => {
+    const px = bx + 40 * u + j * (pw + gap), on = j === act, key = it.label + j, hov = !on && !INPUT.usingPad && overRect(px, py, pw, ph);
+    const l = pl[key] = pl[key] == null || ZA.calm ? (on ? 1 : 0) : ZA.c01(pl[key] + (on ? 1 : -1) * dt / 0.16);
+    zaRR(px, py, pw, ph, 14 * u); ctx.fillStyle = hov ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.08)'; ctx.fill();
+    if (l > 0) { ctx.save(); ctx.globalAlpha *= 0.9 * l; ctx.translate(px, py); zaRR(0, 0, pw, ph, 14 * u); ctx.fillStyle = zaGrad('spL' + Math.round(ph), () => { const gr = ctx.createLinearGradient(0, 0, 0, ph); gr.addColorStop(0, ZA.litA); gr.addColorStop(1, ZA.litB); return gr; }); ctx.fill(); ctx.restore(); }
+    const cx = px + pw / 2;
+    if (g) ZI.draw(ctx, g, cx, py + 78 * u, 64 * u, '#fff', on ? 1 : 0.75);
+    zaTxt(lab, cx, py + (g ? 146 : 92) * u, (g ? 24 : 30) * u, '#fff', 'center', ZA.fB, pw - 20 * u);
+    if (sub) { ctx.save(); ctx.globalAlpha *= on ? 0.9 : 0.7; zaWrapC(sub, cx, py + (g ? 178 : 138) * u, pw - 28 * u, ZA.fBR(16 * u), 20 * u, 2); ctx.restore(); }
+    if (on) { ctx.beginPath(); ctx.arc(px + pw - 22 * u, py + 22 * u, 11 * u, 0, 6.283); ctx.fillStyle = ZA.mint; ctx.fill(); ZI.draw(ctx, 'ph-check', px + pw - 22 * u, py + 22 * u, 14 * u, ZA.ink); }
+    hot(px, py, pw, ph, { click: () => { if (on) return; zaSfx('cycle'); if (it.choices) it.pick(j); else it.act(); } });
+  });
+  if (it.note) zaTxt(it.note, bx + bw / 2, py + ph + 44 * u, 17 * u, ZA.gold, 'center', ZA.fBR);
+}
+// Controls: the keyboard drawing at 0.55, centred, still
+function zaSetCtlMini(bx, by, bw, bh, u) {
+  const k = 0.55 * u, dw = 672 * k, dh = 542 * k, ox = bx + (bw - dw) / 2 - 32 * k, oy = by + (bh - dh) / 2 - 28 * k;
+  zaCtlKbd(ox, oy, k, new Set(), new Set(), null);
+}
+// Credits: the attribution blocks, wrapped to 640u
+function zaSetCredits(bx, by, bw, bh, u) {
+  let y = by + 30 * u; const x = bx + 40 * u;
+  for (const [hd, body] of ZA_CREDITS) {
+    ctx.save(); ctx.font = ZA.fD(12 * u); ctx.letterSpacing = 2.4 * u + 'px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fillText(hd, x, y); ctx.restore(); ctx.letterSpacing = '0px';
+    y += 24 * u; y += zaWrap(body, x, y, 640 * u, ZA.fBR(17 * u), 23 * u, 3, 'rgba(255,255,255,0.85)') * 23 * u + 16 * u;
+    if (y > by + bh - 20 * u) break;
+  }
+}
+// Show FPS: the rate R3D measures, small in the fight's top-left corner (over the 3D, on a dark pill)
+{ const o0 = drawBattleOverlay;
+  drawBattleOverlay = function () {
+    const r = o0.apply(this, arguments);
+    if (zaOpt('fps') && window.R3D && R3D.fps > 0) {
+      const u = zaC() ? 0.8 : zaFrame().u, s = `${R3D.fps} FPS`, w = zaW(s, ZA.fB(13 * u)) + 16 * u;
+      zaRR(8 * u, 8 * u, w, 22 * u, 11 * u); ctx.fillStyle = 'rgba(1,14,34,0.55)'; ctx.fill(); zaTxt(s, 16 * u, 19 * u + u, 13 * u, 'rgba(255,255,255,0.85)');
+    }
+    return r;
+  };
+}
+// desktop: the list x 96-656 (56u rows at a 64u pitch, scrolled), the card 720-1440, both from 120 to 720. Phones keep the list
+{ const d0 = SettingsScene.draw;
+  SettingsScene.zaFramed = true;
+  SettingsScene.update = function (dt) {
+    const st = this.st, items = this.items(); st.sel = clamp(st.sel | 0, 0, items.length - 1);
+    if (zaC()) { runMenu(st, items, dt); if (backHit()) setScene(this.back || MenuScene); return; }
+    if (st.leave) return;
+    runMenu(st, items, dt);
+    if (!st.leave && backHit()) zaMenuGo(st, () => setScene(this.back || MenuScene), 1);
+  };
+  SettingsScene.draw = function () {
+    if (zaC()) return d0.call(this);
+    const F = zaFrame(), u = F.u, X = F.X, Y = F.Y, st = this.st, V = zaVisit(st), E = V.E, items = this.items();
+    if (st._sn !== ZA.sceneN) { st._sn = ZA.sceneN; st._sy = null; st.drag = null; }
+    st.sel = clamp(st.sel | 0, 0, items.length - 1);
+    bgFill(); ctx.save();
+    if (zaExit(st, u)) { ctx.restore(); return; }
+    ctx.save(); ctx.globalAlpha *= E(0, 0.2); zaHeader('SETTINGS'); ctx.restore();
+    zaSecList(F, st, items, { x: 96, w: 560, top: 120, bot: 720, rh: 56, pitch: 64, V,
+      click: it => { if (it.open) it.act(); else if (zaRowKind(it) === 'toggle') { zaSfx('cycle'); it.act(); } } });
+    const ca = E(0.06, 0.28);
+    ctx.save(); ctx.globalAlpha *= ca; if (!ZA.calm) ctx.translate((1 - ca) * 32 * u, 0); zaSetCard(F, items[st.sel], st, E(0.14, 0.2)); ctx.restore();
+    const it = items[st.sel] || {}, kind = zaRowKind(it), pad = INPUT.usingPad, Ed = zaEdges();
+    zaDesc(it.desc || ZA_DESC[it.label] || '', X(768), Y(754), X(96), X(1440), u, E(0.3, 0.2), E(0.3, 0.26)); ZA.descNow = '';
+    ctx.save(); ctx.globalAlpha *= E(0.32, 0.22);
+    backButton(() => zaMenuGo(st, () => setScene(this.back || MenuScene), 1));
+    zaPrompts(it.open ? [[[pad ? 'xbox_a' : 'key_enter'], 'Open']] : kind === 'toggle' ? [[[pad ? 'xbox_a' : 'key_enter'], 'Toggle']]
+      : it.cycle ? [[pad ? ['xbox_dpad'] : ['key_left', 'key_right'], 'Change']] : [], zaSlotR(Ed), Ed.B - 34 * u, u);
+    ctx.restore();
+    ctx.restore();
+  };
+}
+
+// ---- M.P3 Controls (visual-menus §7; PLAN UI-16 item 5): device tabs (← →: Q, E, LB and RB are test keys here) that follow the device in
+// your hands; a drawing of that device (x 96-856) that lights the focused row's controls and every one you hold; the list (x 888-1440,
+// ZA_CTL through zaControlRows) whose rows flash as you press; Try it, the last two actions pressed. Enter and Space no longer leave
+// (B, Esc, right-click and Backspace still go Back). Phones keep the touch rows
+// the keyboard in the drawing's units (its top-left is the panel's, the frame's (96, 120)): [code, label, x, y, w]; caps 50 tall
+const ZA_KB = (() => {
+  const K = [['Escape', 'ESC', 32, 28, 50]];
+  '1234567890'.split('').forEach((c, k) => K.push(['Digit' + c, c, 116 + 56 * k, 28, 50]));
+  K.push(['Tab', 'TAB', 32, 84, 78]); 'QWERTYUIOP'.split('').forEach((c, k) => K.push(['Key' + c, c, 116 + 56 * k, 84, 50]));
+  K.push(['CapsLock', '', 32, 140, 92]); 'ASDFGHJKL'.split('').forEach((c, k) => K.push(['Key' + c, c, 130 + 56 * k, 140, 50]));
+  K.push(['ShiftLeft', 'SHIFT', 32, 196, 120]); 'ZXCVBNM'.split('').forEach((c, k) => K.push(['Key' + c, c, 158 + 56 * k, 196, 50]));
+  K.push(['ControlLeft', 'CTRL', 32, 252, 64], ['AltLeft', '', 104, 252, 60], ['Space', 'SPACE', 172, 252, 330]);
+  return K;
+})();
+// rows whose glyphs are alternatives (·) or held together (+); the rest read as one set (W A S D, 1-6)
+const ZA_CTL_JOIN = { kb: { 'Lock-on': '\u00B7', 'Dodge jump': '\u00B7', Pause: '\u00B7' }, pad: { 'Mega Evolve': '+', Swap: '+' } };
+ControlsScene.st = { sel: 0, tab: 0 };
+ControlsScene.zaFramed = true;
+ZA._wheelT = -1e9; cv.addEventListener('wheel', () => { ZA._wheelT = performance.now(); }, { passive: true });
+// is a live-test target held right now (visual-menus §7c): a key code, the mouse's buttons, wheel and travel (over the drawing), the pad's parts
+function zaCtlOn(t, panel) {
+  const pb = i => !!(INPUT.pad && INPUT.pad.buttons && INPUT.pad.buttons[i] && INPUT.pad.buttons[i].pressed);
+  switch (t) {
+    case 'lmb': return !!MOUSE.down; case 'rmb': return !!MOUSE.downR; case 'wheel': return false;
+    case 'move': return !INPUT.usingPad && performance.now() - (MOUSE.moved || -1e9) < 150 && !!panel && overRect(panel[0], panel[1], panel[2], panel[3]);
+    case 'scroll': return performance.now() - ZA._wheelT < 150;
+    case 'ls': return INPUT.usingPad && Math.hypot(INPUT.mx, INPUT.my) > 0.3; case 'rs': return !!INPUT.aimActive;
+    case 'r3': return pb(11); case 'menu': return pb(9); case 'view': return pb(8);
+    case 'dup': return INPUT.usingPad && !!INPUT.cur.UP; case 'ddown': return INPUT.usingPad && !!INPUT.cur.DOWN;
+    case 'a': case 'b': case 'x': case 'y': case 'lb': case 'rb': case 'lt': case 'rt': return !!INPUT.cur[t.toUpperCase()];
+    default: return !!KEYS[t];
+  }
+}
+function zaCtlTab(st, k) { if (st.tab === k) return; st._tabD = k > st.tab ? 1 : -1; st.tab = k; st._tabT = zaUiNow(); zaSfx('tab'); }
+// a key cap of the drawing. s: 0 a ghost (not used by the game: an outline, no label, so the block still reads as a keyboard), 1 used,
+// 2 lit (the focused row's: the accent, lifted 2u), 3 held (the accent, pushed down onto its lip)
+function zaKCap(x, y, w, h, label, s, k) {
+  const r = 8 * k;
+  if (!s) { zaRR(x + 0.75 * k, y + 0.75 * k, w - 1.5 * k, h - 1.5 * k, r); ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.stroke(); return; }
+  const lip = 5 * k, on = s >= 2, dy = s === 3 ? 2 * k : s === 2 ? -2 * k : 0;
+  zaRR(x, y + lip, w, h - lip, r); ctx.fillStyle = on ? '#0b8fae' : '#2a6fb4'; ctx.fill();
+  zaRR(x, y + dy, w, h - lip, r); ctx.fillStyle = on ? ZA.accent : '#f0f8ff'; ctx.fill();
+  if (label) { ctx.save(); ctx.font = ZA.fB(Math.min(18 * k, (w - 10 * k) / Math.max(1, label.length * 0.66))); ctx.letterSpacing = '0px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = ZA.ink; ctx.fillText(label, x + w / 2, y + dy + (h - lip) / 2 + k); ctx.restore(); }
+}
+// the keyboard and the mouse at (ox, oy), k px a unit. lit / held: sets of targets. wave(x): the entrance 0..1 of a part at x (null: none)
+function zaCtlKbd(ox, oy, k, lit, held, wave) {
+  const used = new Set(); for (const r of zaControlRows('kb')) for (const t of r.test || []) used.add(t);
+  for (const [code, label, kx, ky, kw] of ZA_KB) {
+    const p = wave ? wave(kx) : 1; if (p <= 0) continue;
+    const s = !used.has(code) ? 0 : held.has(code) ? 3 : lit.has(code) ? 2 : 1, x = ox + kx * k, y = oy + ky * k, w = kw * k, h = 50 * k;
+    ctx.save(); if (p < 1) { ctx.globalAlpha *= ZA.c01(p * 1.5); const sc = 0.8 + 0.2 * p; ctx.translate(x + w / 2, y + h / 2); ctx.scale(sc, sc); ctx.translate(-(x + w / 2), -(y + h / 2)); }
+    zaKCap(x, y, w, h, s ? label : '', s, k); ctx.restore();
+  }
+  const p = wave ? wave(592) : 1; if (p <= 0) return;
+  const x = ox + 592 * k, y = oy + 350 * k, w = 112 * k, h = 220 * k, by = y + 86 * k, cx = x + w / 2, on = t => held.has(t) || lit.has(t);
+  const body = () => { ctx.beginPath(); ctx.roundRect(x, y, w, h, [56 * k, 56 * k, 44 * k, 44 * k]); };
+  ctx.save(); ctx.globalAlpha *= ZA.c01(p * 1.5);
+  body(); ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fill();
+  ctx.save(); body(); ctx.clip(); ctx.fillStyle = ZA.accent;
+  if (on('lmb')) ctx.fillRect(x, y, w / 2, by - y); if (on('rmb')) ctx.fillRect(cx, y, w / 2, by - y);
+  ctx.restore();
+  zaRR(cx - 9 * k, y + 16 * k, 18 * k, 40 * k, 9 * k); ctx.fillStyle = on('wheel') || on('scroll') ? ZA.accent : 'rgba(255,255,255,0.32)'; ctx.fill();
+  ctx.lineWidth = 2 * k; ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.beginPath(); ctx.moveTo(x, by); ctx.lineTo(x + w, by); ctx.moveTo(cx, y); ctx.lineTo(cx, y + 12 * k); ctx.moveTo(cx, y + 60 * k); ctx.lineTo(cx, by); ctx.stroke();
+  body(); ctx.lineWidth = (on('move') ? 3 : 2) * k; ctx.strokeStyle = on('move') ? ZA.accent : 'rgba(255,255,255,0.45)'; ctx.stroke();
+  ctx.restore();
+}
+// the controller at (ox, oy), k px a unit: the body and grips as one shape, triggers and bumpers over it, both sticks (their knobs follow
+// the sticks, 12u), the D-pad, A B X Y in their colours, View and Menu. Lit parts get the accent (the face buttons a 3u accent ring, so
+// their colours stay); held ones are pushed in
+function zaCtlPad(ox, oy, k, lit, held, wave) {
+  const on = t => held.has(t) ? 2 : lit.has(t) ? 1 : 0, P = (x, y) => [ox + x * k, oy + y * k];
+  const part = (x, y, f) => { const p = wave ? wave(x) : 1; if (p <= 0) return; ctx.save(); ctx.globalAlpha *= ZA.c01(p * 1.5); if (p < 1) { const [cx, cy] = P(x, y), s = 0.8 + 0.2 * p; ctx.translate(cx, cy); ctx.scale(s, s); ctx.translate(-cx, -cy); } f(); ctx.restore(); };
+  part(380, 300, () => {
+    const [bx, by] = P(100, 180), ell = (cx, cy, rx, ry, rot) => { ctx.moveTo(cx + rx * Math.cos(rot), cy + rx * Math.sin(rot)); ctx.ellipse(cx, cy, rx, ry, rot, 0, 6.2832); };
+    ctx.beginPath(); ctx.roundRect(bx, by, 560 * k, 210 * k, 105 * k); ell(...P(214, 372), 66 * k, 98 * k, 0.38); ell(...P(546, 372), 66 * k, 98 * k, -0.38);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fill();
+  });
+  const bump = (t, x, y, w, h, lab) => part(x, y, () => {
+    const [cx, cy] = P(x, y), s = on(t), dy = s === 2 ? 2 * k : 0;
+    zaRR(cx - w * k / 2, cy - h * k / 2 + dy, w * k, h * k, h * k * 0.45); ctx.fillStyle = s ? ZA.accent : '#0b2c62'; ctx.fill(); ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.stroke();
+    zaTxt(lab, cx, cy + dy + k, 15 * k, s ? ZA.ink : '#fff', 'center');
+  });
+  bump('lt', 180, 108, 96, 34, 'LT'); bump('rt', 580, 108, 96, 34, 'RT'); bump('lb', 180, 152, 112, 30, 'LB'); bump('rb', 580, 152, 112, 30, 'RB');
+  const stick = (t, x, y, dx, dy, click) => part(x, y, () => {
+    const [cx, cy] = P(x, y), s = Math.max(on(t), click ? on(click) : 0), pr = !!click && on(click) === 2;
+    ctx.beginPath(); ctx.arc(cx, cy, 34 * k, 0, 6.283); ctx.fillStyle = 'rgba(1,22,51,0.35)'; ctx.fill(); ctx.lineWidth = 2 * k; ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.stroke();
+    if (s) { ctx.beginPath(); ctx.arc(cx, cy, 38 * k, 0, 6.283); ctx.lineWidth = 3 * k; ctx.strokeStyle = ZA.accent; ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(cx + dx * 12 * k, cy + dy * 12 * k, 22 * k * (pr ? 0.88 : 1), 0, 6.283); ctx.fillStyle = s === 2 ? ZA.accent : '#0b2c62'; ctx.fill(); ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.stroke();
+  });
+  stick('ls', 204, 252, INPUT.usingPad ? INPUT.mx : 0, INPUT.usingPad ? INPUT.my : 0);
+  stick('rs', 476, 332, INPUT.aimActive ? INPUT.ax : 0, INPUT.aimActive ? INPUT.ay : 0, 'r3');
+  part(284, 332, () => {
+    const [cx, cy] = P(284, 332), a = 22 * k, l = 64 * k, cross = () => { ctx.beginPath(); ctx.roundRect(cx - a / 2, cy - l / 2, a, l, 4 * k); ctx.roundRect(cx - l / 2, cy - a / 2, l, a, 4 * k); };
+    cross(); ctx.fillStyle = '#0b2c62'; ctx.fill();
+    ctx.fillStyle = ZA.accent; if (on('dup')) { zaRR(cx - a / 2, cy - l / 2, a, l / 2 - a / 2, 4 * k); ctx.fill(); } if (on('ddown')) { zaRR(cx - a / 2, cy + a / 2, a, l / 2 - a / 2, 4 * k); ctx.fill(); }
+    ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(255,255,255,0.6)'; zaRR(cx - a / 2, cy - l / 2, a, l, 4 * k); ctx.stroke(); zaRR(cx - l / 2, cy - a / 2, l, a, 4 * k); ctx.stroke();
+  });
+  const btn = (t, x, y, lab, col) => part(x, y, () => {
+    const [cx, cy] = P(x, y), s = on(t), r = 19 * k * (s === 2 ? 0.92 : 1);
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.283); ctx.fillStyle = s === 2 ? zaMix(col, '#000000', 0.12) : col; ctx.fill(); ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke();
+    if (s) { ctx.beginPath(); ctx.arc(cx, cy, 25 * k, 0, 6.283); ctx.lineWidth = 3 * k; ctx.strokeStyle = ZA.accent; ctx.stroke(); }
+    zaTxt(lab, cx, cy + k, 17 * k, '#fff', 'center');
+  });
+  btn('y', 556, 210, 'Y', '#e8b01c'); btn('x', 514, 252, 'X', '#3b7fe0'); btn('b', 598, 252, 'B', '#d9453f'); btn('a', 556, 294, 'A', '#3fae4f');
+  const pill = (t, x, y, g) => part(x, y, () => {
+    const [cx, cy] = P(x, y), s = on(t); zaRR(cx - 15 * k, cy - 9 * k, 30 * k, 18 * k, 9 * k); ctx.fillStyle = s ? ZA.accent : '#0b2c62'; ctx.fill(); ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.stroke();
+    ZI.draw(ctx, g, cx, cy, 12 * k, s ? ZA.ink : '#fff');
+  });
+  pill('view', 334, 220, 'ph-squares-four'); pill('menu', 426, 220, 'ph-list');
+}
+// Try it: until the first press, the invitation; then the last action pressed (its glyphs 44u and its name 34u) and the one before at 60%
+function zaCtlTry(ox, oy, k, st, items, pad) {
+  const x = ox + 32 * k, y0 = oy + (pad ? 500 : 350) * k;
+  ctx.save(); ctx.font = ZA.fD(13 * k); ctx.letterSpacing = 2.6 * k + 'px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fillText('TRY IT', x, y0 + 12 * k); ctx.restore(); ctx.letterSpacing = '0px';
+  if (!st.tries.length) { zaTxt(pad ? 'Press any button or move a stick.' : 'Press any key or button.', x, y0 + 52 * k, 18 * k, 'rgba(255,255,255,0.7)', 'left', ZA.fBR); return; }
+  st.tries.forEach((i, j) => {
+    const it = items[i]; if (!it || (pad && j)) return;
+    const big = !j, z = pad ? 0.8 : 1, gh = (big ? 44 : 30) * k * z, fs = (big ? 34 : 24) * k * z, yy = y0 + (big ? (pad ? 54 : 64) : 124) * k;
+    ctx.save(); ctx.globalAlpha *= big ? 1 : 0.6;
+    let gx = x; for (const g of it.glyphs) { const gw = iconW(g, gh); if (!gw) continue; icon(g, gx, yy, gh, 'left'); gx += gw + 4 * k; }
+    zaTxt(it.label, gx + 12 * k, yy + k, fs, '#fff', 'left', ZA.fB, 512 * k - (gx - x) - 12 * k);
+    ctx.restore();
+  });
+}
+// a row of the list: the kit row (label), a white flash for 300 ms when one of its controls goes down, its glyphs right-aligned
+function zaCtlRow(it, i, x, y, w, h, on, u, st, pad, now) {
+  zaRow(x, y, w, h, { label: it.label }, on, u);
+  const f = 1 - (now - (st._fl[i] ?? -1e9)) / 300; if (f > 0 && !on) { ctx.save(); ctx.globalAlpha *= 0.35 * f; zaRR(x, y, w, h, 8 * u); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
+  const gh = 28 * u, sep = ZA_CTL_JOIN[pad ? 'pad' : 'kb'][it.label]; let gx = x + w - 16 * u;
+  ctx.save(); ctx.font = ZA.fB(18 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let k = it.glyphs.length - 1; k >= 0; k--) {
+    const g = it.glyphs[k], gw = iconW(g, gh); if (!gw) continue;
+    gx -= gw; icon(g, gx, y + h / 2, gh, 'left');
+    if (k > 0) { if (sep) { gx -= 16 * u; ctx.fillStyle = on ? 'rgba(46,45,50,0.6)' : 'rgba(255,255,255,0.6)'; ctx.fillText(sep, gx + 8 * u, y + h / 2 + u); } else gx -= 4 * u; }
+  }
+  ctx.restore();
+  return {};
+}
+function zaControlsDraw(sc) {
+  const F = zaFrame(), u = F.u, X = F.X, Y = F.Y, st = sc.st, V = zaVisit(st), E = V.E, T = V.T, now = V.now, calm = ZA.calm;
+  if (st._cn !== ZA.sceneN) { st._cn = ZA.sceneN; st.tab = INPUT.usingPad ? 1 : 0; st._pad = INPUT.usingPad; st.sel = 0; st._tabT = -1e9; st._tabD = 0; st.tries = []; st._fl = {}; st._on = {}; st._sy = null; st._syW = 0; }
+  const pad = st.tab === 1, items = zaControlRows(pad ? 'pad' : 'kb'), px = X(96), py = Y(120), pw = 760 * u, ph = 600 * u;
+  st.sel = clamp(st.sel | 0, 0, items.length - 1);
+  // live input: what is held now; a row flashes and joins Try it on the frame one of its controls goes down
+  const held = new Set(), panel = [px, py, pw, ph];
+  items.forEach((it, i) => {
+    let any = false; for (const t of it.test || []) if (zaCtlOn(t, panel)) { held.add(t); any = true; }
+    if (any && !st._on[i]) { st._fl[i] = now; if (st.tries[0] !== i) { st.tries.unshift(i); if (st.tries.length > 2) st.tries.length = 2; } }
+    st._on[i] = any;
+  });
+  const lit = new Set((items[st.sel] && items[st.sel].test) || []);
+  // the keys and pad parts come in as a wave from the left (160 ms easeOutBack each, over 0.2 s)
+  const wave = x => calm || V.back ? E(0.08, 0.16) : Math.max(V.k, ZA.eBack(ZA.c01((T - 0.08 - 0.2 * x / 760) / 0.16), 1.3));
+  bgFill(); ctx.save();
+  if (zaExit(st, u)) { ctx.restore(); return; }
+  zaTabs(F, ['Keyboard & mouse', 'Controller'], st.tab, ['ph-keyboard', 'ph-game-controller'], E(0, 0.2), k => zaCtlTab(st, k), INPUT.usingPad ? ['', ''] : ['key_left', 'key_right']);
+  const pa = E(0.04, 0.28);
+  ctx.save(); ctx.globalAlpha *= pa; if (!calm) ctx.translate(0, (1 - pa) * 16 * u);
+  zaRR(px, py, pw, ph, 14 * u); ctx.fillStyle = ZA.slabD; ctx.fill();
+  const tk = calm ? 1 : ZA.ease((now - st._tabT) / 200);
+  ctx.save(); ctx.globalAlpha *= tk; if (!calm) ctx.translate((1 - tk) * 24 * u * st._tabD, 0);
+  if (pad) {
+    const p0 = INPUT.pad || (INPUT.pads || []).find(Boolean), std = !!p0 && p0.mapping === 'standard';
+    const pk = p0 ? (std ? [ZA.mint, 'CONNECTED', ZA.penInk] : [ZA.gold, 'NON-STANDARD', ZA.penInk]) : ['rgba(255,255,255,0.22)', 'NO CONTROLLER', '#fff'];
+    const pkw = zaPennant(px - 4 * u, py + 20 * u, null, 24 * u, pk[0], pk[1], { u, fs: 12 * u, track: 0.1, ink: pk[2] });
+    const note = p0 ? (std ? String(p0.id || '').replace(/\s*\(.*?\)\s*/g, ' ').trim() || 'Controller' : 'Buttons may be labelled wrong.') : 'Press any button on it while this window is focused.';
+    zaTxt(note, px - 4 * u + pkw + 12 * u, py + 33 * u, (p0 && std ? 18 : 16) * u, p0 && std ? '#fff' : 'rgba(255,255,255,0.8)', 'left', p0 && std ? ZA.fB : ZA.fBR, pw - pkw - 40 * u);
+    ctx.save(); if (!p0) ctx.globalAlpha *= 0.45; zaCtlPad(px, py, u, lit, held, wave); ctx.restore();
+  } else zaCtlKbd(px, py, u, lit, held, wave);
+  ctx.restore();
+  ctx.save(); ctx.globalAlpha *= E(0.2, 0.24); zaCtlTry(px, py, u, st, items, pad); ctx.restore();
+  ctx.restore();
+  zaSecList(F, st, items, { x: 888, w: 552, top: 120, bot: 720, rh: 40, pitch: 46, V, draw: (it, i, x, y, w, h, on) => zaCtlRow(it, i, x, y, w, h, on, u, st, pad, now) });
+  const it = items[st.sel] || {}, Ed = zaEdges();
+  zaDesc(it.desc || '', X(768), Y(754), X(96), X(1440), u, E(0.3, 0.2), E(0.3, 0.26)); ZA.descNow = '';
+  ctx.save(); ctx.globalAlpha *= E(0.32, 0.22);
+  backButton(() => zaMenuGo(st, () => setScene(sc.back || MenuScene), 1));
+  zaPrompts(INPUT.usingPad ? [[['xbox_dpad'], 'Browse']] : [[['key_up', 'key_down'], 'Browse'], [['key_left', 'key_right'], 'Device', () => zaCtlTab(st, st.tab ? 0 : 1)]], zaSlotR(Ed), Ed.B - 34 * u, u);
+  ctx.restore();
+  ctx.restore();
+}
+{ const d0 = ControlsScene.draw;
+  ControlsScene.update = function () {
+    const st = this.st;
+    if (zaC()) { if (backHit()) setScene(this.back || MenuScene); return; }
+    if (st.leave) return;
+    if (st._cn === ZA.sceneN && st._pad !== INPUT.usingPad) { st._pad = INPUT.usingPad; zaCtlTab(st, INPUT.usingPad ? 1 : 0); }   // the screen follows the device in your hands
+    // W A S D and the left stick are test controls here, so they never browse
+    const wasd = ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(c => KEYS[c]), stick = INPUT.usingPad && Math.hypot(INPUT.mx, INPUT.my) > 0.25, d = wasd || stick ? '' : INPUT.menu;
+    if (d === 'left' || d === 'right') zaCtlTab(st, d === 'left' ? 0 : 1);
+    else if (d === 'up' || d === 'down') {
+      const n = zaControlRows('kb').length, s = clamp((st.sel | 0) + (d === 'up' ? -1 : 1), 0, n - 1);
+      if (s !== st.sel) { st.sel = s; zaSfx('move'); } else if (INPUT.menuFresh) zaSfx('deny');
+    }
+    if (backHit()) zaMenuGo(st, () => setScene(this.back || MenuScene), 1);
+  };
+  ControlsScene.draw = function () { if (zaC()) return d0.call(this); zaControlsDraw(this); };
+}
+
+// ---- M.P2 Profile + 3D trainer: one place, two tabs (visual-menus §4-§5; PLAN UI-16 items 3, 9, 10). Profile: your card (x 96-536: your
+// 3D trainer live on the studio pastel, its name on a mint pennant, your portrait in the corner, your name typed in place) beside the
+// portrait grid (568-1440 × 120-720, 6 × 4 of 132u tiles: "Match my trainer", then the 23 portraits; exactly one IN USE). The name types
+// only while it is being edited (a click on it, F2, Enter on it; a pad's X opens the on-screen keyboard), so Q / E switch the tab.
+// The 3D trainer tab is the creator (TrainerScene), with the same tab bar; Q on its Presets chip (LB on a pad) comes back to Profile.
+// Back leaves the pair for where Profile was opened from. Phones keep their own layouts and the button to the creator
+ProfileScene.zaFramed = true;
+const zaProfileTiles = () => [{ match: true }, ...(window.TRAINER_AVATARS || []).map(a => ({ a }))];
+// the 3D trainer shown: your pick in the creator, else the one your portrait names (as the fight picks it), else Red
+function zaProfile3D(sc) {
+  if (sc._mine) return sc._mine;
+  const L = (window.R3D && R3D.trainers) || [], p = sc.cur || profileAvatar();
+  return L.some(t => t.id === p) ? p : 'red';
+}
+const zaProfile3DName = id => id === 'custom' ? 'Custom' : (((window.R3D && R3D.trainers) || []).find(t => t.id === id) || {}).name || id;
+function zaProfileLook(sc) {
+  if (sc._look) return sc._look;
+  const ix = window.R3D && R3D.avatar && R3D.avatar.index(); if (!ix) return null;
+  return (sc._look = R3D.avatar.resolve(STORE.get('avatar3d', null) || ix.defaultLook));
+}
+// the tab bar both tabs share (its underline slides between them). The creator's own Q / E step its chips, so its bar shows no caps
+function zaProfileTabs(F, active, sc, a = 1) {
+  zaTabs(F, ['Profile', '3D trainer'], active, ['ph-identification-card', 'ph-person'], a, k => { if (k !== active) zaProfileTab(sc, k, true); }, active === 1 || sc.editing ? ['', ''] : undefined);
+}
+// switch tabs: the screen slides toward the new tab (zaBGo: the tab sound, or none when the bar's click already played it)
+function zaProfileTab(sc, k, quiet) {
+  if (k === 1) { if (ProfileScene.editing) zaNameEnd(ProfileScene, true); zaBGo(ProfileScene.st, () => { TrainerScene.back = ProfileScene; setScene(TrainerScene); }, -1, quiet ? null : 'tab'); }
+  else zaBGo(TrainerScene.v, () => setScene(ProfileScene), 1, quiet ? null : 'tab');
+}
+const zaProfileLeave = sc => zaMenuGo(sc.st, () => setScene(sc.back || MenuScene), 1);
+// the name: typed in place on desktop; a pad gets the on-screen keyboard
+function zaNameEdit(sc) {
+  if (sc.editing) return;
+  if (INPUT.usingPad) { zaKeyboardOpen({ title: 'Trainer name', value: sc.name, max: 12, allow: /[\w .'-]/, done: v => sc.setName(String(v || '').trim()) }); return; }
+  sc.editing = true; sc._was = sc.name; sc._edT = zaUiNow(); sc.st.focus = 'name'; zaSfx('confirm');
+}
+function zaNameEnd(sc, ok) {
+  if (!sc.editing) return;
+  if (!ok) sc.setName(sc._was); else sc.setName(sc.name.trim());
+  sc.editing = false; sc._edT = zaUiNow(); sc.ate = true; if (ok) zaSfx('confirm');
+}
+// keys reach the name only while it is being edited (enter() binds e => this.onKey(e), so this override is the one called). Phones type
+// straight into it, as before
+{ const k0 = ProfileScene.onKey, r0 = ProfileScene.rename;
+  ProfileScene.onKey = function (e) {
+    if (zaC()) return k0.call(this, e);
+    if (!this.editing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Enter' || e.key === 'Escape') zaNameEnd(this, e.key === 'Enter');
+    else if (e.key === 'Backspace') { this.setName(this.name.slice(0, -1)); this._popT = zaUiNow(); }
+    else if (e.key.length === 1 && /[\w .'-]/.test(e.key) && (e.key !== ' ' || this.name) && this.name.length < 12) { this.setName(this.name + e.key); this._popT = zaUiNow(); }
+    else return;
+    this.ate = true; e.preventDefault();   // Esc / Enter / Backspace must not also fire Back / OK this frame
+  };
+  ProfileScene.rename = function () { if (zaC()) return r0.call(this); zaNameEdit(this); };
+}
+// choose grid tile i: a portrait, or "Match my trainer" (your 3D trainer's own portrait, while it has one)
+function zaProfilePick(sc, i) {
+  const tiles = zaProfileTiles(), t = tiles[i]; if (!t) return;
+  sc.st._pickI = i; sc.st._pickT = zaUiNow();
+  if (t.match) {
+    const id = zaProfile3D(sc), j = tiles.findIndex(x => x.a && x.a.id === id);
+    if (j < 0) { zaToast('Your 3D trainer has no portrait yet. Pick one here instead.'); zaSfx('deny'); return; }
+    sc.choose(j - 1); STORE.set('avatarMatch', true); sc._match = true; return;
+  }
+  sc.choose(i - 1); STORE.set('avatarMatch', false); sc._match = false;
+}
+function zaProfileUpdate(sc) {
+  const st = sc.st;
+  if (st.leave) return;
+  if (sc.ate) { sc.ate = false; return; }
+  if (sc.editing) return;
+  if (INPUT.hit('TABL') || INPUT.hit('TABR') || INPUT.hit('Y')) return zaProfileTab(sc, 1);
+  if (INPUT.hit('REN') || INPUT.hit('X')) return zaNameEdit(sc);
+  const n = Math.min(24, zaProfileTiles().length), d = INPUT.menu;
+  if (d) {
+    const f0 = st.focus, g0 = st.g;
+    if (st.focus === 'name') { if (d === 'right' || d === 'down') st.focus = 'grid'; }
+    else if (d === 'left') { if (st.g % 6 === 0) st.focus = 'name'; else st.g--; }
+    else if (d === 'right') { if (st.g % 6 < 5 && st.g + 1 < n) st.g++; }
+    else if (d === 'up') { if (st.g >= 6) st.g -= 6; }
+    else if (d === 'down') { if (st.g + 6 < n) st.g += 6; }
+    if (st.focus !== f0 || st.g !== g0) zaSfx('move'); else if (INPUT.menuFresh) zaSfx('deny');
+  }
+  if (okHit()) { if (st.focus === 'name') zaNameEdit(sc); else zaProfilePick(sc, st.g); }
+  else if (backHit()) zaProfileLeave(sc);
+}
+function zaProfileDraw(sc) {
+  const F = zaFrame(), u = F.u, X = F.X, Y = F.Y, st = sc.st, V = zaVisit(st), E = V.E, T = V.T, now = V.now, calm = ZA.calm, tiles = zaProfileTiles(), n = Math.min(24, tiles.length);
+  if (st._pn !== ZA.sceneN) {
+    st._pn = ZA.sceneN; sc._mine = STORE.get('trainer3d', ''); sc._match = !!STORE.get('avatarMatch', false); sc._look = null; sc.editing = false;
+    st.focus = 'grid'; st.g = sc._match ? 0 : Math.max(1, tiles.findIndex(t => t.a && t.a.id === sc.cur)); st._lit = {}; st._pickI = -1; st._sib = ZA.prev === TrainerScene;
+  }
+  st.g = clamp(st.g | 0, 0, n - 1);
+  bgFill();
+  zaProfileTabs(F, 0, sc, st._sib ? 1 : E(0, 0.2));
+  ctx.save();
+  if (zaExit(st, u)) { ctx.restore(); return; }
+  // ---- your card: the 3D trainer on the studio pastel (the 2D pastel while the card slides, as 3D can't fade: §2.5)
+  const cx = X(96), cy = Y(120), cw = 440 * u, ch = 600 * u, r = 14 * u, ca = E(0.04, 0.28), id3 = zaProfile3D(sc), flat = ca < 0.999 || !!st.leave;
+  ctx.save(); ctx.globalAlpha *= ca; if (!calm) ctx.translate(-(1 - ca) * 32 * u, 0);
+  let ok = false;
+  if (!flat && window.R3D) {
+    ctx.save(); zaRR(cx, cy, cw, ch, r); ctx.clip();
+    try { if (id3 === 'custom') { const L = zaProfileLook(sc); ok = !!L && !!R3D.avatar.show(L, cx, cy, cw, ch, '', 0); } else ok = !!R3D.trainer(id3, cx, cy, cw, ch, ''); }
+    catch (e) { ok = false; if (!sc._3dErr) { sc._3dErr = true; console.warn('[UI] Profile 3D trainer', e); } }
+    ctx.restore();
+  }
+  if (!ok) zaStudio(cx, cy, cw, ch, r);
+  zaBusy(!ok && !flat && window.R3D ? { x: cx + cw / 2, y: cy + ch / 2, size: 28 * u } : null);
+  ctx.save(); zaRR(cx, cy, cw, ch, r); ctx.clip();
+  ctx.fillStyle = zaGrad('pfS' + Math.round(cy) + 'x' + Math.round(ch), () => { const g = ctx.createLinearGradient(0, cy + ch * 0.6, 0, cy + ch); g.addColorStop(0, 'rgba(1,22,51,0)'); g.addColorStop(1, 'rgba(1,22,51,0.82)'); return g; });
+  ctx.fillRect(cx, cy + ch * 0.6, cw, ch * 0.4); ctx.restore();
+  zaPennant(cx - 4 * u, cy + 20 * u, null, 24 * u, ZA.mint, zaProfile3DName(id3).toUpperCase(), { u, fs: 12 * u, track: 0.1 });
+  { const ps = 64 * u, px = cx + cw - ps - 16 * u, py = cy + 16 * u;   // your portrait: the face beside the body
+    zaRR(px, py, ps, ps, 8 * u); ctx.fillStyle = 'rgba(1,22,51,0.45)'; ctx.fill();
+    ctx.save(); zaRR(px, py, ps, ps, 8 * u); ctx.clip(); drawAvatar(sc.cur, px + 2 * u, py + 2 * u, ps - 4 * u); ctx.restore(); }
+  // the name: idle (white, the pencil after it), or being typed (a white slab with the caret and the count)
+  const nx = cx + 28 * u, ny = cy + 532 * u, nr = [cx + 12 * u, cy + 500 * u, 416 * u, 84 * u], nameFoc = st.focus === 'name', nhov = !INPUT.usingPad && overRect(...nr);
+  if (sc.editing) {
+    const sx = cx + 16 * u, sy = cy + 504 * u, sw = 408 * u, sh = 56 * u, gk = calm ? 1 : ZA.ease((now - (sc._edT || 0)) / 160);
+    zaRR(sx, sy, sw * (0.4 + 0.6 * gk), sh, 8 * u); ctx.fillStyle = '#fefefe'; ctx.fill();
+    ctx.save(); ctx.font = ZA.fB(32 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = ZA.inkL;
+    const tw = ctx.measureText(sc.name).width; ctx.fillText(sc.name, sx + 16 * u, sy + sh / 2 + u);
+    ctx.globalAlpha *= 0.25 + 0.75 * (0.5 + 0.5 * Math.cos(now / 1060 * 2 * Math.PI)); ctx.fillRect(sx + 18 * u + tw, sy + sh / 2 - 15 * u, 3 * u, 30 * u); ctx.restore();
+    zaTxt(`${sc.name.length} / 12`, sx + sw - 12 * u, sy + sh / 2 + u, 15 * u, 'rgba(6,32,57,0.6)', 'right');
+    zaTxt('Trainer name', nx, ny + 46 * u, 16 * u, 'rgba(255,255,255,0.7)', 'left', ZA.fBR);
+  } else {
+    const nm = sc.name || 'You', f = ZA.fB(40 * u), nw = zaW(nm, f);
+    zaTextB(nm, nx, ny, { font: f, color: sc.name ? '#fff' : 'rgba(255,255,255,0.5)', sh: ['rgba(1,22,51,0.55)', 8 * u, 2 * u] });
+    ZI.draw(ctx, 'ph-pencil-simple', nx + nw + 22 * u, ny, 20 * u, '#fff', nhov || nameFoc ? 1 : 0.75);
+    if (nhov) { ctx.fillStyle = '#fff'; ctx.fillRect(nx, ny + 24 * u, nw + 34 * u, 2 * u); }
+    zaTxt(sc.name ? 'Trainer name' : 'Type a name. Others see it online.', nx, ny + 40 * u, 16 * u, 'rgba(255,255,255,0.7)', 'left', ZA.fBR);
+    hot(...nr, { hover: () => { if (!zaTouch()) st.focus = 'name'; }, click: () => zaNameEdit(sc) });
+    if (nameFoc) sc._cur = { x: cx + 12 * u, y: ny, dir: 'right', key: 'name' };
+  }
+  ctx.restore();
+  // ---- the portrait grid: 6 × 4, tiles popping in along a diagonal (12 ms apart)
+  const kd = 1 - Math.exp(-zaDt() / 0.06);
+  for (let i = 0; i < 24; i++) {
+    const x = X(568 + (i % 6) * 148), y = Y(120 + Math.floor(i / 6) * 156), t = 132 * u, tile = i < n ? tiles[i] : null;
+    const d = 0.10 + zaStagger(i, 6, 4, 12, 280), p = calm || V.back ? E(d, 0.18) : Math.max(V.k, ZA.eBack(ZA.c01((T - d) / 0.18), 1.3)); if (p <= 0) continue;
+    const dip = st._pickI === i ? 1 - 0.06 * Math.sin(Math.PI * ZA.c01((now - st._pickT) / 120)) : 1, s = (0.85 + 0.15 * p) * dip;
+    ctx.save(); ctx.globalAlpha *= ZA.c01(p * 1.6); ctx.translate(x + t / 2, y + t / 2); ctx.scale(s, s); ctx.translate(-(x + t / 2), -(y + t / 2));
+    if (!tile) { zaRR(x, y, t, t, 14 * u); ctx.fillStyle = ZA.empty; ctx.fill(); ctx.restore(); continue; }
+    const foc = st.focus === 'grid' && st.g === i && !sc.editing, hov = !foc && !INPUT.usingPad && overRect(x, y, t, t), use = tile.match ? sc._match : !sc._match && tile.a.id === sc.cur;
+    const lt = st._lit[i] = calm ? (foc ? 1 : 0) : (st._lit[i] || 0) + ((foc ? 1 : 0) - (st._lit[i] || 0)) * kd;
+    zaRR(x, y, t, t, 14 * u); ctx.fillStyle = hov ? ZA.rowHov : ZA.row; ctx.fill();
+    if (lt > 0.01) { ctx.save(); ctx.globalAlpha *= 0.92 * lt; ctx.translate(x, y); zaRR(0, 0, t, t, 14 * u); ctx.fillStyle = zaGrad('pfL' + Math.round(t), () => { const g = ctx.createLinearGradient(0, 0, 0, t); g.addColorStop(0, ZA.litA); g.addColorStop(1, ZA.litB); return g; }); ctx.fill(); ctx.restore(); }
+    if (tile.match) {
+      ZI.draw(ctx, 'ph-link', x + t / 2, y + 48 * u, 40 * u, '#fff', 0.9);
+      zaTxt('Match my', x + t / 2, y + 90 * u, 17 * u, '#fff', 'center'); zaTxt('trainer', x + t / 2, y + 110 * u, 17 * u, '#fff', 'center');
+    } else { ctx.save(); zaRR(x + 4 * u, y + 4 * u, t - 8 * u, t - 8 * u, 12 * u); ctx.clip(); drawAvatar(tile.a.id, x + 4 * u, y + 4 * u, t - 8 * u); ctx.restore(); }
+    if (use) { zaRR(x, y, t, t, 14 * u); ctx.lineWidth = 2 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); zaPennant(x - 4 * u, y + 102 * u, 74 * u, 20 * u, ZA.mint, 'IN USE', { u, fs: 11 * u, track: 0.08 }); }
+    ctx.restore();
+    hot(x, y, t, t, { hover: () => { if (!zaTouch()) { st.focus = 'grid'; st.g = i; } }, click: () => { st.focus = 'grid'; st.g = i; zaProfilePick(sc, i); } });
+    if (foc) sc._cur = { x: x + t / 2, y: y + 10 * u, dir: 'down', s: 40, key: 'g' + i };
+  }
+  // ---- the description, Back and the prompts; while typing, a click anywhere else ends the edit
+  let ds = 'Your trainer name. Up to 12 letters. Others see it online.';
+  if (!sc.editing && st.focus === 'grid') {
+    const tile = tiles[st.g], a3 = avatarById(zaProfile3D(sc));
+    ds = !tile ? '' : tile.match ? (a3 ? `Use your 3D trainer\u2019s own portrait: ${a3.name}.` : 'Your 3D trainer has no portrait yet.') : `${tile.a.name}. Your portrait in battle, in online lobbies and on team cards.`;
+  }
+  zaDesc(ds, X(768), Y(754), X(96), X(1440), u, E(0.3, 0.2), E(0.3, 0.26)); ZA.descNow = '';
+  // while typing, a click anywhere but the name, Cancel or Done ends the edit (a catcher over the grid and the tabs)
+  if (sc.editing) { hot(0, 0, VW, VH, { click: () => zaNameEnd(sc, true) }); hot(...nr, { click: () => {} }); }
+  ctx.save(); ctx.globalAlpha *= E(0.32, 0.22);
+  // while typing, Esc cancels the edit: Back says so (one Esc on screen)
+  if (sc.editing) backButton(() => zaNameEnd(sc, false), { label: 'Cancel' }); else backButton(() => zaProfileLeave(sc));
+  const pad = INPUT.usingPad, Ed = zaEdges();
+  zaPrompts(sc.editing ? [[['key_enter'], 'Done', () => zaNameEnd(sc, true)]]
+    : pad ? [[['xbox_a'], 'Choose'], [['xbox_x'], 'Rename'], [['xbox_lb', 'xbox_rb'], '3D trainer']]
+      : [[['key_enter'], 'Choose'], [['key_f2'], 'Rename', () => zaNameEdit(sc)], [['key_q', 'key_e'], '3D trainer', () => zaProfileTab(sc, 1)]], zaSlotR(Ed), Ed.B - 34 * u, u);
+  ctx.restore();
+  if (!sc.editing) zaNavCursor(sc, E(0.36, 0.18));
+  ctx.restore();
+}
+// the creator as the second tab: the tab bar over it (no caps: its Q / E step its chips), a fade in, the 2D studio pastel while it fades
+// or slides (this._flat: the turntable stays flat), Back out of the pair (zaTrainerBack). Picking a ready-made trainer that has a
+// portrait sets that portrait too (PLAN UI-16 item 10)
+TrainerScene.v = {};
+function zaTrainerBack(sc) {
+  if (zaC()) { zaSfx('back'); setScene(sc.back || ProfileScene); return; }
+  zaMenuGo(sc.v, () => setScene(ProfileScene.back || MenuScene), 1);
+}
+{ const d0 = TrainerScene.draw, u0 = TrainerScene.update, c0 = TrainerScene.choose;
+  TrainerScene.draw = function () {
+    if (zaC()) { this._flat = false; return d0.call(this); }
+    const F = zaFrame(), u = F.u, v = this.v, V = zaVisit(v), ea = V.E(0, 0.24);
+    this._flat = !!v.leave || ea < 0.6;
+    bgFill(); zaProfileTabs(F, 1, this);
+    ctx.save();
+    if (zaExit(v, u)) { ctx.restore(); return; }
+    ctx.globalAlpha *= ea; d0.call(this);
+    ctx.restore();
+  };
+  TrainerScene.update = function (dt) { if (!zaC() && this.v.leave) return; return u0.call(this, dt); };
+  TrainerScene.choose = function (id) { c0.call(this, id); if (id !== 'custom' && avatarById(id)) STORE.set('playerAvatar', id); };
+}
+
+// ---- M.P2 Online as Link Play (visual-menus §3c-3d; PLAN UI-16 items 2, 8, 9): two art cards (PUBLIC LOBBY, PRIVATE MATCH: your bust on
+// both) at x 96 and 480, three tiles from x 872 (Your team with the lead strip in fight order; Join with a code; Open lobbies with its
+// three states), the Quick join bar (the one accent, only while a lobby is open). Spatial focus through uiNav; one lime cursor. The
+// transient state lives on this.v, not this.st (save() writes st to STORE 'online'). Phones keep their layout (the override above)
+const ZA_ONLINE_CARDS = [
+  { id: 'hostpub', pub: true, title: ['PUBLIC', 'LOBBY'], sub: 'LISTED FOR ALL', art: [{ mon: 'dragonite', x: 0.30, y: -0.12, s: 0.86 }, { trainer: 'me', x: -0.04, y: 0.30, s: 1.00 }, { mon: 'eevee', x: 0.58, y: 0.42, s: 0.40 }] },
+  { id: 'hostpriv', pub: false, title: ['PRIVATE', 'MATCH'], sub: 'FRIENDS ONLY', art: [{ trainer: 'blue', x: 0.36, y: 0.24, s: 0.92, flip: true }, { trainer: 'me', x: -0.10, y: 0.26, s: 0.92 }, { glyph: 'ph-fill-lock-key', x: 0.5, y: 0.18, s: 60 }] },
+];
+OnlineScene.zaFramed = true;
+const zaOpenLobbies = sc => [...(sc.lobbies || new Map()).values()].filter(l => Date.now() - l.t < 120000).sort((a, b) => b.t - a.t);
+// confirm an action: the item dips (0.97, 120 ms), the screen leaves forward, then fn
+function zaOnlineGo(sc, id, fn) { const v = sc.v || (sc.v = {}); if (v.leave) return; v.press = { id, t0: zaUiNow() }; zaMenuGo(v, fn, -1); }
+function zaOnlineTeam(sc, d) {
+  const n = savedTeams().length; if (n < 2) { zaSfx('deny'); return; }
+  const st = sc.st; st.team = (clamp(st.team | 0, 0, n - 1) + d + n) % n; st.lead = 0; sc.save(); zaSfx('cycle');
+}
+async function zaOnlinePaste(sc) {
+  try { const t = (await navigator.clipboard.readText()).toUpperCase().replace(/.*JOIN=/, '').replace(/[^A-Z0-9]/g, '').slice(0, 5); if (t) { sc.code = t; sc.padCode = null; sc.typing = !INPUT.usingPad; } }
+  catch { if (INPUT.usingPad) { zaToast('The browser would not share the clipboard.'); zaSfx('deny'); } else sc.typing = true; }
+}
+// a pad's code entry, no window.prompt: ↑ ↓ change the letter (ONLINE.CHARS), ← → move between the cells, A joins, B leaves the cells
+// (the code stays). Five letters are always there, so Join is ready at once
+OnlineScene.editCode = function () {
+  if (!INPUT.usingPad) { this.typing = true; this.padCode = null; return; }
+  const C = ONLINE.CHARS; this.typing = false;
+  this.code = (this.code.toUpperCase().split('').map(c => C.includes(c) ? c : C[0]).join('') + C[0].repeat(5)).slice(0, 5);
+  this.padCode = { i: 0 }; zaSfx('confirm');
+};
+function zaPadCode(sc) {
+  const C = ONLINE.CHARS, p = sc.padCode, d = INPUT.menu, c = sc.code.split('');
+  if (d === 'up' || d === 'down') { const k = Math.max(0, C.indexOf(c[p.i])); c[p.i] = C[(k + (d === 'down' ? 1 : C.length - 1)) % C.length]; sc.code = c.join(''); zaSfx('cycle'); }
+  if (d === 'left' || d === 'right') { const i = clamp(p.i + (d === 'left' ? -1 : 1), 0, 4); if (i !== p.i) { p.i = i; zaSfx('move'); } else if (INPUT.menuFresh) zaSfx('deny'); }
+  if (okHit()) { sc.padCode = null; if (zaC()) joinGame(sc.code); else zaOnlineGo(sc, 'join', () => joinGame(sc.code)); }
+  else if (backHit()) { sc.padCode = null; zaSfx('back'); }
+}
+// the first Online visit with no name yet opens the name entry, filled in with the portrait's name (flow R12.4)
+function zaOnlineAskName() {
+  if (STORE.get('playerName', '') || STORE.get('nameAsked', false)) return;
+  STORE.set('nameAsked', true);
+  zaKeyboardOpen({ title: 'Your trainer name', value: (avatarById(profileAvatar()) || {}).name || '', max: 12, allow: /[\w .'-]/,
+    done: v => { v = String(v || '').replace(/[^\w .'-]/g, '').trim().slice(0, 12); if (v) { STORE.set('playerName', v); zaToast(`Others see you as ${v}.`, true); } } });
+}
+function zaOnlineArt(c, aa, ap, lt, T, u) {
+  return (ax, ay, aw, ah) => {
+    const calm = ZA.calm, bob = calm ? 0 : 2 * u * Math.sin(T * Math.PI * 2 / 3.2) * lt, s = 0.96 + 0.04 * ap, cx = ax + aw / 2, by = ay + ah;
+    ctx.save(); ctx.globalAlpha *= aa; ctx.translate(cx, by + (calm ? 0 : (1 - ap) * 40 * u) + bob); ctx.scale(s, s); ctx.translate(-cx, -by);
+    for (const p of c.art) {
+      const bx = ax + p.x * aw, bY = ay + p.y * ah;
+      if (p.glyph) { ctx.beginPath(); ctx.arc(bx, bY, 44 * u, 0, 6.283); ctx.fillStyle = 'rgba(1,22,51,0.6)'; ctx.fill(); ZI.draw(ctx, p.glyph, bx, bY, p.s * u, '#fff', 0.85); continue; }
+      const who = p.trainer === 'blue' && profileAvatar() === 'blue' ? 'red' : p.trainer;   // never you against yourself
+      const src = p.mon ? null : zaBustSrc(who), im = p.mon ? portrait(p.mon) : src && img(src); if (!im || !im.naturalWidth) continue;
+      const bs = p.s * aw;
+      if (p.flip) { ctx.save(); ctx.translate(bx + bs, bY); ctx.scale(-1, 1); ctx.drawImage(im, 0, 0, bs, bs); ctx.restore(); } else ctx.drawImage(im, bx, bY, bs, bs);
+    }
+    ctx.restore();
+  };
+}
+function zaOnlineDraw(sc) {
+  const F = zaFrame(), u = F.u, X = F.X, Y = F.Y, v = sc.v || (sc.v = {}), V = zaVisit(v), E = V.E, T = V.T, now = V.now, calm = ZA.calm;
+  if (v._fn !== ZA.sceneN) { v._fn = ZA.sceneN; v.lit = {}; v.press = null; v.rows = new Map(); v.lx = {}; v.cp = []; v.cc = ''; v.joinT = -1e9; }
+  const st = sc.st, teams = savedTeams(); st.team = clamp(st.team | 0, 0, teams.length - 1);
+  const team = teams[st.team]; st.lead = clamp(st.lead | 0, 0, team.mons.length - 1);
+  const open = zaOpenLobbies(sc), pad = INPUT.usingPad;
+  const pop = (d, dur) => calm || V.back ? E(d, dur) : Math.max(V.k, ZA.eBack(ZA.c01((T - d) / dur), 1.2));
+  const kd = 1 - Math.exp(-zaDt() / 0.06), lit = (id, on) => (v.lit[id] = calm ? (on ? 1 : 0) : (v.lit[id] || 0) + ((on ? 1 : 0) - (v.lit[id] || 0)) * kd);
+  const dip = id => !v.press || v.press.id !== id ? 1 : 1 - 0.03 * Math.sin(Math.PI * ZA.c01((now - v.press.t0) / 120));
+  const scaleAt = (k, x, y, w, h) => { if (k !== 1) { ctx.translate(x + w / 2, y + h / 2); ctx.scale(k, k); ctx.translate(-(x + w / 2), -(y + h / 2)); } };
+  sc.reg = [];
+  bgFill(); ctx.save();
+  if (zaExit(v, u)) { ctx.restore(); return; }
+  ctx.save(); ctx.globalAlpha *= E(0, 0.2); zaHeader('PLAY ONLINE'); ctx.restore();
+  // ---- the two cards: art breaks out of the top, lit by focus, never scaled
+  ZA_ONLINE_CARDS.forEach((c, i) => {
+    const x = X(96 + i * 384), y = Y(180), w = 360 * u, h = 528 * u, d = i ? 0.11 : 0.04, fa = E(d, 0.32), aa = E(d + 0.06, 0.2), ap = pop(d + 0.06, 0.34);
+    const s = zaReg(sc, c.id, x, y, w, h, () => zaOnlineGo(sc, c.id, () => hostGame(c.pub)), { quiet: true, cur: { x: x + w / 2, y: y + 12 * u, dir: 'down', s: 45 } });
+    const lt = lit(c.id, s.foc);
+    ctx.save(); ctx.globalAlpha *= fa; if (!calm) ctx.translate(0, (1 - fa) * 24 * u); scaleAt(dip(c.id), x, y, w, h);
+    zaArtCard(x, y, w, h, { lit: lt, title: c.title, sub: c.sub, art: zaOnlineArt(c, aa, ap, lt, T, u) }, u);
+    ctx.restore();
+  });
+  // ---- Quick join: the news bar, only while a lobby is open
+  if (open.length) {
+    const l0 = open[0], x = X(1118), y = Y(115), w = 322 * u, h = 41 * u, qa = E(0.12, 0.28);
+    zaReg(sc, 'quick', x, y, w, h, () => zaOnlineGo(sc, 'quick', () => { sc.unwatch(); joinGame(l0.code); }), { quiet: true, cur: { x: x - 4 * u, y: y + h / 2, dir: 'right', s: 34 } });
+    ctx.save(); ctx.globalAlpha *= qa; if (!calm) ctx.translate((1 - qa) * 40 * u, 0);
+    zaRR(x, y, w, h, 4 * u); ctx.fillStyle = ZA.accent; ctx.fill();
+    if (v.press && v.press.id === 'quick') { ctx.save(); ctx.globalAlpha *= 0.9 * ZA.c01(1 - (now - v.press.t0) / 160); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
+    ctx.beginPath(); ctx.arc(x + 22 * u, y + h / 2, 12 * u, 0, 6.283); ctx.fillStyle = '#fefefe'; ctx.fill(); ZI.draw(ctx, 'ph-fill-play', x + 23 * u, y + h / 2, 13 * u, ZA.ink);
+    ctx.fillStyle = 'rgba(6,32,57,0.3)'; ctx.fillRect(x + 44 * u, y + h * 0.22, 1.5 * u, h * 0.56);
+    ctx.save(); ctx.font = ZA.fB(18 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = ZA.ink;
+    const lab = zaFit(`Join ${l0.name}\u2019s lobby`, 250 * u), lw = ctx.measureText(lab).width; ctx.fillText(lab, x + 56 * u, y + h / 2 + u);
+    if (l0.lead && lw < 210 * u) { ctx.font = ZA.fBR(16 * u); ctx.globalAlpha *= 0.65; ctx.fillText(zaFit(' \u00B7 ' + zaPk(l0.lead), x + w - 12 * u - (x + 56 * u + lw)), x + 56 * u + lw, y + h / 2 + u); }
+    ctx.restore(); ctx.restore();
+  }
+  const tx = X(872), tw = 568 * u, tile = (k, y, h) => { const ta = E(0.15 + 0.06 * k, 0.28); ctx.save(); ctx.globalAlpha *= ta; if (!calm) ctx.translate((1 - ta) * 40 * u, 0); zaRR(tx, y, tw, h, 20 * u); ctx.fillStyle = ZA.slab; ctx.fill(); };
+  // ---- Your team: the team row (carets step it; Q / E too), the lead strip in fight order (a click sends that Pokémon out first), Edit teams
+  tile(0, Y(180), 124 * u);
+  { const rx = X(880), ry = Y(188), rw = 552 * u, rh = 48 * u, multi = teams.length > 1;
+    const s = zaReg(sc, 'team', rx, ry, rw, rh, () => zaOnlineTeam(sc, 1), { quiet: true });
+    const geo = zaRow(rx, ry, rw, rh, { label: 'Your team', value: team.name, cycle: multi ? () => {} : null }, s.foc, u);
+    if (geo.l && multi) { hot(geo.l[0], ry, geo.l[1], rh, { click: () => zaOnlineTeam(sc, -1) }); hot(geo.r[0], ry, geo.r[1], rh, { click: () => zaOnlineTeam(sc, 1) }); }
+    const ord = [st.lead, ...team.mons.map((_, k) => k).filter(k => k !== st.lead)].slice(0, 6), dtk = 1 - Math.exp(-zaDt() / 0.07), y = Y(244), sz = 48 * u;
+    ord.forEach((mi, k) => {
+      const m = team.mons[mi], id = toId(m.species), want = X(900 + k * 58), key = st.team + ':' + mi;
+      const lx = v.lx[key] = v.lx[key] == null || calm ? want : v.lx[key] + (want - v.lx[key]) * dtk;
+      const ss = zaReg(sc, 'lead' + k, want, y, sz, sz, () => { if (st.lead !== mi) { st.lead = mi; sc.save(); zaSfx('cycle'); v.leadT = zaUiNow(); } }, { quiet: true, cur: { x: want + sz / 2, y: y - 2 * u, dir: 'down', s: 24, key: 'lead' + k } });
+      const lift = ss.foc ? 3 * u : 0, sp = DEX.species[id], tp = (sp && sp.types && sp.types[0]) || 'Normal';
+      zaPastel(lx, y - lift, sz, sz, tp, 8 * u);
+      const im = portrait(id); if (im && im.naturalWidth) ctx.drawImage(im, lx + 2 * u, y - lift + 2 * u, sz - 4 * u, sz - 4 * u);
+      if (ss.foc || ss.hov) { zaRR(lx, y - lift, sz, sz, 8 * u); ctx.lineWidth = 2 * u; ctx.strokeStyle = ss.foc ? '#fff' : 'rgba(255,255,255,0.55)'; ctx.stroke(); }
+      if (!k) { const pk = calm ? 1 : ZA.eBack(ZA.c01((now - (v.leadT ?? -1e9)) / 160)); ctx.save(); ctx.translate(lx - 4 * u, y - 8 * u - lift); ctx.scale(0.6 + 0.4 * pk, 0.6 + 0.4 * pk); zaPennant(0, 0, null, 18 * u, ZA.mint, 'LEAD', { u, fs: 11 * u, track: 1 / 11 }); ctx.restore(); }
+    });
+    ctx.font = ZA.fB(18 * u); const ew = zaW('Edit teams', ctx.font) + 22 * u, ex = X(1412) - ew, ey = Y(268);
+    const es = zaReg(sc, 'edit', ex - 10 * u, ey - 16 * u, ew + 20 * u, 32 * u, () => zaOnlineGo(sc, 'edit', () => setScene(TeamsScene)), { quiet: true, cur: { x: ex - 4 * u, y: ey, dir: 'right', s: 30 } });
+    if (es.foc) { zaRR(ex - 10 * u, ey - 16 * u, ew + 20 * u, 32 * u, 6 * u); ctx.fillStyle = ZA.rowOn; ctx.fill(); }
+    const ec = es.foc ? ZA.inkL : '#fff', ea = es.foc || es.hov ? 1 : 0.75;
+    ctx.save(); ctx.globalAlpha *= ea; zaTxt('Edit teams', ex, ey + u, 18 * u, ec); ZI.draw(ctx, 'ph-caret-right', ex + ew - 7 * u, ey, 14 * u, ec);
+    if (es.hov && !es.foc) ctx.fillRect(ex, ey + 12 * u, ew - 18 * u, 2 * u);
+    ctx.restore(); }
+  ctx.restore();
+  // ---- Join with a code: five cells (typing: the next one white with the ink caret; a pad: ▲ ▼ on the one being dialled), Paste, Join
+  tile(1, Y(328), 124 * u);
+  { const typing = !!sc.typing, padc = sc.padCode, active = typing || !!padc;
+    zaTxt('Join with a code', X(900), Y(354), 22 * u);
+    zaTxt(padc ? 'Up and down change a letter' : typing ? 'Type or paste. Enter joins.' : 'Type or paste', X(1412), Y(354), 16 * u, 'rgba(255,255,255,0.65)', 'right', ZA.fBR);
+    const cx0 = X(892), cy0 = Y(378), cs = zaReg(sc, 'code', cx0, cy0, 288 * u, 64 * u, () => sc.editCode(), { quiet: true, cur: { x: cx0 - 2 * u, y: cy0 + 32 * u, dir: 'right', s: 36 } });
+    if (active) { ctx.save(); ctx.globalAlpha *= 0.9; ctx.translate(X(888), Y(376)); zaRR(0, 0, 296 * u, 68 * u, 10 * u); ctx.fillStyle = zaGrad('ocL' + Math.round(68 * u), () => { const g = ctx.createLinearGradient(0, 0, 0, 68 * u); g.addColorStop(0, ZA.litA); g.addColorStop(1, ZA.litB); return g; }); ctx.fill(); ctx.restore(); }
+    else if (cs.foc || cs.hov) { zaRR(X(888), Y(376), 296 * u, 68 * u, 10 * u); ctx.fillStyle = cs.foc ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.10)'; ctx.fill(); }
+    for (let i = 0; i < 5; i++) { if ((sc.code[i] || '') !== (v.cc[i] || '')) v.cp[i] = now; }
+    if (sc.code.length === 5 && v.cc.length !== 5) v.joinT = now;
+    v.cc = sc.code;
+    for (let i = 0; i < 5; i++) {
+      const x = X(900 + i * 56), y = Y(384), w = 48 * u, h = 52 * u, ch = sc.code[i], cur = active && (padc ? padc.i === i : i === Math.min(4, sc.code.length));
+      zaRR(x, y, w, h, 8 * u); ctx.fillStyle = ch || cur ? '#fefefe' : 'rgba(255,255,255,0.10)'; ctx.fill();
+      if (ch) {
+        const pk = calm ? 1 : ZA.eBack(ZA.c01((now - (v.cp[i] ?? -1e9)) / 140)), s = 1.3 - 0.3 * pk;
+        ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.scale(s, s); zaTxt(ch, 0, 2 * u, 30 * u, ZA.ink, 'center', ZA.fD); ctx.restore();
+        if (!ONLINE.CHARS.includes(ch)) { ctx.fillStyle = ZA.foe; ctx.fillRect(x + 8 * u, y + h - 7 * u, w - 16 * u, 3 * u); }
+      } else if (cur && typing) { ctx.save(); ctx.globalAlpha *= 0.25 + 0.75 * (0.5 + 0.5 * Math.cos(now / 1060 * 2 * Math.PI)); ctx.fillStyle = ZA.ink; ctx.fillRect(x + 10 * u, y + 42 * u, 28 * u, 3 * u); ctx.restore(); }
+      if (cur && padc) zaCues(x + w / 2, y - 5 * u, y + h + 5 * u, true, true, u);
+    }
+    const py = Y(388), bw = 100 * u, bh = 44 * u, px = X(1196), jx = X(1312), ready = sc.code.length === 5;
+    const ps = zaReg(sc, 'paste', px, py, bw, bh, () => zaOnlinePaste(sc));
+    zaRR(px, py, bw, bh, 8 * u); ctx.fillStyle = ps.foc ? ZA.rowOn : ps.hov ? ZA.rowHov : ZA.row; ctx.fill();
+    { const c = ps.foc ? ZA.inkL : '#fff', f = ZA.fB(20 * u), tw2 = zaW('Paste', f), x0 = px + bw / 2 - (18 * u + 6 * u + tw2) / 2;
+      ZI.draw(ctx, 'ph-clipboard-text', x0 + 9 * u, py + bh / 2, 18 * u, c); zaTxt('Paste', x0 + 24 * u, py + bh / 2 + u, 20 * u, c); }
+    const js = zaReg(sc, 'join', jx, py, bw, bh, () => zaOnlineGo(sc, 'join', () => joinGame(sc.code)), { quiet: true, dis: !ready });
+    const jp = ready && !calm ? 1 + 0.06 * Math.sin(Math.PI * ZA.c01((now - v.joinT) / 240)) : 1;
+    ctx.save(); scaleAt(jp, jx, py, bw, bh);
+    zaRR(jx, py, bw, bh, 8 * u); ctx.fillStyle = ready ? ZA.rowOn : ZA.dis; ctx.fill();
+    if (ready) { const gl = pad ? 'xbox_a' : 'key_enter', gw = iconW(gl, 22 * u), f = ZA.fB(20 * u), tw2 = zaW('Join', f), x0 = jx + bw / 2 - (gw + 6 * u + tw2) / 2; icon(gl, x0, py + bh / 2, 22 * u, 'left'); zaTxt('Join', x0 + gw + 6 * u, py + bh / 2 + u, 20 * u, ZA.inkL); }
+    else zaTxt('Join', jx + bw / 2, py + bh / 2 + u, 20 * u, 'rgba(255,255,255,0.35)', 'center');
+    ctx.restore();
+    if (js.foc && !ready) sc.focus = 'code'; }
+  ctx.restore();
+  // ---- Open lobbies: connecting (skeleton rows), none (the cropped globe and a Host button), unreachable, or up to three rows
+  tile(2, Y(476), 232 * u);
+  { const status = sc.lstatus || '', connecting = /^Connecting/i.test(status), unreach = !connecting && !!status, ly = Y(476), lh = 232 * u;
+    zaTxt('Open lobbies', X(900), Y(500), 22 * u);
+    if (!connecting && !unreach && open.length) { const tw2 = zaW('Open lobbies', ZA.fB(22 * u)); zaPennant(X(900) + tw2 + 14 * u, Y(491), null, 18 * u, ZA.mint, `${open.length} OPEN`, { u, fs: 11 * u, track: 1 / 11 }); }
+    if (connecting) {
+      for (let k = 0; k < 3; k++) zaSkel(X(880), Y(524 + k * 60), 552 * u, 52 * u, u, k * 0.12);
+      zaTxt('Connecting to the lobby list\u2026', X(900), Y(550), 16 * u, 'rgba(255,255,255,0.7)', 'left', ZA.fBR);
+    } else if (unreach || !open.length) {
+      ctx.save(); zaRR(tx, ly, tw, lh, 20 * u); ctx.clip(); const gs = 232 * u; ZI.draw(ctx, unreach ? 'ph-fill-wifi-slash' : 'ph-fill-globe-hemisphere-west', tx + tw - 0.42 * gs, ly + 0.58 * gs, gs, '#fff', 0.22); ctx.restore();
+      zaTxt(unreach ? 'Lobby list unreachable' : 'No open lobbies right now', X(900), Y(568), 24 * u);
+      zaWrap(unreach ? 'Codes still work. Ask your friend for theirs.' : 'Host a public lobby and it shows up here for everyone.', X(900), Y(600), 330 * u, ZA.fBR(17 * u), 22 * u, 2, 'rgba(255,255,255,0.7)');
+      if (!unreach) {
+        const bx = X(900), by = Y(640), bw = 236 * u, bh = 40 * u, hs = zaReg(sc, 'host2', bx, by, bw, bh, () => zaOnlineGo(sc, 'host2', () => hostGame(true)), { quiet: true });
+        zaRR(bx, by, bw, bh, 8 * u); ctx.fillStyle = hs.foc ? ZA.rowOn : hs.hov ? ZA.rowHov : ZA.row; ctx.fill();
+        const c = hs.foc ? ZA.inkL : '#fff'; ZI.draw(ctx, 'ph-plus', bx + 24 * u, by + bh / 2, 16 * u, c); zaTxt('Host a public lobby', bx + 42 * u, by + bh / 2 + u, 18 * u, c);
+      }
+    } else {
+      sc.lOff = clamp(sc.lOff | 0, 0, Math.max(0, open.length - 3));
+      const lw = d => { if (zaUiNow() - (v.whT || 0) < 90) return; v.whT = zaUiNow(); sc.lOff = clamp(sc.lOff + Math.sign(d), 0, Math.max(0, open.length - 3)); };
+      open.slice(sc.lOff, sc.lOff + 3).forEach((l, k) => {
+        const x = X(880), y = Y(524 + k * 60), w = 552 * u, h = 52 * u;
+        let r = v.rows.get(l.code); if (!r) v.rows.set(l.code, r = { born: T < 0.5 ? -1e9 : now });   // rows there as the screen opens don't play the arrival
+        const ar = calm ? 1 : ZA.ease((now - r.born) / 220), s = zaReg(sc, 'lob' + l.code, x, y, w, h, () => zaOnlineGo(sc, 'lob' + l.code, () => { sc.unwatch(); joinGame(l.code); }), { quiet: true, wheel: lw });
+        ctx.save(); ctx.globalAlpha *= ar; if (!calm) ctx.translate((1 - ar) * 24 * u, 0);
+        if (s.foc) { zaSlabPath(x, y, w, h, u); ctx.fillStyle = ZA.rowOn; ctx.fill(); } else { zaRR(x, y, w, h, 8 * u); ctx.fillStyle = s.hov ? ZA.rowHov : ZA.row; ctx.fill(); }
+        const mb = 1 - (now - r.born) / 600; if (mb > 0) { ctx.save(); ctx.globalAlpha *= mb; zaRR(x, y, 4 * u, h, 2 * u); ctx.fillStyle = ZA.mint; ctx.fill(); ctx.restore(); }
+        const W = s.foc, ink = W ? ZA.inkL : '#fff';
+        zaRR(x + 8 * u, y + 6 * u, 40 * u, 40 * u, 8 * u); ctx.fillStyle = W ? ZA.sqW : ZA.slabD; ctx.fill();
+        ctx.save(); zaRR(x + 8 * u, y + 6 * u, 40 * u, 40 * u, 8 * u); ctx.clip(); drawAvatar(l.av, x + 8 * u, y + 6 * u, 40 * u); ctx.restore();
+        zaTxt(l.name, X(940), y + h / 2 + u, 22 * u, ink, 'left', ZA.fB, 170 * u);
+        if (l.lid) { const im = portrait(l.lid); if (im && im.naturalWidth) ctx.drawImage(im, X(1124) - 18 * u, y + 8 * u, 36 * u, 36 * u); }
+        if (l.lead) { ctx.save(); ctx.globalAlpha *= 0.75; zaTxt(l.lead, X(1146), y + h / 2 + u, 16 * u, ink, 'left', ZA.fBR, 110 * u); ctx.restore(); }
+        for (let j = 0; j < l.n; j++) zaMiniBall(X(1268) + j * 12 * u, y + h / 2, 4.5 * u);
+        if (s.foc || s.hov) { const gl = pad ? 'xbox_a' : 'key_enter', f = ZA.fB(18 * u), jw = zaW('Join', f); zaTxt('Join', X(1424), y + h / 2 + u, 18 * u, ink, 'right'); icon(gl, X(1424) - jw - 6 * u - iconW(gl, 22 * u), y + h / 2, 22 * u, 'left'); }
+        else { ctx.save(); ctx.font = ZA.fD(14 * u); ctx.letterSpacing = 2 * u + 'px'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillText(l.code, X(1424), y + h / 2 + u); ctx.restore(); ctx.letterSpacing = '0px'; }
+        ctx.restore();
+      });
+      if (open.length > 3) zaCues(X(1156), Y(520), Y(700), sc.lOff > 0, sc.lOff + 3 < open.length, u);
+    } }
+  ctx.restore();
+  // a focus whose widget went away (a lobby closed, Join emptied) moves to its neighbour
+  if (!sc.reg.some(w => w.id === sc.focus && !w.dis)) sc.focus = sc.focus === 'join' ? 'code' : /^(lob|quick|host2)/.test(sc.focus || '') ? (sc.reg.find(w => /^(lob|host2)/.test(w.id)) || { id: 'code' }).id : 'hostpub';
+  // ---- the description (or the message line), Back, the prompts, the cursor
+  const fo = sc.focus || '', lob = /^lob(.+)$/.exec(fo), ll = lob && open.find(l => l.code === lob[1]), lk = /^lead(\d)$/.exec(fo);
+  const leadMon = lk ? team.mons[[st.lead, ...team.mons.map((_, k) => k).filter(k => k !== st.lead)][+lk[1]]] : null;
+  const ds = fo === 'hostpub' ? 'Host a lobby that anyone can join from their list.' + (zaYouName() ? '' : ' Set your name in Profile first: others see it.')
+    : fo === 'hostpriv' ? 'Host a match that only friends with your code can join.'
+      : fo === 'team' ? 'Pick the team you bring. Click a Pok\u00E9mon to send it out first.'
+        : leadMon ? `${(DEX.species[toId(leadMon.species)] || {}).name || leadMon.species} goes out first.`
+          : fo === 'code' || fo === 'paste' ? ([...sc.code].some(c => !ONLINE.CHARS.includes(c)) ? 'Codes never use I, L, O, 0 or 1.' : 'Type or paste a friend\u2019s 5-character code.')
+            : fo === 'join' ? 'Join the lobby with this code.'
+              : ll ? `Join ${ll.name}\u2019s lobby: ${ll.n} Pok\u00E9mon${ll.lead ? `, leads with ${ll.lead}` : ''}.`
+                : fo === 'quick' ? 'Join the newest open lobby.' : fo === 'edit' ? 'Open the team builder.' : fo === 'host2' ? 'Host a lobby that anyone can join from their list.' : '';
+  if (sc.msg) zaMsgLine(zaPk(sc.msg), X(768), Y(754), u, E(0.1, 0.1));
+  else zaDesc(ds, X(768), Y(754), X(96), X(1440), u, E(0.3, 0.2), E(0.3, 0.26));
+  ZA.descNow = '';
+  ctx.save(); ctx.globalAlpha *= E(0.32, 0.22);
+  // while typing, Esc stops the typing: Back says so (one Esc on screen, §4.1)
+  if (sc.typing || sc.padCode) backButton(() => { sc.typing = false; sc.padCode = null; zaSfx('back'); }, { label: sc.typing ? 'Stop typing' : 'Done' });
+  else backButton(() => zaMenuGo(v, () => setScene(MenuScene), 1));
+  const Ed = zaEdges();
+  zaPrompts(sc.padCode ? [[['xbox_dpad'], 'Letter'], [['xbox_a'], 'Join']]
+    : sc.typing ? [[['key_enter'], 'Join']]
+      : teams.length > 1 ? [[pad ? ['xbox_lb', 'xbox_rb'] : ['key_q', 'key_e'], 'Team', () => zaOnlineTeam(sc, 1)]] : [], zaSlotR(Ed), Ed.B - 34 * u, u);
+  ctx.restore();
+  zaNavCursor(sc, E(0.38, 0.18));
+  ctx.restore();
+}
+// the scene's own pieces around online.js's: enter (the focus, the arena pick, the name ask), keys (the code survives Esc and Backspace:
+// while typing they only edit or stop the typing, and that press can't also reach Back), update (the exit, the message line, a pad's code,
+// Q / E, the lobby list's scroll, then uiNav), draw
+{ const e0 = OnlineScene.enter, k0 = OnlineScene.onKey, u0 = OnlineScene.update, d0 = OnlineScene.draw;
+  OnlineScene.enter = function () {
+    const back = ZA.visitDir > 0, f = this.focus;
+    e0.call(this);
+    this.padCode = null; this._nameAsk = false; this._msgT = 0; this.focus = back && f ? f : 'hostpub';
+    const sv = STORE.get('online', null), a = sv && Number.isInteger(sv.arena) ? sv.arena : this.st.arena;
+    this.st.arena = Number.isInteger(a) && typeof ARENAS !== 'undefined' ? clamp(a, -1, ARENAS.length - 1) : -1;
+  };
   OnlineScene.onKey = function (e) { const was = this.typing; k0.call(this, e); if (was && (e.key === 'Escape' || e.key === 'Backspace')) this._eat = true; };
   OnlineScene.update = function (dt) {
     if (this._eat) { this._eat = false; INPUT.prev.BACKK = INPUT.cur.BACKK; }   // the press that stopped the typing is spent
-    if (!this.typing && !zaC()) {
-      const d = INPUT.hit('TABL') ? -1 : INPUT.hit('TABR') ? 1 : 0, n = savedTeams().length;
-      if (d && n > 1) { const st = this.st; st.team = (clamp(st.team, 0, n - 1) + d + n) % n; st.lead = 0; this.save(); zaSfx('cycle'); }
+    if (this.padCode) return zaPadCode(this);
+    if (zaC()) return u0.call(this, dt);
+    const v = this.v || (this.v = {}); if (v.leave) return;
+    if (this.msg) { if (!this._msgT) this._msgT = zaUiNow(); else if (zaUiNow() - this._msgT > 6000 || ZA.lastIn > this._msgT + 150) { this.msg = ''; this._msgT = 0; } } else this._msgT = 0;
+    if (this.typing) return u0.call(this, dt);
+    if (!this._nameAsk && v._born != null && v._n === ZA.sceneN && zaUiNow() - v._born > 450) { this._nameAsk = true; zaOnlineAskName(); }
+    if (INPUT.hit('TABL') || INPUT.hit('TABR')) zaOnlineTeam(this, INPUT.hit('TABL') ? -1 : 1);
+    const m = /^lob(.+)$/.exec(this.focus || ''), d = INPUT.menu;   // the lobby list scrolls under a pad's focus
+    if (m && (d === 'up' || d === 'down')) {
+      const open = zaOpenLobbies(this), i = open.findIndex(l => l.code === m[1]), j = i + (d === 'down' ? 1 : -1);
+      if (i >= 0 && j >= 0 && j < open.length && (j < this.lOff || j >= this.lOff + 3)) { this.lOff = clamp(d === 'down' ? j - 2 : j, 0, Math.max(0, open.length - 3)); this.focus = 'lob' + open[j].code; zaSfx('move'); INPUT.menu = ''; }
     }
-    return u0.call(this, dt);
+    if (backHit()) return zaMenuGo(v, () => setScene(MenuScene), 1);
+    uiNav(this);
   };
-  OnlineScene.draw = function () {
-    if (zaC()) return d0.call(this);
-    ZA.noHint = true; try { d0.call(this); } finally { ZA.noHint = false; }
-    if (this.msg) return;   // the error line holds the bottom row
-    const E = zaEdges(), pad = INPUT.usingPad;
-    zaPrompts(this.typing ? [[['key_enter'], 'Join'], [['key_esc'], 'Stop typing']] : savedTeams().length > 1 ? [[pad ? ['xbox_lb', 'xbox_rb'] : ['key_q', 'key_e'], 'Team']] : [], zaSlotR(E), E.B - 34 * E.u, E.u);
+  OnlineScene.draw = function () { if (zaC()) return d0.call(this); zaOnlineDraw(this); };
+}
+// R12.2: the host's arena pick (the Wait screen's Arena row, OnlineScene.st.arena: -1 Random). online.js's hostStart with that one change;
+// NET's own copy of hostStart takes this over when it lands
+{ const hs0 = hostStart;
+  hostStart = function (guest) {
+    const a = OnlineScene.st.arena, arena = Number.isInteger(a) && a >= 0 ? ARENAS[a] : null;
+    if (!arena) return hs0(guest);
+    const h = me();
+    NET.cfg = { arena, weather: '', music: arena.music, player: h, cpu: { ...guest, remote: true } };
+    NET.guestReady = false; NET.peerLoad = 0; NET.guestName = guest.name; NET.waitT = 0;
+    NETSYNC.lastIn = 0; NETSYNC.ack = 0;
+    lobbyStop(true);
+    NETSYNC.send({ t: 'start', ai: ARENAS.indexOf(arena), host: h, guest });
+    setScene(LoadingScene(NET.cfg));
   };
+}
+
+// ---- M.P4 Wait and Status (visual-menus §3e; VISUAL-PLAN §4.2): the code card (the cells pop in one by one; Copy flashes mint and reads
+// "Copied"; the Arena row) beside the matchup (your bust, VS, the radar ping on the empty side); Status as one card with your bust in the
+// ping. Back reads "Close lobby" / "Cancel". Phones keep the layouts above
+{ const W0 = WaitScene;
+  WaitScene = function (code, isPublic) {
+    const sc = W0(code, isPublic), dC = sc.draw, uC = sc.update;
+    sc.zaFramed = true; sc.v = {}; sc.focus = 'copy';
+    sc.update = function () {
+      if (zaC()) return uC.call(sc);
+      if (sc.v.leave) return;
+      if (backHit()) { zaMenuGo(sc.v, () => netLeave(), 1); return; }
+      if (sc.focus === 'arena' && (INPUT.menu === 'left' || INPUT.menu === 'right')) { zaWaitArena(INPUT.menu === 'left' ? -1 : 1); INPUT.menu = ''; }
+      uiNav(sc);
+    };
+    sc.draw = function () { if (zaC()) return dC.call(sc); zaWaitDraw(sc, code, isPublic); };
+    return sc;
+  };
+}
+function zaWaitArena(d) {
+  const st = OnlineScene.st, n = ARENAS.length, a = Number.isInteger(st.arena) ? st.arena : -1;
+  st.arena = ((a + 1 + d + n + 1) % (n + 1)) - 1; OnlineScene.save(); zaSfx('cycle');
+}
+function zaWaitDraw(sc, code, isPublic) {
+  const F = zaFrame(), u = F.u, X = F.X, Y = F.Y, v = sc.v, V = zaVisit(v), E = V.E, T = V.T, now = V.now, calm = ZA.calm, m = me();
+  sc.reg = [];
+  bgFill(); ctx.save();
+  if (zaExit(v, u)) { ctx.restore(); return; }
+  ctx.save(); ctx.globalAlpha *= E(0, 0.2); zaHeader('LOBBY OPEN'); ctx.restore();
+  // ---- the code card
+  const ca = E(0.04, 0.32);
+  ctx.save(); ctx.globalAlpha *= ca; if (!calm) ctx.translate(0, (1 - ca) * 24 * u);
+  zaRR(X(96), Y(120), 664 * u, 440 * u, 20 * u); ctx.fillStyle = ZA.slab; ctx.fill();
+  const pw = zaPennant(X(92), Y(144), null, 24 * u, ZA.mint, isPublic ? 'PUBLIC' : 'PRIVATE', { u, fs: 12 * u, track: 0.1 });
+  zaTxt('Share this code', X(92) + pw + 14 * u, Y(156) + u, 24 * u);
+  for (let i = 0; i < 5; i++) {
+    const x = X(152 + i * 112), y = Y(220), w = 96 * u, h = 120 * u, d = 0.1 + 0.06 * i, p = calm || V.back ? E(d, 0.18) : Math.max(V.k, ZA.eBack(ZA.c01((T - d) / 0.18), 1.3)); if (p <= 0) continue;
+    const s = 0.8 + 0.2 * p; ctx.save(); ctx.globalAlpha *= ZA.c01(p * 2); ctx.translate(x + w / 2, y + h / 2); ctx.scale(s, s); ctx.translate(-(x + w / 2), -(y + h / 2));
+    zaRR(x, y, w, h, 14 * u); ctx.fillStyle = '#fefefe'; ctx.fill(); zaTxt(code[i] || '', x + w / 2, y + h / 2 + 4 * u, 72 * u, ZA.ink, 'center', ZA.fD);
+    ctx.restore();
+  }
+  const copy = (t, what) => { try { navigator.clipboard.writeText(t); sc.copied = zaUiNow(); sc.what = what; zaSfx('confirm'); } catch { zaToast('The browser would not copy it.'); zaSfx('deny'); } };
+  [['copy', 152, 'ph-copy', 'Copy code', () => copy(code, 'code'), 'code'], ['link', 436, 'ph-link', 'Copy invite link', () => copy(joinLink(code), 'link'), 'link']].forEach(([id, bx, g, lab, fn, what]) => {
+    const x = X(bx), y = Y(380), w = 260 * u, h = 52 * u, s = zaReg(sc, id, x, y, w, h, fn, { quiet: true }), age = zaUiNow() - (sc.what === what ? sc.copied || -1e9 : -1e9), done = age < 1500;
+    zaRR(x, y, w, h, 8 * u); ctx.fillStyle = s.foc ? ZA.rowOn : s.hov ? ZA.rowHov : ZA.row; ctx.fill();
+    if (age < 400) { ctx.save(); ctx.globalAlpha *= 0.6 * (1 - age / 400); zaRR(x, y, w, h, 8 * u); ctx.fillStyle = ZA.mint; ctx.fill(); ctx.restore(); }
+    const c = s.foc ? ZA.inkL : '#fff', t = done ? 'Copied' : lab, f = ZA.fB(20 * u), tw = zaW(t, f), x0 = x + w / 2 - (20 * u + 8 * u + tw) / 2;
+    ZI.draw(ctx, done ? 'ph-check' : g, x0 + 10 * u, y + h / 2, 20 * u, c); zaTxt(t, x0 + 28 * u, y + h / 2 + u, 20 * u, c);
+  });
+  { const a = OnlineScene.st.arena, name = Number.isInteger(a) && a >= 0 && ARENAS[a] ? ARENAS[a].name : 'Random', x = X(120), y = Y(468), w = 616 * u, h = 56 * u;
+    const s = zaReg(sc, 'arena', x, y, w, h, () => zaWaitArena(1), { quiet: true });
+    const geo = zaRow(x, y, w, h, { label: 'Arena', value: name, cycle: () => {} }, s.foc, u);
+    if (geo.l) { hot(geo.l[0], y, geo.l[1], h, { click: () => zaWaitArena(-1) }); hot(geo.r[0], y, geo.r[1], h, { click: () => zaWaitArena(1) }); } }
+  ctx.restore();
+  // ---- the matchup: you, VS, the empty side pinging
+  const ma = E(0.1, 0.32), mx = X(800), my = Y(120), mw = 640 * u, mh = 440 * u;
+  ctx.save(); ctx.globalAlpha *= ma; if (!calm) ctx.translate(0, (1 - ma) * 24 * u);
+  zaRR(mx, my, mw, mh, 20 * u); ctx.fillStyle = ZA.slab; ctx.fill();
+  // the two sides stand on the card's footer (za_tm's darker band, 448-560), which holds your name and team and the empty side's line
+  ctx.save(); zaRR(mx, my, mw, mh, 20 * u); ctx.clip();
+  ctx.fillStyle = 'rgba(1,14,34,0.42)'; ctx.fillRect(mx, Y(448), mw, Y(560) - Y(448));
+  if (!zaBust(zaBustSrc(profileAvatar()), X(960), Y(448), 300 * u, 'r')) zaBustBlank(X(960), Y(448), 250 * u);
+  zaBustBlank(X(1280), Y(448), 250 * u);
+  zaPing(X(1280), Y(448) - 250 * u * 0.62, u);
+  ctx.restore();
+  ctx.fillStyle = ZA.hair; ctx.fillRect(X(1084), Y(300) - u, 18 * u, 2 * u); ctx.fillRect(X(1138), Y(300) - u, 18 * u, 2 * u);
+  ctx.save(); ctx.font = ZA.fD(16 * u); ctx.letterSpacing = 3 * u + 'px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText('VS', X(1120) + 1.5 * u, Y(300) + u); ctx.restore(); ctx.letterSpacing = '0px';
+  zaTxt(zaYouName() || 'You', X(960), Y(474), 22 * u, '#fff', 'center', ZA.fB, 300 * u);
+  const tn = Math.min(6, m.team.length), tw = tn * 40 * u + (tn - 1) * 6 * u;
+  m.team.slice(0, 6).forEach((t, k) => { const id = toId(t.species), x = X(960) - tw / 2 + k * 46 * u, y = Y(496), sp = DEX.species[id]; zaPastel(x, y, 40 * u, 40 * u, (sp && sp.types && sp.types[0]) || 'Normal', 6 * u); const im = portrait(id); if (im && im.naturalWidth) ctx.drawImage(im, x + 2 * u, y + 2 * u, 36 * u, 36 * u); });
+  zaTxt('Waiting for an opponent', X(1280), Y(486), 22 * u, '#fff', 'center');
+  zaTxt(isPublic ? 'Anyone in the lobby list can join.' : 'Only someone with your code can join.', X(1280), Y(520), 16 * u, 'rgba(255,255,255,0.7)', 'center', ZA.fBR);
+  ctx.restore();
+  // ---- the description, Back, the cursor
+  const ds = sc.focus === 'copy' ? 'Copy the code to send it to a friend.' : sc.focus === 'link' ? 'Copy a link that opens this lobby straight away.'
+    : sc.focus === 'arena' ? 'Where the match takes place. Random picks one as it starts.' : 'Friends can open the invite link, or type the code under Join with a code.';
+  zaDesc(ds, X(768), Y(754), X(96), X(1440), u, E(0.3, 0.2), E(0.3, 0.26)); ZA.descNow = '';
+  ctx.save(); ctx.globalAlpha *= E(0.32, 0.22); backButton(() => zaMenuGo(v, () => netLeave(), 1), { label: 'Close lobby' }); ctx.restore();
+  zaNavCursor(sc, E(0.38, 0.18));
+  ctx.restore();
+}
+{ const S0 = StatusScene;
+  StatusScene = function (title, sub, cancel, showMe) {
+    const sc = S0(title, sub, cancel, showMe), dC = sc.draw, uC = sc.update;
+    sc.zaFramed = true; sc.v = {};
+    const stop = () => { if (sc.v.leave) return; sc.cancelled = true; zaMenuGo(sc.v, cancel, 1); };   // cancelled at once: the host's async open checks it
+    sc.update = function () { if (zaC()) return uC.call(sc); if (sc.v.leave) return; if (backHit()) stop(); };
+    sc.draw = function () {
+      if (zaC()) return dC.call(sc);
+      const F = zaFrame(), u = F.u, X = F.X, Y = F.Y, V = zaVisit(sc.v), E = V.E;
+      sc.reg = [];
+      bgFill(); ctx.save();
+      if (zaExit(sc.v, u)) { ctx.restore(); return; }
+      ctx.save(); ctx.globalAlpha *= E(0, 0.2); zaHeader('PLAY ONLINE'); ctx.restore();
+      const ca = E(0.04, 0.3); ctx.save(); ctx.globalAlpha *= ca; if (!ZA.calm) ctx.translate(0, (1 - ca) * 16 * u);
+      zaRR(X(488), Y(250), 560 * u, 300 * u, 20 * u); ctx.fillStyle = ZA.slab; ctx.fill();
+      // your bust in a round studio medallion, the radar ping around it (a ring alone when there is no bust)
+      zaPing(X(768), Y(352), u);
+      if (showMe) {
+        const r = 66 * u, cx = X(768), cy = Y(352);
+        ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.283); ctx.clip(); zaStudio(cx - r, cy - r, 2 * r, 2 * r, 0);
+        if (!zaBust(zaBustSrc(profileAvatar()), cx, cy + r + 6 * u, 150 * u, 'r')) zaBustBlank(cx, cy + r, 110 * u);
+        ctx.restore();
+      } else spinner(X(768), Y(352), 22 * u);
+      ctx.save(); ctx.font = ZA.fD(30 * u); ctx.letterSpacing = 1.2 * u + 'px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(zaFit(String(title).toUpperCase(), 520 * u), X(768) + 0.6 * u, Y(450)); ctx.restore(); ctx.letterSpacing = '0px';
+      if (sub) zaTxt(sub.replace(/\.\.\.$/, '\u2026'), X(768), Y(492), 18 * u, 'rgba(255,255,255,0.7)', 'center', ZA.fBR, 520 * u);
+      ctx.restore();
+      ctx.save(); ctx.globalAlpha *= E(0.2, 0.2); backButton(stop, { label: 'Cancel' }); ctx.restore();
+      ctx.restore();
+    };
+    return sc;
+  };
+}
+// the host's wait over the fight (prebattle §4d.7; VISUAL-PLAN §5 O7): the shutter shut, "Waiting for <name>" with a ring beside it and
+// the guest's load as a coral hairline under it. When the guest is ready the intro opens the same bands. Desktop and phones alike
+onlineOverlay = function () {
+  if (NET.role !== 'host' || NET.guestReady) return;
+  const C = zaC(), u = C ? Math.max(0.62, zaFrame().u) : zaFrame().u, cy = VH / 2, s = `Waiting for ${zaPk(NET.guestName || 'your opponent')}`;
+  zaShutter(VH / 2 + 1, '', '', 0);
+  ctx.save(); ctx.font = ZA.fB(24 * u); ctx.letterSpacing = '0px'; const tw = ctx.measureText(s).width; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fillText(s, VW / 2, cy + u); ctx.restore();
+  spinner(VW / 2 - tw / 2 - 26 * u, cy, 9 * u);
+  const hw = 240 * u, hx = VW / 2 - hw / 2, hy = cy + 30 * u;
+  ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fillRect(hx, hy - u, hw, 2 * u);
+  ctx.fillStyle = ZA.foe; ctx.fillRect(hx, hy - 1.5 * u, hw * clamp(NET.peerLoad || 0, 0, 1), 3 * u);
+  backButton(() => netLeave(''), { label: 'Leave', top: C });
+};
+
+// ---- M.P4 the on-screen keyboard (visual-menus §4d.5; PLAN UI-16 item 9; flow R15): text entry with a pad, never window.prompt.
+//   zaKeyboardOpen({ title, value, max, allow, done(text), cancel() })   (onDone / onCancel work too)
+// Opens over the current screen (a scrim; that screen keeps drawing under it but takes no input) and returns true; false while one is
+// already open. A 10 × 4 grid (A-J, K-T, U-Z . ' - _, 1-0) over Shift, Space, Delete and Done. A types, X deletes, Y a space, Menu (≡)
+// finishes, B cancels; the D-pad or the stick moves. Letters capitalise themselves at the start and after a space (Shift overrides for one
+// letter). A keyboard types straight in (Enter finishes, Esc cancels) and the mouse clicks keys. allow: a RegExp a character must pass.
+// done gets the text as typed (the caller trims and checks it); cancel gets nothing
+const ZA_KB_ROWS = ['ABCDEFGHIJ', 'KLMNOPQRST', "UVWXYZ.'-_", '1234567890'];
+const ZA_KB_WIDE = [['shift', 'Shift', 'ph-arrow-fat-up', 118], ['space', 'Space', null, 232], ['del', 'Delete', 'ph-backspace', 118], ['ok', 'Done', 'ph-check', 118]];
+let ZKB = null;
+function zaKeyboardOpen(o = {}) {
+  if (ZKB && ZA.sceneN !== ZKB.n) zaKbClose(ZKB);   // left open by a screen change: it has no answer
+  const sc = typeof SCENE !== 'undefined' ? SCENE : null; if (ZKB || !sc) return false;
+  const own = k => Object.prototype.hasOwnProperty.call(sc, k);
+  const kb = ZKB = { sc, n: ZA.sceneN, title: String(o.title || 'Name'), max: o.max || 12, allow: o.allow || null, done: o.done || o.onDone || null, cancel: o.cancel || o.onCancel || null,
+    r: 0, c: 0, shift: null, t0: zaUiNow(), leave: null, q: [], popT: -1e9, ou: own('update'), od: own('draw'), u0: sc.update, d0: sc.draw };
+  kb.v = String(o.value ?? '').slice(0, kb.max);
+  // a keyboard types straight in: printable keys, Backspace, Enter and Esc are the keyboard's, and never reach the screen under it
+  kb.key = e => {
+    if (ZKB !== kb) return; if (ZA.sceneN !== kb.n) { zaKbClose(kb); return; }
+    if (kb.leave || e.ctrlKey || e.metaKey || e.altKey) return;
+    const a = e.key === 'Enter' ? 'enter' : e.key === 'Escape' ? 'esc' : e.key === 'Backspace' ? 'del' : e.key.length === 1 ? e.key : null; if (a === null) return;
+    kb.q.push(a); INPUT.usingPad = false; e.preventDefault(); e.stopImmediatePropagation();
+  };
+  addEventListener('keydown', kb.key, true);
+  // the screen under keeps drawing (its update waits) until the keyboard closes or the screen changes (then it closes with no answer)
+  sc.update = function (dt) { if (ZA.sceneN !== kb.n) { zaKbClose(kb); return this.update(dt); } zaKbUpdate(kb); };
+  sc.draw = function () {
+    if (ZA.sceneN !== kb.n) { zaKbClose(kb); return this.draw(); }
+    const zc = zaCursor; zaCursor = () => {};   // one lime cursor on screen: the keyboard's, not the dimmed one under it
+    try { kb.d0.call(this); } finally { zaCursor = zc; }
+    zaKbDraw(kb);
+  };
+  zaSfx('confirm');
+  return true;
+}
+function zaKbClose(kb) {
+  if (ZKB === kb) ZKB = null;
+  removeEventListener('keydown', kb.key, true);
+  if (kb.ou) kb.sc.update = kb.u0; else delete kb.sc.update;
+  if (kb.od) kb.sc.draw = kb.d0; else delete kb.sc.draw;
+}
+const zaKbCaps = kb => kb.shift != null ? kb.shift : (!kb.v || kb.v.endsWith(' '));
+function zaKbType(kb, ch, raw) {
+  if (!raw && /[a-z]/i.test(ch)) ch = zaKbCaps(kb) ? ch.toUpperCase() : ch.toLowerCase();
+  if ((kb.allow && !kb.allow.test(ch)) || (ch === ' ' && (!kb.v || kb.v.endsWith(' '))) || kb.v.length >= kb.max) { zaSfx('deny'); return; }
+  kb.v += ch; kb.popT = zaUiNow(); if (/[a-z]/i.test(ch)) kb.shift = null; zaSfx('cycle');
+}
+function zaKbDel(kb) { if (!kb.v) { zaSfx('deny'); return; } kb.v = kb.v.slice(0, -1); zaSfx('move'); }
+function zaKbEnd(kb, ok) { if (kb.leave) return; kb.leave = { t0: zaUiNow(), ok }; zaSfx(ok ? 'confirm' : 'back'); }
+function zaKbPress(kb) {
+  if (kb.r < 4) return zaKbType(kb, ZA_KB_ROWS[kb.r][kb.c]);
+  const k = ZA_KB_WIDE[kb.c][0];
+  if (k === 'shift') { kb.shift = !zaKbCaps(kb); zaSfx('cycle'); } else if (k === 'space') zaKbType(kb, ' '); else if (k === 'del') zaKbDel(kb); else zaKbEnd(kb, true);
+}
+function zaKbUpdate(kb) {
+  if (kb.leave) return;
+  for (const a of kb.q.splice(0)) {
+    if (a === 'enter') return zaKbEnd(kb, true);
+    if (a === 'esc') return zaKbEnd(kb, false);
+    if (a === 'del') zaKbDel(kb); else zaKbType(kb, a, true);
+  }
+  const d = INPUT.menu;
+  if (d === 'left' || d === 'right') { const s = d === 'left' ? -1 : 1; kb.c = kb.r < 4 ? (kb.c + s + 10) % 10 : (kb.c + s + 4) % 4; zaSfx('move'); }
+  else if (d === 'up' || d === 'down') {
+    const r = (kb.r + (d === 'up' ? -1 : 1) + 5) % 5;
+    if (kb.r < 4 && r === 4) kb.c = kb.c <= 1 ? 0 : kb.c <= 5 ? 1 : kb.c <= 7 ? 2 : 3; else if (kb.r === 4 && r < 4) kb.c = [0, 3, 6, 9][kb.c];
+    kb.r = r; zaSfx('move');
+  }
+  if (INPUT.hit('A')) zaKbPress(kb);
+  if (INPUT.hit('X')) zaKbDel(kb);
+  if (INPUT.hit('Y')) zaKbType(kb, ' ');
+  if (INPUT.usingPad && INPUT.hit('START')) return zaKbEnd(kb, true);
+  if (INPUT.hit('B') || MOUSE.hitR) zaKbEnd(kb, false);
+}
+function zaKbDraw(kb) {
+  HOT.length = 0;   // the screen under takes no pointer
+  const F = zaFrame(), u = F.u, X = F.X, Y = F.Y, now = zaUiNow(), pad = INPUT.usingPad;
+  const e = ZA.calm ? ZA.c01((now - kb.t0) / 120) : ZA.ease((now - kb.t0) / 200); let a = e;
+  if (kb.leave) {
+    const L = ZA.c01((now - kb.leave.t0) / 140);
+    if (L >= 1) { zaKbClose(kb); const f = kb.leave.ok ? kb.done : kb.cancel; try { if (f) f(kb.leave.ok ? kb.v : undefined); } catch (err) { console.error('[UI] keyboard', err); } return; }
+    a *= 1 - L;
+  }
+  ctx.save(); ctx.globalAlpha *= a;
+  ctx.fillStyle = ZA.scrim(0.74); ctx.fillRect(0, 0, VW, VH);
+  hot(0, 0, VW, VH, {});
+  if (!ZA.calm) ctx.translate(0, (1 - e) * 24 * u);
+  zaRR(X(420), Y(212), 696 * u, 512 * u, 20 * u); ctx.fillStyle = 'rgba(4,24,56,0.96)'; ctx.fill();   // near-opaque: the busy screen under it must not show through
+  ctx.save(); ctx.font = ZA.fD(18 * u); ctx.letterSpacing = 2.7 * u + 'px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fillText(zaPk(kb.title).toUpperCase(), X(466), Y(244)); ctx.restore(); ctx.letterSpacing = '0px';
+  // the field: the text, the caret, the count
+  { const x = X(466), y = Y(266), w = 604 * u, h = 56 * u;
+    zaRR(x, y, w, h, 8 * u); ctx.fillStyle = '#fefefe'; ctx.fill();
+    ctx.save(); ctx.font = ZA.fB(30 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const t = zaFit(kb.v, w - 120 * u), tw = ctx.measureText(t).width;
+    if (kb.v) { ctx.fillStyle = ZA.inkL; ctx.fillText(t, x + 16 * u, y + h / 2 + u); }
+    else { ctx.font = ZA.fBR(20 * u); ctx.fillStyle = 'rgba(46,45,50,0.45)'; ctx.fillText(pad ? 'Pick letters below' : 'Type, or pick letters below', x + 22 * u, y + h / 2 + u); }
+    ctx.globalAlpha *= 0.25 + 0.75 * (0.5 + 0.5 * Math.cos(now / 1060 * 2 * Math.PI)); ctx.fillStyle = ZA.inkL; ctx.fillRect(x + 18 * u + (kb.v ? tw : 0), y + h / 2 - 15 * u, 3 * u, 30 * u);
+    ctx.restore();
+    zaTxt(`${kb.v.length} / ${kb.max}`, x + w - 14 * u, y + h / 2 + u, 15 * u, 'rgba(6,32,57,0.6)', 'right'); }
+  // the keys (the builder's states: idle 10%, hover 18%, focused white with the lime cursor over it; Done the one accent)
+  const caps = zaKbCaps(kb); let cur = null;
+  const key = (r, c, x, y, w, h, label, glyph, kind) => {
+    const foc = kb.r === r && kb.c === c, hov = !pad && overRect(x, y, w, h), acc = kind === 'ok', lit = kind === 'shift' && kb.shift === true;
+    zaRR(x, y, w, h, 8 * u); ctx.fillStyle = acc ? ZA.accent : foc ? ZA.rowOn : lit ? ZA.mint : hov ? ZA.rowHov : ZA.row; ctx.fill();
+    const ink = acc || foc || lit ? ZA.ink : '#fff';
+    if (glyph && label) { const f = ZA.fB(18 * u), tw = zaW(label, f), x0 = x + w / 2 - (18 * u + 6 * u + tw) / 2; ZI.draw(ctx, glyph, x0 + 9 * u, y + h / 2, 18 * u, ink); zaTxt(label, x0 + 24 * u, y + h / 2 + u, 18 * u, ink); }
+    else zaTxt(label, x + w / 2, y + h / 2 + u, (label.length > 1 ? 18 : 24) * u, ink, 'center');
+    hot(x, y, w, h, { hover: () => { if (!zaTouch()) { kb.r = r; kb.c = c; } }, click: () => { kb.r = r; kb.c = c; zaKbPress(kb); } });
+    if (foc) cur = { x: x + w / 2, y: y + 4 * u };
+  };
+  ZA_KB_ROWS.forEach((row, r) => row.split('').forEach((ch, c) => key(r, c, X(466 + c * 61), Y(342 + r * 58), 55 * u, 52 * u, /[A-Z]/.test(ch) && !caps ? ch.toLowerCase() : ch)));
+  let wx = 466; ZA_KB_WIDE.forEach(([k, lab, g, w], c) => { key(4, c, X(wx), Y(574), w * u, 52 * u, lab, g, k); wx += w + 6; });
+  if (cur) zaCursor(cur.x, cur.y, 'down', 22 * u);
+  // the prompts, centred under the keys
+  const pr = pad ? [[['xbox_a'], 'Type'], [['xbox_x'], 'Delete'], [['xbox_start'], 'Done'], [['xbox_b'], 'Cancel']] : [[['key_enter'], 'Done'], [['key_esc'], 'Cancel']];
+  const pw = zaPromptsW(pr, u), sl = ZA.backL; ZA.backL = null; zaPrompts(pr, X(768) + pw / 2, Y(672), u); ZA.backL = sl;
+  ctx.restore();
 }
 
 // ================================================================ battle start (VISUAL-PLAN P.P0; visual-prebattle §5c-5d) ================================================================

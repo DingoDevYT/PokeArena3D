@@ -5,8 +5,8 @@ import { Input, opts, pollLook, rawSticks } from '../game/input';
 import { PX, setArenaOrigin, sx, sy, wx, wz } from '../game/coords';
 import { buildArena, buildFallbackArena, type ArenaView } from './arena';
 import { TPSCamera } from './camera';
-import { MonView } from './mon';
-import { TrainerView, preloadTrainer, spawnTrainer, trainerFor } from './trainer';
+import { MonView, drainPool, type BodyPool } from './mon';
+import { TrainerView, drainTrainers, preloadTrainer, spawnTrainer, trainerFor, type TrainerBody, type TrainerPool } from './trainer';
 import { Portrait } from './portrait';
 import { Vfx, lightCount, moveColor } from './vfx';
 import { Juice, flashMode } from './juice';
@@ -15,7 +15,7 @@ import { BALL_SFX, INTRO_ADD, IntroCine, sendOuts, type CineCtx } from './fx/int
 import { KoCine } from './fx/ko';
 import { quadMaterial } from './fx/quads';
 import { groundY } from './terrain';
-import { loadSpecies, spawnModel } from '../engine/models';
+import { loadSpecies, spawnModel, type Model } from '../engine/models';
 import { withTimeout } from '../engine/timeout';
 import { prepFade, setFade } from '../engine/toon';
 import { PERF, perf, perfSwitch, type PerfSwitch } from '../engine/perf';
@@ -173,11 +173,13 @@ export class Battle3D {
       const shots: number[][] = [];
       if (tmp.children.length) shots.push([fresh.length * 1.5, 3, 12, fresh.length * 1.5, 1, 0]);
       if (newArena) for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; shots.push([0, 4, 0, Math.sin(a) * 10, 1.5, Math.cos(a) * 10]); }
+      // the bodies' shot draws them everywhere a fight will (drawAll): what it builds, these kept copies hold for the session
+      const warmMods = models.filter((m): m is Model => !!m), warmFolk = tms.filter((t): t is TrainerBody => !!t);
       let all = true;
       for (const [i, s] of shots.entries()) {
         if (stale()) return;
         if (this.onScreen()) { all = false; break; }
-        this.shoot(arena, s, tmp);
+        this.shoot(arena, s, tmp, i === 0 && tmp.children.length ? () => this.drawAll(warmMods, warmFolk) : undefined);
         await this.gpuIdle();
         onProgress?.(0.75 + 0.25 * (i + 1) / shots.length);
       }
@@ -255,14 +257,14 @@ export class Battle3D {
 
   /** One warm-up frame of `arena` (put on the scene for this one render when another is shown) with `tmp`'s bodies in it, from
    *  camera pose s (position, look-at point). Synchronous: the scene and the camera are as they were before any frame can draw. */
-  private shoot(arena: ArenaView, s: number[], tmp?: Group) {
+  private shoot(arena: ArenaView, s: number[], tmp?: Group, draw?: () => void) {
     const cam = this.camera.cam, keep = cam.position.clone(), q = cam.quaternion.clone(), swap = arena.root.parent !== this.scene;
     const cur = [this.arena, this.borrowed].find((x) => x && x !== arena && x.root.parent === this.scene);
     try {
       if (swap) { cur?.hide(); arena.show(this.scene); }
       if (tmp) this.scene.add(tmp);
       cam.position.set(s[0], s[1], s[2]); cam.lookAt(s[3], s[4], s[5]); cam.updateMatrixWorld();
-      this.frame(); this.view.render();
+      if (draw) draw(); else { this.frame(); this.view.render(); }
     } catch { /* it compiles on first draw instead */ }
     finally {
       tmp?.removeFromParent();
@@ -313,45 +315,56 @@ export class Battle3D {
     this.cries.on = on;
   }
 
-  /* This battle's own copies of the bodies carry their own uniforms, so each builds its node shaders on first draw
-     (~45 per body, ~100 ms a frame at the countdown), and the swap-in blink builds the faded twins. Draw them all once,
-     solid and faded, while the loading screen still covers the canvas. */
-  private warmBodies() {
-    for (const m of this.mons) m.warm(true);   // benched bodies stay out of the scene graph, but for these frames (mon.ts)
-    const bodies = this.mons.flatMap((m) => m.bodies()), seen = bodies.map((m) => m.root.visible);
-    const folk = this.trainers.flatMap((t) => (t.model ? [t.model] : [])), people = folk.map((t) => t.root);
+  /* Bodies and trainers drawn everywhere a fight draws them, solid and faded: the main view (unculled, so the shadow map and
+     the ink pass see every part too, with the parts their clips show and hide - Blastoise's cannons, attack-only meshes -
+     shown), and the HUD head-cam's tile (its first frame of a body stalled up to 2 s). Every body shares its species' shaders
+     (toon.ts, charfx.ts), and three keeps a built shader while something still draws with it: the warm-up copies load()
+     keeps (one per species, drawn here once) hold them, so a fight's own bodies build nothing (perf-audit P3). `extra`
+     runs between the two renders' setup and teardown (warmBodies' Poke Ball and effect rigs). */
+  private drawAll(bodies: Model[], folk: TrainerBody[], extra?: (on: boolean) => void) {
+    const seen = bodies.map((m) => m.root.visible), people = folk.map((t) => t.root), shown = people.map((r) => r.visible);
     for (const r of people) r.visible = true;
     for (const m of bodies) { m.root.visible = true; prepFade(m.fx); }
     for (const t of folk) prepFade(t.fx);   // the camera-near fade (trainer.ts) draws them blended
-    // the cameras aren't on their battle poses yet: drawn unculled, so no part of a body is skipped (main view, shadow map)
-    // and with the parts their clips show and hide (Blastoise's cannons, attack-only meshes) shown too
     const culled: Object3D[] = [], hidden: Object3D[] = [];
     for (const m of bodies) m.root.traverse((o) => {
       if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); }
       if ((o as Mesh).isMesh && !o.visible) { o.visible = true; hidden.push(o); }
     });
     for (const r of people) r.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
-    // the HUD head-cam draws each body again into its own multisampled tile: its first frame of a body stalled up to 2 s
     const cams = () => { for (const m of bodies) this.portrait.still(this.R, m, { x: 0, y: 0, w: 64, h: 64 }, 'Normal', 0, 0); };
-    // a Poke Ball (pokeball.ts) in the shot too, its lid open: the first throw compiles nothing
-    const me = this.mons[this.me];
-    // and every effect rig and overlay (the weather field, the beams...) under this fight's arena and lights (G3: the first
-    // rain on a new arena built its shaders mid-fight)
-    this.vfx?.warmShow(true);
-    this.vfx?.balls.warm(true, me ? this.tmp.copy(me.root.position).setY(me.root.position.y + 1) : undefined);
+    extra?.(true);
     try {
       this.frame(); this.view.render(); cams();
       for (const m of bodies) setFade(m.fx, 0.5);
       for (const t of folk) setFade(t.fx, 0.5);
       this.frame(); this.view.render(); cams();
     } catch { /* they compile on first draw instead */ }
-    this.vfx?.warmShow(false);
-    this.vfx?.balls.warm(false);
+    extra?.(false);
     bodies.forEach((m, i) => { setFade(m.fx, 1); m.root.visible = seen[i]; });
     for (const t of folk) setFade(t.fx, 1);
-    for (const r of people) r.visible = false; // shown from their first update, in place
+    people.forEach((r, i) => { r.visible = shown[i]; });
     for (const o of culled) o.frustumCulled = true;
     for (const o of hidden) o.visible = false;
+  }
+
+  /* This battle's own copies of the bodies, drawn once everywhere (drawAll) while the loading screen still covers the canvas:
+     their shaders are the warm-up copies' (nothing to build), but each copy's first draw still sets up its own bindings,
+     and the effect rigs and a Poke Ball warm here under this fight's arena and lights. */
+  private warmBodies() {
+    for (const m of this.mons) m.warm(true);   // benched bodies stay out of the scene graph, but for these frames (mon.ts)
+    const bodies = this.mons.flatMap((m) => m.bodies());
+    const folk = this.trainers.flatMap((t) => (t.model ? [t.model] : []));
+    // a Poke Ball (pokeball.ts) in the shot too, its lid open: the first throw compiles nothing; and every effect rig and
+    // overlay (the weather field, the beams...) under this fight's arena and lights (G3: the first rain on a new arena built
+    // its shaders mid-fight)
+    const me = this.mons[this.me];
+    this.drawAll(bodies, folk, (on) => {
+      this.vfx?.warmShow(on);
+      if (on) this.vfx?.balls.warm(true, me ? this.tmp.copy(me.root.position).setY(me.root.position.y + 1) : undefined);
+      else this.vfx?.balls.warm(false);
+    });
+    for (const t of folk) t.root.visible = false; // shown from their first update, in place
     for (const m of this.mons) m.warm(false);
     // with no loading screen over it (a Rematch, a Restart) the last warm-up frame stays on the canvas until the fight draws: one
     // clean frame from the battle camera last, so no half-faded bodies or head-cam tiles show meanwhile
@@ -367,16 +380,19 @@ export class Battle3D {
     setArenaOrigin(b.arena);
     this.faulted.clear();
     Battle3D.bodies();
-    for (const m of this.mons) m.dispose();
+    // the last fight's bodies and trainers wait in pools: this fight's sides take the ones they field (a Rematch, the same
+    // teams again: nothing spawned, measured or set up anew, perf-audit P10); the rest are freed once all have loaded
+    const pool: BodyPool = new Map(), folk: TrainerPool = new Map();
+    for (const m of this.mons) m.release(pool);
     this.mons.length = 0;
-    for (const t of this.trainers) t.dispose();
+    for (const t of this.trainers) t.release(folk);
     this.trainers.length = 0;
     this.me = Math.max(0, meIdx());
-    for (const s of b.sides) this.mons.push(new MonView(s, this.world));
+    for (const s of b.sides) this.mons.push(new MonView(s, this.world, pool));
     // the same picks load() made from the battle's cfg: the player's side first, its pick kept off the other side
     const order = [...b.sides].sort((p, q) => Number(p.cpu || p.remote) - Number(q.cpu || q.remote)), picks = new Map<Side, string>();
     for (const s of order) picks.set(s, trainerFor({ ...s, trainerSprite: (s as Side & { trainerSprite?: string }).trainerSprite }, [...picks.values()][0]));
-    for (const s of b.sides) this.trainers.push(new TrainerView(s, this.world, picks.get(s)!));
+    for (const s of b.sides) this.trainers.push(new TrainerView(s, this.world, picks.get(s)!, folk));
     // G2: a fight from the loading screen opens on the intro (OPTS.intro, default Full); a Rematch or a Restart doesn't. Its first
     // cries wait for the reveals; anything else lets them go (a title bout's are dropped)
     const fresh = this.fresh && !b.demo && !b.sides.some((s) => s.script);
@@ -387,7 +403,9 @@ export class Battle3D {
     this.ready = false;
     // the arena this battle is fought in (B.arena): its build from load(), or one now (a fight that skipped load)
     const slot = this.attaching = this.arenaFor(b.arena, false);
-    Promise.all([...this.mons.map((m) => m.preload()), ...this.trainers.map((t) => t.load().catch(() => null))]).then(() => slot.p).then(async (a) => {
+    const loaded = Promise.all([...this.mons.map((m) => m.preload()), ...this.trainers.map((t) => t.load().catch(() => null))]);
+    void loaded.catch(() => null).then(() => { drainPool(pool); drainTrainers(folk); });
+    loaded.then(() => slot.p).then(async (a) => {
       if (gen !== this.gen) return;
       this.showArena(slot, a);
       for (const m of this.mons) m.update(0, b);

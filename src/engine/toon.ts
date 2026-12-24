@@ -1,7 +1,8 @@
-import { Color, DataTexture, Mesh, MeshToonNodeMaterial, NearestFilter, RedFormat, type Material, type MeshStandardMaterial, type Node, type Object3D, type Texture, type UniformNode } from 'three/webgpu';
-import { abs, clamp, float, fract, materialColor, max, min, mix, normalView, positionView, select, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { Color, DataTexture, Mesh, MeshToonNodeMaterial, NearestFilter, RedFormat, Vector4, type EventDispatcher, type Material, type MeshStandardMaterial, type Node, type Object3D, type Texture, type UniformNode } from 'three/webgpu';
+import { abs, clamp, float, fract, materialColor, materialOpacity, max, min, mix, normalView, positionView, select, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 
 import { fxMaterial, type FxSpec } from './fxmat';
+import { CHAR, matValue } from './charfx';
 
 export const materials = (mesh: Mesh): Material[] => (Array.isArray(mesh.material) ? mesh.material : [mesh.material]);
 
@@ -17,7 +18,8 @@ export function toonRamp() {
 }
 
 type U<T> = { value: T };
-/** Per-character uniforms the battle drives. One set per character: a single write retints every mesh of the body. */
+/** Per-character values the battle drives. One set per character: a single write retints every mesh of the body. Plain
+ *  { value } holders: the shaders read them per draw through charfx.ts's shared nodes (from mesh.userData.toon). */
 export interface ToonFx {
   flash: U<number>;   // 0..1 white hit flash
   tint: U<Color>; tintAmt: U<number>;  // status glow (frozen blue, poison purple), additive
@@ -25,29 +27,75 @@ export interface ToonFx {
   fade: U<number>;    // 0..1 opacity (faint, recall)
 }
 
+/* The character graphs, built once for every body (perf-audit P3): the battle-driven glow and the fade from charfx.ts's
+   shared nodes, and the iris layer's composite per layout from material-held values. */
+let emissiveNode: Node<'vec3'> | undefined, opacityNode: Node<'float'> | undefined;
+function charNodes() {
+  if (!emissiveNode) {
+    const viewDir = positionView.negate().normalize();
+    const fres = smoothstep(float(0.5), float(1.0), float(1).sub(normalView.dot(viewDir).clamp(0, 1)));
+    const rim = CHAR.rim as unknown as Node<'vec3'>, tint = CHAR.tint as unknown as Node<'vec3'>;   // colour uniforms are vec3s
+    const glow = rim.mul(fres.mul(CHAR.rimAmt)).add(tint.mul(CHAR.tintAmt));
+    emissiveNode = mix(glow, vec3(1, 1, 1), CHAR.flash);
+    opacityNode = float(CHAR.fade).mul(materialOpacity);
+  }
+  return { emissive: emissiveNode, opacity: opacityNode! };
+}
+type IrisLayer = { map: Texture; xf: number[]; amount: number; under: boolean; solid?: boolean };
+const IRIS_XF0 = new Vector4(1, 1, 0, 0);
+const irisXf = uniform(new Vector4(1, 1, 0, 0)).onObjectUpdate((f) => matValue(f, 'irisXf', IRIS_XF0));
+const irisAmt = uniform(1).onObjectUpdate((f) => matValue(f, 'irisAmt', 1));
+const irisVis = uniform(1).onObjectUpdate((f) => matValue(f, 'irisVis', 1));
+const irisGraphs = new Map<string, Node<'vec4'>>();
+/** The sheet with its iris layer (HOME eyes, Let's Go eyes) for one layout: the iris texture, its transform, its amount
+ *  and whether it shows are the drawn material's (userData irisMap, irisXf, irisAmt, irisVis), so every eye shares it. */
+function irisColor(L: IrisLayer) {
+  const key = `${L.map.channel}|${L.under}|${!!L.solid}`;
+  let g = irisGraphs.get(key);
+  if (!g) {
+    const irisUV = uv(L.map.channel).mul(irisXf.xy).add(irisXf.zw);
+    const l1 = texture(L.map, irisUV);
+    // per draw, the drawn material's iris; keyed on the node alone (a texture node's key hashes its texture's filters,
+    // and every iris here is an 8-bit colour map)
+    l1.onObjectUpdate((f) => matValue<Texture | undefined>(f, 'irisMap', undefined));
+    (l1 as unknown as { customCacheKey(): number }).customCacheKey = () => l1.id;
+    const base = materialColor as unknown as Node<'vec4'>, sheet = base.rgb;   // the map's colour and alpha (typed vec3)
+    const layered = L.under ? mix(l1.rgb, sheet, base.a) : mix(sheet, l1.rgb, l1.a.mul(irisAmt));
+    // a Let's Go sheet is see-through where the iris goes: the composite is solid, or a fade would show through the eyes
+    g = vec4(mix(sheet, layered, irisVis), L.solid ? float(1) : base.a);
+    irisGraphs.set(key, g);
+  }
+  return g;
+}
+
+/** source material -> its cel material, shared by every copy of a body (models.ts gives a copy its own only of the
+ *  materials whose maps its face moves, flagged userData.ownCopy) */
+const sharedMats = new WeakMap<Material, Material>();
+
 /* Character look: cel-shaded albedo, a fresnel rim that separates the body from the arena, and battle-driven glow.
    Everything battle-driven goes through emissive (additive), so the albedo path (and the eye-atlas UV scrolling of
    EyeController, which moves map.offset) stays three's own. */
 export function toonifyCharacter(root: Object3D, fxOf?: (matName: string) => FxSpec | null): ToonFx {
   const fx: ToonFx = {
-    flash: uniform(0), tint: uniform(new Color(0, 0, 0)), tintAmt: uniform(0),
-    rim: uniform(new Color(1, 0.97, 0.9)), rimAmt: uniform(0.32), fade: uniform(1),
+    flash: { value: 0 }, tint: { value: new Color(0, 0, 0) }, tintAmt: { value: 0 },
+    rim: { value: new Color(1, 0.97, 0.9) }, rimAmt: { value: 0.32 }, fade: { value: 1 },
   };
-  const viewDir = positionView.negate().normalize();
-  const fres = smoothstep(float(0.5), float(1.0), float(1).sub(normalView.dot(viewDir).clamp(0, 1)));
-  const glow = vec3(fx.rim).mul(fres.mul(fx.rimAmt)).add(vec3(fx.tint).mul(fx.tintAmt));
-  const emissive = mix(glow, vec3(1, 1, 1), fx.flash);
+  const { emissive, opacity } = charNodes();
   const made = new Map<Material, Material>();
   root.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
     mesh.castShadow = true; mesh.receiveShadow = false; // self-shadow on toon bodies reads as dirt
+    mesh.userData.toon = fx;   // this body's values, read per draw (charfx.ts)
     const conv = (m: Material) => {
-      const hit = made.get(m); if (hit) return hit;
+      const own = !!m.userData.ownCopy || !!m.userData.avatarDye;
+      const hit = made.get(m) ?? (own ? undefined : sharedMats.get(m));
+      if (hit) { if (hit.userData.baseTransparent) mesh.renderOrder = 1; return hit; }
       const s = m as MeshStandardMaterial;
+      const keep = (t: Material) => { t.userData.toonFx = fx; if (own) t.userData.ownCopy = true; made.set(m, t); if (!own) sharedMats.set(m, t); return t; };
       // flames and smoke: the living effect material (fxmat.ts) instead of the cel body; they cast no shadow
       const spec = fxOf?.(s.name);
-      if (spec) { mesh.geometry.computeBoundingBox(); const bb = mesh.geometry.boundingBox!; const e = fxMaterial(spec, fx, s.name, { lo: bb.min.toArray(), hi: bb.max.toArray() }); made.set(m, e); return e; }
+      if (spec) { mesh.geometry.computeBoundingBox(); const bb = mesh.geometry.boundingBox!; return keep(fxMaterial(spec, s.name, { lo: bb.min.toArray(), hi: bb.max.toArray() })); }
       const t = new MeshToonNodeMaterial({
         map: s.map ?? null, color: s.color?.clone() ?? new Color(1, 1, 1), gradientMap: toonRamp(),
         transparent: s.transparent, opacity: s.opacity ?? 1, alphaTest: s.alphaTest ?? 0, side: s.side,
@@ -56,30 +104,35 @@ export function toonifyCharacter(root: Object3D, fxOf?: (matName: string) => FxS
       t.userData.baseTransparent = s.transparent;
       if (s.transparent) { t.depthWrite = false; mesh.renderOrder = 1; }
       t.emissiveNode = emissive;
-      t.opacityNode = float(fx.fade).mul(s.opacity ?? 1);
+      t.opacityNode = opacity;
       // HOME iris layer: composited over the sclera atlas (hidden while the lids are shut; EyeController drives irisVis).
       // Let's Go eyes get theirs back the same way (gfIris)
-      const L = (s.userData.layer1 ?? gfIris(s)) as { map: Texture; xf: number[]; amount: number; under: boolean; solid?: boolean } | undefined;
-      // the customiser's dye (src/avatar): every avatar material carries it, so they all share one graph
+      const L = (s.userData.layer1 ?? gfIris(s)) as IrisLayer | undefined;
+      // the customiser's dye (src/avatar): its own graph per material (its mask and channel uniforms are the material's)
       const D = s.userData.avatarDye as AvatarDye | undefined;
-      if (L) {
-        const irisVis = uniform(1);
+      if (L && !D) {
+        t.colorNode = irisColor(L);
+        t.userData.irisMap = L.map;
+        t.userData.irisXf = new Vector4(L.xf[0], L.xf[1], L.xf[2], L.xf[3]);
+        t.userData.irisAmt = L.amount;
+        t.userData.irisVis = { value: 1 };
+        t.userData.irisLayout = { under: L.under, solid: !!L.solid };   // which graph (for checks; irisColor keys on it)
+      } else if (L && D) {
+        const vis = uniform(1);
         const irisUV = uv(L.map.channel).mul(vec2(L.xf[0], L.xf[1])).add(vec2(L.xf[2], L.xf[3]));
         const l1 = texture(L.map, irisUV);
-        const base = materialColor;
-        const sheet = D ? dyeSheet(base.rgb, D) : base.rgb;
+        const base = materialColor as unknown as Node<'vec4'>;
+        const sheet = dyeSheet(base.rgb, D);
         // the grey iris layer takes the eye colour through its own mask (iris ring only: pupil and highlight stay)
         let iris = l1.rgb;
-        if (D?.iris) { const im = texture(D.iris.mask, irisUV); D.irisMaskNode = im as unknown as { value: Texture }; iris = mix(l1.rgb, dyeHSV(rgb2hsv(l1.rgb), D.iris.ref, D.target[2]), im.b); }
+        if (D.iris) { const im = texture(D.iris.mask, irisUV); D.irisMaskNode = im as unknown as { value: Texture }; iris = mix(l1.rgb, dyeHSV(rgb2hsv(l1.rgb), D.iris.ref, D.target[2]), im.b); }
         const layered = L.under ? mix(iris, sheet, base.a) : mix(sheet, iris, l1.a.mul(L.amount));
-        // a Let's Go sheet is see-through where the iris goes: the composite is solid, or a fade would show through the eyes
-        t.colorNode = vec4(mix(sheet, layered, irisVis), L.solid ? float(1) : base.a);
-        t.userData.irisVis = irisVis;
+        t.colorNode = vec4(mix(sheet, layered, vis), L.solid ? float(1) : base.a);
+        t.userData.irisVis = vis;
         t.userData.irisNode = l1;   // its .value swaps the iris texture in place (an eye colour change compiles nothing)
       } else if (D) { const mc = materialColor as unknown as Node<'vec4'>; t.colorNode = vec4(dyeSheet(mc.rgb, D), mc.a); }
       if (D) t.userData.avatarDye = D;
-      made.set(m, t);
-      return t;
+      return keep(t);
     };
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(conv) : conv(mesh.material);
     if (materials(mesh).some((x) => x.userData.fx)) mesh.castShadow = false;
@@ -197,6 +250,15 @@ export function setFade(fx: ToonFx, v: number) {
 /** Compile a character's blended twins up front (loading screen), so its first fade doesn't stall. */
 export function prepFade(fx: ToonFx) {
   for (const mesh of (fx as FadeFx).meshes ?? []) mesh.userData.fadeMat ??= Array.isArray(mesh.material) ? mesh.material.map(twin) : twin(mesh.material);
+}
+
+/** Free the draws three keeps for every mesh under root, before it is thrown away. three drops a mesh's render objects when
+ *  its material or geometry is disposed, but the ink passes (renderer.ts toonOutlinePass, the head-cam's) and the shadow map
+ *  draw each mesh with a material of their own that is never disposed, and body geometry is the glTF cache's: those render
+ *  objects stayed, each on the shared geometry's and materials' listener lists, and kept every body of every past fight
+ *  alive with its uniform buffers (the heap grew by every fight). A mesh's own 'dispose' event drops all of them. */
+export function releaseDraws(root: Object3D) {
+  root.traverse((o) => { if ((o as Mesh).isMesh) (o as unknown as EventDispatcher<{ dispose: object }>).dispatchEvent({ type: 'dispose' }); });
 }
 
 /** Arena props: cel-shaded (so the outline pass inks them) unless outline is false (ground, foliage cards). */

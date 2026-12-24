@@ -17,6 +17,7 @@ import type { Kit } from '../fx/kit';
 import { fbm, rng, type Rng } from '../../world/noise';
 import { LENS, LENS_KEEP, LENS_KEEP_GRASS, LENS_KEEP_SHELL, LENS_TOON, lensMask } from '../../world/lens';
 import { terrainFn } from '../terrain';
+import { releaseDraws } from '../../engine/toon';
 
 /* Shared parts for every arena theme (src/battle/arenas/<id>.ts): the sim-side lists, light rig, sky dome, masked terrain,
    pools, solid cover (with the fade / hit-flash / break behaviour), tall grass and ambient particles. A theme supplies the
@@ -596,6 +597,7 @@ export function done(w: World, sun: DirectionalLight, o: ArenaOpts = {}): ArenaV
   };
   const dispose = () => {
     hide();
+    releaseDraws(w.root);   // the ink and shadow passes' draws, which no material dispose below reaches (toon.ts)
     const seen = new Set<unknown>(), texs = new Set<Texture>();
     w.root.traverse((o) => {
       const m = o as Mesh;

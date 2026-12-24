@@ -2,7 +2,7 @@ import { AnimationMixer, Group, LoopOnce, LoopRepeat, Vector3, type AnimationAct
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { materials, prepFade, setFade, toonifyCharacter, type ToonFx } from '../engine/toon';
+import { materials, prepFade, releaseDraws, setFade, toonifyCharacter, type ToonFx } from '../engine/toon';
 import { wx, wz } from '../game/coords';
 import { AvatarBody } from '../avatar/assemble';
 import { loadAvatarIndex } from '../avatar/index';
@@ -174,13 +174,11 @@ export class TrainerModel implements TrainerBody {
   current = '';
   private cur?: AnimationAction;
   private once = false;
-  private mats: Material[] = [];
 
   constructor(readonly id: string, gltf: GLTF) {
     const body = cloneSkinned(gltf.scene) as Object3D;
     this.root.add(body);
     this.fx = toonifyCharacter(body);
-    body.traverse((o) => { const m = o as Mesh; if (m.isMesh) this.mats.push(...materials(m)); });
     // the blended twins the camera fade swaps in (toon.ts setFade): no ink hull, which would stay opaque round a
     // see-through body (a dark silhouette for the length of the fade)
     prepFade(this.fx);
@@ -188,7 +186,7 @@ export class TrainerModel implements TrainerBody {
       const mesh = o as Mesh, f = mesh.userData.fadeMat as Material | Material[] | undefined;
       if (!mesh.isMesh || !f) return;
       const solid = materials(mesh);
-      (Array.isArray(f) ? f : [f]).forEach((m, i) => { if (m !== solid[i]) { (m as Material & { isMeshToonNodeMaterial?: boolean }).isMeshToonNodeMaterial = false; this.mats.push(m); } });
+      (Array.isArray(f) ? f : [f]).forEach((m, i) => { if (m !== solid[i]) (m as Material & { isMeshToonNodeMaterial?: boolean }).isMeshToonNodeMaterial = false; });
     });
     this.mixer = new AnimationMixer(body);
     for (const c of gltf.animations) this.actions.set(c.name, this.mixer.clipAction(c));
@@ -241,9 +239,9 @@ export class TrainerModel implements TrainerBody {
   dispose() {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.root.children[0]);
+    releaseDraws(this.root);   // the ink and shadow passes' draws too (toon.ts)
     this.root.removeFromParent();
-    // the textures belong to the cached glTF every copy shares: only this copy's own materials go
-    for (const m of new Set(this.mats)) m.dispose();
+    // its materials (and their fade twins) are the trainer's, shared by every copy (toon.ts toonifyCharacter): they stay
   }
 }
 
@@ -278,7 +276,7 @@ export class TrainerView {
   /** facing (radians, as the root's rotation.y) */
   get facing() { return this.yaw; }
 
-  constructor(readonly side: Side, private world: Group, readonly id: string) {}
+  constructor(readonly side: Side, private world: Group, readonly id: string, private pool?: TrainerPool) {}
 
   /** Screen box (NDC) and view depth of an upright box round (p.x, p.z), from its base y up h, r wide either side.
    *  False when none of it is in front of the lens. Corners behind the lens are left out. */
@@ -315,6 +313,15 @@ export class TrainerView {
   }
 
   async load() {
+    // the last fight's body of this trainer, kept (release): back on its own idle, solid
+    const kept = this.pool?.get(this.id)?.pop();
+    if (kept) {
+      const ud = kept.root.userData as { rest0?: string };
+      kept.rest = ud.rest0 ?? kept.rest; kept.play(kept.rest, false, 0); setFade(kept.fx, 1);
+      kept.fx.flash.value = 0; kept.fx.tintAmt.value = 0;
+      this.model = kept; this.world.add(kept.root); kept.root.visible = false;
+      return kept;
+    }
     // a stalled download gives up (attach() goes on without a trainer, bug-audit B06); one that lands after this view was
     // torn down (Restart, Rematch on a cold cache) is freed at once, not left in the world (bug-audit B19)
     const p = spawnTrainer(this.id);
@@ -322,6 +329,7 @@ export class TrainerView {
     p.then((late) => { if (gaveUp) late.dispose(); }, () => {});
     const m = await withTimeout(p, 30000, `trainer ${this.id}`).catch((e) => { gaveUp = true; throw e; });
     if (this.dead) { m.dispose(); return m; }
+    (m.root.userData as { rest0?: string }).rest0 = m.rest;   // its own idle, for a next fight that keeps it (the end sets cheer / sad)
     this.model = m;
     this.world.add(m.root);
     m.root.visible = false;
@@ -408,4 +416,21 @@ export class TrainerView {
 
   private dead = false;
   dispose() { this.dead = true; this.model?.dispose(); this.model = undefined; }
+  /** The fight is over and the next starts (Battle3D.attach): the body goes into `pool` for the next fight's trainer of the
+   *  same id (perf-audit P10: nothing spawned, built or set up again). */
+  release(pool: TrainerPool) {
+    this.dead = true;
+    const m = this.model;
+    this.model = undefined;
+    if (!m) return;
+    m.root.removeFromParent(); m.root.visible = false;
+    let a = pool.get(this.id);
+    if (!a) pool.set(this.id, (a = []));
+    a.push(m);
+  }
 }
+
+/** Trainer bodies kept from the last fight for the next one, by trainer id (TrainerView.release / load). */
+export type TrainerPool = Map<string, TrainerBody[]>;
+/** Free what no trainer took. */
+export function drainTrainers(pool: TrainerPool) { for (const a of pool.values()) for (const m of a) m.dispose(); pool.clear(); }

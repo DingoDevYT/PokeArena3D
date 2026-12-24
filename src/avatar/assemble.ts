@@ -1,6 +1,6 @@
 import { AnimationMixer, Bone, BufferAttribute, BufferGeometry, Color, FrontSide, Group, LoopOnce, LoopRepeat, Matrix4, MeshStandardMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3, type AnimationAction, type AnimationClip, type Material, type Mesh, type Texture } from 'three/webgpu';
 import { uniform } from 'three/tsl';
-import { toonifyCharacter, type AvatarDye, type ToonFx } from '../engine/toon';
+import { releaseDraws, toonifyCharacter, type AvatarDye, type ToonFx } from '../engine/toon';
 import { AvatarFace } from './face';
 import { Axes, applyAlong, applyMoves, clipHair, hairChains, hidesOf, inwardOf, movesOf, pullUnder, visibleIndex } from './fit';
 import { avatarGPU, blankMask, loadAvatarClips, loadAvatarIndex, loadMask, loadMesh, loadTex, partById, type PreparedMesh } from './index';
@@ -198,7 +198,7 @@ export class AvatarBody {
     let free = this.pool.get(key)?.pop();
     // one still warming up (on stage at zero scale) is taken back rather than a new one made
     const w = this.warm, wi = free || !w ? -1 : w.mats.findIndex((m) => m.key === key);
-    if (w && wi >= 0) { free = w.mats.splice(wi, 1)[0]; w.meshes.splice(wi, 1)[0].removeFromParent(); }
+    if (w && wi >= 0) { free = w.mats.splice(wi, 1)[0]; const sm = w.meshes.splice(wi, 1)[0]; sm.removeFromParent(); releaseDraws(sm); }
     if (free) { this.setMap(free, map); if (iris) this.setIris(free, iris); return free; }
     // a new one, made by the shared toon path: a throwaway standard material carrying the map (and the iris layer and
     // its eye record, which toonifyCharacter reads, and the dye) becomes a cel material with its own fx uniforms
@@ -314,7 +314,8 @@ export class AvatarBody {
     if (!w) return;
     this.worn.delete(slot);
     for (let k = 0; k < w.chain.length; k++) { this.skeleton.bones[w.base + k] = this.spare; this.skeleton.boneInverses[w.base + k].identity(); }
-    for (const sm of w.meshes) sm.removeFromParent();
+    // its meshes are never worn again: their draws go too (the ink and shadow passes' as well: toon.ts releaseDraws)
+    for (const sm of w.meshes) { sm.removeFromParent(); releaseDraws(sm); }
     for (const b of w.chain) b.removeFromParent();
     // the materials go back to the pool (their shaders stay compiled); its eye-sheet copies are dropped a few frames on
     w.mats.forEach((pm) => this.give(pm));
@@ -545,7 +546,7 @@ export class AvatarBody {
       if (u.fadeMat && solid && u.fadeMat.map !== solid.map) u.fadeMat.map = solid.map ?? null;
     }
     if (this.warm && --this.warm.frames <= 0) {
-      for (const sm of this.warm.meshes) sm.removeFromParent();
+      for (const sm of this.warm.meshes) { sm.removeFromParent(); releaseDraws(sm); }
       for (const pm of this.warm.mats) this.give(pm);
       this.warm = null;
     }
@@ -556,7 +557,7 @@ export class AvatarBody {
     this.disposed = true;
     if (this.mixer) { this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root); }
     for (const k of [...this.worn.keys()]) this.unwear(k);
-    if (this.warm) for (const sm of this.warm.meshes) sm.removeFromParent();
+    if (this.warm) for (const sm of this.warm.meshes) { sm.removeFromParent(); releaseDraws(sm); }
     for (const pm of this.allMats) {
       if (pm.mat.map?.userData.avatarCopy) pm.mat.map.dispose();
       if (pm.dye.maskNode?.value.userData.avatarCopy) pm.dye.maskNode.value.dispose();

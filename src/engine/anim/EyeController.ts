@@ -1,4 +1,4 @@
-import { Quaternion, type Bone, type Mesh, type Object3D, type Texture } from 'three/webgpu';
+import { Quaternion, type Bone, type Material, type Mesh, type Object3D, type Texture } from 'three/webgpu';
 import { materials } from '../toon';
 import type { AnimationController } from './AnimationController';
 
@@ -103,6 +103,17 @@ export class EyeController {
         else if (!/body|cheek|face/i.test(mat.name)) this.eyes.push({ t: map, kind: 'strip', u0: map.offset.x, v0: map.offset.y });
       }
     });
+  }
+
+  /** The materials of root whose maps a controller moves (eye and mouth cells, read as the constructor reads them): each
+   *  copy of a body needs its own of these, and shares every other material with the other copies (models.ts spawnModel). */
+  static faceMaterials(root: Object3D): Set<Material> {
+    const c = new EyeController(root), maps = new Set([...c.eyes, ...c.mouths].map((x) => x.t)), out = new Set<Material>();
+    root.traverse((o) => {
+      const mat = (o as Mesh).isMesh ? materials(o as Mesh)[0] as Material & { map?: Texture | null } : undefined;
+      if (mat?.map && maps.has(mat.map)) out.add(mat);
+    });
+    return out;
   }
 
   get found() { return this.eyes.length > 0 || this.lids.length > 0; }

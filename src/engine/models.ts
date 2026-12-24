@@ -12,7 +12,7 @@ import { borrowClips } from './anim/borrow';
 import { fxFor } from './fxmat';
 import { AnimationController } from './anim/AnimationController';
 import { EyeController } from './anim/EyeController';
-import { materials, toonifyCharacter, type ToonFx } from './toon';
+import { materials, releaseDraws, toonifyCharacter, type ToonFx } from './toon';
 import roster from '../data/roster.json';
 import megas from '../data/megas.json';
 import megaAnim from '../data/mega-anim.json';
@@ -286,7 +286,6 @@ export interface Model {
   flying: boolean;      // the idle hovers (Charizard, Pidgeot, Gyarados)
 }
 
-/** An independent, toon-shaded copy at game height with its own skeleton, mixer and battle uniforms. */
 /** May this species hover off the floor? Mirrors battle.js grounded(): Flying type or Levitate; plus the roster's true
  *  floaters (no legs to stand on: Gastly, Koffing, Magnemite...) and Flowery. */
 function canHover(sp: Species) {
@@ -322,15 +321,24 @@ function megaClips(id: string, own: AnimationClip[]): Promise<AnimationClip[]> {
 /** for the lab's Mega check (lab.html?megas): a Mega's base form id */
 export const megaBaseOf = (id: string) => MEGA_BASE[id];
 
+/** An independent, toon-shaded copy at game height with its own skeleton, mixer, face and battle values. */
 export async function spawnModel(id: string, height?: number): Promise<Model> {
   if (!speciesById(id)) return dollModel(id, height ?? 1.1);
   const { sp, gltf, clips } = await loadSpecies(id);
   const model = cloneSkinned(gltf.scene);
-  // own materials per copy (eye UV scroll, fade, flash are per character)
+  // a copy owns only the materials whose maps its face moves (the eye and mouth atlases EyeController scrolls): every other
+  // material, and its textures, is the species' own, shared by all its copies (perf-audit P3 / P11: per-copy materials built
+  // their shaders and uploaded their textures again for every copy). Flash, tint, rim and fade are per copy through
+  // mesh.userData.toon (toon.ts, charfx.ts).
+  let face = faceMats.get(gltf.scene);
+  if (!face) faceMats.set(gltf.scene, (face = EyeController.faceMaterials(gltf.scene)));
   const copies = new Map<Material, Material>();
-  const own = (m: Material) => copies.get(m) ?? copies.set(m, cloneMat(m)).get(m)!;
+  const own = (m: Material) => (!face.has(m) ? m : copies.get(m) ?? copies.set(m, cloneMat(m)).get(m)!);
   model.traverse((o) => { const mesh = o as Mesh; if (mesh.isMesh) mesh.material = Array.isArray(mesh.material) ? mesh.material.map(own) : own(mesh.material); });
   const fx = toonifyCharacter(model, (name) => fxFor(sp.dex, name));
+  // the eyes and mouth lie on the head, whose own shadow covers theirs: they cast none, so the shadow map has no shader of
+  // this copy's own to build (three makes one per material there) and a fight start builds nothing for them
+  model.traverse((o) => { const mesh = o as Mesh; if (mesh.isMesh && materials(mesh).some((m) => m.userData.ownCopy)) mesh.castShadow = false; });
   const extra = await megaClips(id, clips), lent = new Set(extra.map(clipName));
   const anim = new AnimationController(model, extra.length ? [...clips.filter((c) => !lent.has(clipName(c))), ...extra] : clips);
   if (anim.idleName) { anim.play(anim.idleName); anim.mixer.update(0); }
@@ -369,6 +377,7 @@ export async function spawnModel(id: string, height?: number): Promise<Model> {
 /** The team builder's practice target (the sim's Substitute doll): a plush stand-in built from primitives. */
 function dollModel(id: string, H: number): Model {
   const fabric = new MeshStandardMaterial({ color: 0xe8d6a8 }), seam = new MeshStandardMaterial({ color: 0x6b5236 }), dark = new MeshStandardMaterial({ color: 0x1c1410 });
+  for (const m of [fabric, seam, dark]) m.userData.ownCopy = true;   // made for this doll: freed with it (disposeModel)
   const model = new Group();
   const add = (g: BufferGeometry, m: Material, x: number, y: number, z: number, rx = 0, rz = 0) => { const o = new Mesh(g, m); o.position.set(x, y, z); o.rotation.set(rx, 0, rz); o.castShadow = true; model.add(o); return o; };
   add(new CapsuleGeometry(0.3, 0.32, 6, 16), fabric, 0, 0.47, 0);                       // body
@@ -390,11 +399,14 @@ function dollModel(id: string, H: number): Model {
   return { sp: { id, dex: '000', height: H }, root, body, spin, anim: new AnimationController(model, []), eyes: new EyeController(model), fx, height: H, radius: 0.32, flying: false };
 }
 
+/** per species (its glTF scene): the materials each copy owns (EyeController.faceMaterials) */
+const faceMats = new WeakMap<Object3D, Set<Material>>();
+
 function cloneMat(m: Material): Material {
   const c = m.clone() as MeshStandardMaterial;
   const src = m as MeshStandardMaterial;
-  if (src.map) { c.map = src.map.clone(); c.map.userData = { ...src.map.userData }; c.map.needsUpdate = true; } // EyeController scrolls offsets per copy
-  c.userData = { ...src.userData };
+  if (src.map) { c.map = src.map.clone(); c.map.userData = { ...src.map.userData, ownCopy: true }; c.map.needsUpdate = true; } // EyeController scrolls offsets per copy
+  c.userData = { ...src.userData, ownCopy: true };
   return c;
 }
 
@@ -589,15 +601,22 @@ function liftLoops(scene: Object3D, clips: AnimationClip[]) {
   mixer.stopAllAction(); mixer.uncacheRoot(scene); scene.updateMatrixWorld(true);
 }
 
-/** Free a spawned copy: its own materials (and their blended fade twins) and the textures cloned for it. Battles never
- *  called this, so every battle left ~40 GPU textures behind. */
+/** Free a spawned copy: its draws, and its own materials (and their blended fade twins) with the textures cloned for them.
+ *  The species' shared materials stay for its next copy. */
 export function disposeModel(m: Model) {
   m.anim.dispose();
+  releaseDraws(m.root);   // the ink and shadow passes' draws too (toon.ts)
   const seen = new Set<Material>();
   m.root.traverse((o) => {
     const mesh = o as Mesh; if (!mesh.isMesh) return;
     const all = [...materials(mesh), ...[mesh.userData.fadeMat, mesh.userData.solidMat].flat().filter(Boolean)] as Material[];
-    for (const mt of all) { if (seen.has(mt)) continue; seen.add(mt); ((mt as MeshStandardMaterial).map as Texture | null)?.dispose(); mt.dispose(); }
+    for (const mt of all) {
+      if (seen.has(mt) || !mt.userData.ownCopy) continue;
+      seen.add(mt);
+      const map = (mt as MeshStandardMaterial).map as Texture | null;
+      if (map?.userData.ownCopy) map.dispose();
+      mt.dispose();
+    }
   });
   m.root.removeFromParent();
 }

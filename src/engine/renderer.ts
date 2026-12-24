@@ -40,6 +40,28 @@ const PRESETS: Record<Quality, { budget: number; floor: number; auto: boolean }>
   quality: { budget: 2560 * 1440, floor: 1, auto: false },
 };
 
+/* The shadow map draws each material through three's shadow material with a colour node made for that material
+   (Renderer._getShadowNodes: the map's alpha, through a reference node to it). That reference node makes its texture node
+   the first time it is built, and the shadow shader's cache key counts that child: so every material's first shadow draw
+   was keyed one way and every later one another. The warm-up copies (battle3d.ts load) held the first key, each fight's
+   own bodies built the second afresh (109-137 shader builds at every fight start) and dropped it with the fight. Made up
+   front, the node keys the same from the first draw. */
+type RefNode = { node?: unknown; updateReference?(s: object): unknown; updateValue?(): void };
+function primeShadowNodes(renderer: WebGPURenderer) {
+  const R = renderer as unknown as { _getShadowNodes?: (m: object) => { colorNode: { traverse(cb: (n: RefNode) => void): void } | null; primed?: boolean } };
+  const get = R._getShadowNodes;
+  if (typeof get !== 'function') return;
+  R._getShadowNodes = function (this: unknown, material: object) {
+    const r = get.call(this, material);
+    if (r && !r.primed) {
+      r.primed = true;
+      // a ReferenceNode (r187 has no isReferenceNode flag): its uniform node is made on its first build or update
+      r.colorNode?.traverse((n) => { if (n.node === null && n.updateReference && n.updateValue) { n.updateReference({}); n.updateValue(); } });
+    }
+    return r;
+  };
+}
+
 // WebGPURenderer falls back to WebGL 2 on its own when navigator.gpu is missing.
 export async function createRenderer(canvas: HTMLCanvasElement) {
   // ?perf (engine/perf.ts): GPU timestamp queries for the overlay's GPU ms
@@ -50,6 +72,7 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   await renderer.init();
+  primeShadowNodes(renderer);
   const cams = new Set<Camera>();
   // Render at most the preset's budget of pixels whatever the screen (Auto: ~1080p-at-125%; a 1440p / 4K window at full DPR
   // costs 2-4x for little visible gain under outlines + bloom + FXAA); the browser scales the canvas up. autoScale() trims

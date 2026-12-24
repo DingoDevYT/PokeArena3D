@@ -19,6 +19,11 @@ const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const ease = { out: (k: number) => 1 - (1 - k) ** 3, in: (k: number) => k * k, inOut: (k: number) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2) };
 
+/** Bodies kept from the last fight for the next one, by the id they were spawned for (MonView.release / take). */
+export type BodyPool = Map<string, Model[]>;
+/** Free what no side took. */
+export function drainPool(pool: BodyPool) { for (const a of pool.values()) for (const m of a) disposeModel(m); pool.clear(); }
+
 /** Per-species measurements, taken once on a live copy: when each attack clip's blow lands, and the run speed it suits. */
 interface Measure { impact: Record<string, number>; dur: Record<string, number> }
 const measures = new Map<string, Measure>();
@@ -112,9 +117,42 @@ export class MonView {
     this.showClip = n; this.showT = A.actions.get(n)!.getClip().duration - 0.05;
   }
 
-  constructor(public side: Side, private scene: Group) {
+  constructor(public side: Side, private scene: Group, private pool?: BodyPool) {
     this.root.name = 'side' + side.idx;
     scene.add(this.root);
+  }
+
+  /** a kept body for spawn id `id` (BodyPool), reset to a fresh copy's state, or undefined */
+  private take(id: string) {
+    const m = this.pool?.get(id)?.pop();
+    if (!m) return undefined;
+    const fx = m.fx;
+    fx.flash.value = 0; fx.tintAmt.value = 0; fx.tint.value.setRGB(0, 0, 0); fx.rim.value.setRGB(1, 0.97, 0.9); fx.rimAmt.value = 0.32;
+    setFade(fx, 1);
+    m.root.visible = false; m.root.userData.fainted = false;
+    m.body.position.set(0, 0, 0); m.body.rotation.set(0, 0, 0); m.body.scale.setScalar(1); m.spin.rotation.set(0, 0, 0);
+    m.eyes.expression = 'neutral'; m.eyes.mouth = 'neutral'; m.eyes.jaw = 0;
+    const A = m.anim;
+    A.stopAll();
+    if (A.idleName) { A.play(A.idleName, 0); A.mixer.update(0); }
+    return m;
+  }
+
+  /** The fight is over and the next one starts (Battle3D.attach): every body this side spawned goes into `pool` for the next
+   *  fight's sides to take (perf-audit P10: a Rematch, or the same teams again, spawns, measures and sets up nothing, and
+   *  their draws are already set up); a base form a Mega replaced (its clips are gone) is freed. */
+  release(pool: BodyPool) {
+    this.endGhost();
+    this.gone = true; this.root.removeFromParent();
+    for (const m of this.spawned) {
+      const key = m.root.userData.poolKey as string | undefined;
+      if (!key || m.root.userData.spent) { disposeModel(m); continue; }
+      m.root.removeFromParent(); m.root.visible = false;
+      let a = pool.get(key);
+      if (!a) pool.set(key, (a = []));
+      a.push(m);
+    }
+    this.spawned.clear(); this.models.clear(); this.megaDone.clear();
   }
 
   /** Follow a new battle's side (same team species): the move preview restarts its mini fight every loop. */
@@ -152,10 +190,15 @@ export class MonView {
   private async modelFor(i: number, m: Mon): Promise<Model> {
     let mod = this.models.get(i);
     if (!mod) {
+      const id = m.sp.isMega ? m.sp.baseSpecies : m.sp.id;
+      // the last fight's body of this species, kept (Battle3D.attach): measured, face-rigged and already drawn everywhere
+      const kept = this.take(id);
+      if (kept) { this.own(kept); this.models.set(i, kept); return kept; }
       // a model that won't load (missing from the deploy, a stalled request) fights as the doll stand-in, never as nothing:
       // one failed body left the whole fight unready, so invisible (bug-audit B07)
-      const id = m.sp.isMega ? m.sp.baseSpecies : m.sp.id;
-      mod = this.own(await spawnModel(id).catch((e) => { console.warn('model', id, e); return spawnModel('missing:' + id, speciesById(id)?.height); }));
+      const m0 = await spawnModel(id).catch((e) => { console.warn('model', id, e); return spawnModel('missing:' + id, speciesById(id)?.height); });
+      m0.root.userData.poolKey = id;
+      mod = this.own(m0);
       mod.root.visible = false;   // out of the scene graph until it is sent out (update)
       this.models.set(i, mod);
       measureSpecies(mod);
@@ -516,7 +559,10 @@ export class MonView {
   private prepMega(i: number, id: string): Promise<Model | null> {
     let p = this.megas.get(i);
     if (!p) {
+      const kept = this.take(id);
+      if (kept) { this.own(kept); this.megaDone.set(i, kept); p = Promise.resolve(kept); this.megas.set(i, p); return p; }
       p = spawnModel(id).then((m0) => {
+        m0.root.userData.poolKey = id;
         const mm = this.own(m0); if (this.gone) return null;
         // measured and face-rigged now, at load: faceSetup poses the body back to idle, which on the swap frame would cut off
         // the special-attack flourish the Mega picks up from its base form
@@ -544,6 +590,7 @@ export class MonView {
     const sa = was === CLIP.spec ? nm.anim.actions.get(CLIP.spec) : undefined;
     if (sa && nm.anim.current === sa) { const d = sa.getClip().duration, f = fireAt(m.sp.id, CLIP.spec, d); sa.time = f; this.megaSpecT = Math.max(0, d - f - 0.05); }
     old.root.visible = false; old.anim.dispose(); old.root.removeFromParent();
+    old.root.userData.spent = true;   // its clips are gone: never kept for the next fight (release)
     this.models.set(i, nm); this.model = nm; this.speciesId = m.sp.id; this.megaT = 1;
   }
 

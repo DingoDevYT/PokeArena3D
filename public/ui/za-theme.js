@@ -1187,37 +1187,41 @@ function zaBar(x, y, w, h, f, col, trail) {   // rounded gauge: HP, loading
 function zaHp(fr) { return fr > 0.5 ? ['#7dff9c', '#26c458'] : fr > 0.2 ? ['#ffe27a', '#e6a817'] : ['#ff7a8e', '#d92b4b']; }
 
 // ================================================================ scenes ================================================================
-// Title (visual-front §3, PLAN F.P0): never black. The transition fade is the Link Play ground, painted right after the scene layer and
-// under the grades, the logo and the prompt, so the brand shows from the first frame. It used to be flat black over everything: the
-// whole first load (enter() starts at fade 1) and every hold between bouts until the next pair had loaded (T1-T3). Both directions go
-// through the ground: the bout fades out to it and in from it, and the VS card opens from it and ends in it (zaTitleCard) instead of
-// flashing to white (VISUAL-PLAN §2.5: never a full-screen white or black flash). A bout that has faded out is only simulated, no longer
-// rendered, so the GPU is free for the next pair's load. The logo and the prompt (zaLogo, zaStartPrompt in FRONT) are the boot splash's
-// twins, at full alpha from the first frame, so the splash fades straight into them; a later visit (Back from the menu) gets §2.5's
-// short Back entrance. The full-screen hot rect gives the pointer cursor and starts on a click that began here (TitleScene.update, FRONT).
+// Title (visual-front §3, PLAN F.P0 / F.P2): never black. Until the first pair has loaded the scene layer is the Link Play ground, so the
+// brand shows from the first frame. Between bouts the attract splash (zaTitleSplash, FRONT; za_battleclub-wildzone3.jpg): hard bands
+// shut over the bout that is ending, the next arena is attached behind them, and they open to 104u on that arena with the hollow gold
+// marquee riding their edges (the two species over, the arena under), then slide off as the bout starts. No VS card, no fade to black
+// or white anywhere in the loop (T1-T3, VISUAL-PLAN §2.5). The logo and the prompt (zaLogo, zaStartPrompt in FRONT) sit above every
+// layer: the boot splash's twins at full alpha on the first visit, so it fades straight into them; they fade out as the bands close and
+// back as they leave. A later visit (Back from the menu) gets the header morph or §2.5's Back entrance. The full-screen hot rect gives
+// the pointer cursor and starts on a click that began here (TitleScene.update, FRONT).
 TitleScene.draw = function () {
   hot(0, 0, VW, VH, { click: zaTitleStart });   // first, so any target drawn later wins
-  const m = this.mode, hold = m === 'out' && this.fade >= 1;
-  if (m === 'card') zaTitleCard(this);
-  else if (B && B.demo && m !== 'load' && !hold) drawBattle(1 / 60); else bgFill();
-  const f = m === 'load' || m === 'card' || hold ? 0 : clamp(this.fade, 0, 1);   // those already draw the ground as their scene layer
-  if (f > 0) { ctx.save(); ctx.globalAlpha *= f; bgFill(); ctx.restore(); }
+  const m = this.mode, live = !!(this.zaLive && B && B.demo), ph = this.ph || 0;
+  if (live) drawBattle(1 / 60); else bgFill();
+  const wash = !live ? 0 : m === 'card' ? 1 : m === 'go' ? 1 - ZA.eIn(ph / 0.3) : 0;   // the splash's navy wash over the arena shot
+  if (wash > 0) { ctx.fillStyle = `rgba(4,20,48,${(0.35 * wash).toFixed(3)})`; ctx.fillRect(0, 0, VW, VH); }
   zaTitleGrades();
+  if (m === 'close' || m === 'card' || m === 'go') zaTitleSplash(this);
+  // the brand over the splash: out over the first 150 ms of the close, gone while the bands are open, back over the go once the marquee
+  // has faded (from 80 ms, 220 ms long, so it is whole as the bands clear)
+  const sa = m === 'close' ? 1 - ZA.c01(ph / 0.15) : m === 'card' ? 0 : m === 'go' ? ZA.c01((ph - 0.08) / 0.22) : 1;
   const F = zaFrame(), now = performance.now(), T = now - (this.zaT0 || 0), un = zaUiNow();
   let a = !this.zaIn ? 1 : ZA.calm ? ZA.c01(T / 120) : ZA.ease(T / 180), dx = this.zaIn && !ZA.calm ? -24 * F.u * (1 - a) : 0;
   // F.P1 (front §3c leave / morph). lt: 0 the title pose, 1 the main menu's header pose. Start: the prompt pops and fades (150 ms), the
   // kicker fades, the logo shrinks into the header over 280 ms while the menu's ground comes up over the bout. Back from the menu: the
   // header grows back into the logo, then the prompt fades in. Reduced motion: no morph, the logo and the prompt fade over 120 ms
-  let lt = 0, la = a, kick = 1, pa = a, press = -1, g = 0;
-  if (this.zaLv != null) {
-    const e = un - this.zaLv; press = e / 1000; pa = a * (1 - ZA.eIn(ZA.c01(e / 150)));
-    if (ZA.calm) { g = ZA.c01(e / 120); la = a * (1 - g); } else { lt = ZA.eInOut(ZA.c01(e / 280)); g = lt; kick = 1 - ZA.c01(e / 150); }
+  let lt = 0, la = a * sa, kick = 1, pa = a * sa, press = -1, g = 0;
+  if (this.zaLv != null) {   // a Start during the splash brings the logo back as it morphs, so the header never pops in
+    const e = un - this.zaLv; press = e / 1000; pa = a * sa * (1 - ZA.eIn(ZA.c01(e / 150)));
+    if (ZA.calm) { g = ZA.c01(e / 120); la = a * sa * (1 - g); } else { lt = ZA.eInOut(ZA.c01(e / 280)); g = lt; kick = 1 - ZA.c01(e / 150); la = Math.max(la, lt); }
   } else if (this.zaMorph != null) {
     const e = un - this.zaMorph; if (e >= 600) this.zaMorph = null;
-    lt = 1 - ZA.eInOut(ZA.c01(e / 280)); kick = ZA.c01((e - 140) / 140); pa = ZA.c01((e - 100) / 240); la = 1; dx = 0;
+    lt = 1 - ZA.eInOut(ZA.c01(e / 280)); kick = ZA.c01((e - 140) / 140); pa = sa * ZA.c01((e - 100) / 240); la = sa; dx = 0;
   }
   if (g > 0) { ctx.save(); ctx.globalAlpha *= g; bgFill(); ctx.restore(); }   // the menu's ground arrives under the moving logo
   zaStartPrompt(F, pa, dx, now, press);
+  zaTitleCorners(F, pa);
   zaLogo(F, la, dx, { k: 1 - 0.6 * lt, cap: 84 - 40 * lt, kicker: kick });
 };
 
@@ -1304,28 +1308,48 @@ SettingsScene.draw = function () {
   if (!C && it) { const E = zaEdges(); zaPrompts(it.cycle ? [[pad ? ['xbox_dpad'] : ['key_left', 'key_right'], 'Change']] : it.act ? [[[pad ? 'xbox_a' : 'key_enter'], 'Open']] : [], zaSlotR(E), E.B - 34 * E.u, E.u); }
 };
 ZA_DESC.Credits = 'Who made the icons and models.'; ZA_DESC['Controls'] = 'See every button and key.'; ZA_DESC.Fullscreen = 'Fill the whole screen. Esc or F11 leaves it.';
+// Credits (PLAN F.P3; visual-front §5; VISUAL-PLAN §5 O24). Every item of public/CREDITS.txt, public/trainers/CREDITS.txt and
+// public/assets/ui/icons/CREDITS.txt, plus the sources the build tools name (tools/fetch-home.mjs, fetch-sprites.mjs, the 2D original's
+// build-dex / build-sfx / build-item-icons, package.json). The four CC BY items by title and author, then the CC0 line, as public/CREDITS.txt
+// asks of this screen. Nothing here is guessed: a source the repo doesn't record (the Flowery theme, the author line) stays out until the
+// user names it. { name, tag (the licence pennant), glyph, lines (paragraphs), foot (links) }. The scene and its pieces are in FRONT
 const ZA_CREDITS = [
-  ['ICONS', 'game-icons.net (CC BY 3.0) \u00B7 Phosphor Icons (MIT) \u00B7 Pok\u00E9mon type icons by duiker101'],
-  ['MODELS (CC BY)', '"Fountain" by Poly by Google \u00B7 "Parasol" by Zsky \u00B7 "Red/White Beach Umbrella" and "Orange Chaise Lounge Chair" by S. Paul Michael'],
-  ['MODELS (CC0)', 'Quaternius \u00B7 Kay Lousberg (KayKit) \u00B7 iPoly3D \u00B7 Voxel_dev'],
-  ['MORE', 'Full list with links: assets/ui/icons/CREDITS.txt and the CREDITS files beside the models.'],
+  { name: 'PokeArena 3D', tag: 'GAME', glyph: 'ph-fill-game-controller', foot: 'Fan-made \u00B7 non-commercial \u00B7 not for sale', lines: [
+    'A real-time 3D Pok\u00E9mon arena battler, built on PokeArena, the 2D original.',
+    'A free fan project. Not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pok\u00E9mon Company.'] },
+  { name: 'Pok\u00E9mon', tag: '\u00A9', glyph: 'ph-fill-heart', foot: 'pokeapi.co \u00B7 bulbapedia.bulbagarden.net', lines: [
+    'Pok\u00E9mon is a trademark of Nintendo. Pok\u00E9mon, their names, models, cries and music are \u00A9 Nintendo / Creatures Inc. / GAME FREAK inc. / The Pok\u00E9mon Company.',
+    'Portraits: Pok\u00E9mon HOME renders, from PokeAPI\u2019s sprites repository.',
+    'Mega Evolution symbol \u00A9 Nintendo / Creatures / GAME FREAK, image via Bulbapedia.'] },
+  { name: 'Pok\u00E9mon models', tag: '\u00A9', glyph: 'ph-fill-cube', foot: 'github.com/Lilothestitch16 \u00B7 github.com/Pokemon-3D-api', lines: [
+    'Pok\u00E9mon HOME models and animations, from Lilothestitch16\u2019s Pokemon-HOME-GLB-Models and Pokemon-HOME-Unity-Models repositories.',
+    'Scarlet / Violet model rips, and models from the Pokemon-3D-api project.',
+    'All \u00A9 Nintendo / Creatures / GAME FREAK / The Pok\u00E9mon Company.'] },
+  { name: '3D trainers', tag: '\u00A9', glyph: 'ph-fill-person-simple-run', foot: 'quaternius.com', lines: [
+    'Pok\u00E9mon Masters EX trainer models \u00A9 2019-2020 DeNA Co., Ltd. / The Pok\u00E9mon Company / Nintendo / Creatures / GAME FREAK. Fan rips shared on The Models Resource; textures converted by Klohinx using jugol\u2019s tool.',
+    'Animations: Universal Animation Library and Universal Animation Library 2 by Quaternius (CC0), retargeted onto each trainer.',
+    'Portraits rendered from the Let\u2019s Go, Pikachu! / Eevee! trainer models.'] },
+  { name: 'Arenas', tag: 'CC BY \u00B7 CC0', glyph: 'ph-fill-tree', foot: 'poly.pizza \u00B7 quaternius.com \u00B7 kaylousberg.com', lines: [
+    '\u201CFountain\u201D by Poly by Google, \u201CParasol\u201D by Zsky, \u201CRed/White Beach Umbrella\u201D and \u201COrange Chaise Lounge Chair\u201D by S. Paul Michael (CC BY, via Poly Pizza).',
+    'Also made with CC0 assets by Quaternius, Kay Lousberg, iPoly3D and Voxel_dev.',
+    'Maps from Let\u2019s Go, Pikachu! / Eevee! and Wild Area props from Sword / Shield \u00A9 Nintendo / Creatures / GAME FREAK.'] },
+  { name: 'Music & sound', tag: '\u00A9', glyph: 'ph-fill-music-notes', foot: 'Sounds and music \u00A9 their owners', lines: [
+    // no-break spaces (\u00A0) hold each game's name together on one line
+    'Battle music from the Pok\u00E9mon games: Black\u00A0/\u00A0White, Black\u00A02\u00A0/\u00A0White\u00A02, HeartGold\u00A0/\u00A0SoulSilver, X\u00A0/\u00A0Y, Omega\u00A0Ruby\u00A0/\u00A0Alpha\u00A0Sapphire, Sun\u00A0/\u00A0Moon and more.',
+    'Menu music and move sounds from PMDO (Pok\u00E9mon Mystery Dungeon Origins).',
+    'More move sounds: the Pok\u00E9mon SFX Attack Moves & Sound Effects Collection by BellBlitzKing.'] },
+  { name: 'Icons', tag: 'CC BY \u00B7 MIT', glyph: 'ph-fill-star', foot: 'game-icons.net \u00B7 phosphoricons.com \u00B7 kenney.nl', lines: [
+    'game-icons.net icons by Lorc, Carl Olsen, sbed and Delapouite (CC BY 3.0). Phosphor Icons (MIT).',
+    'Pok\u00E9mon type icons by duiker101. Item icons from PokeSprite (msikma).',
+    'Key prompts: Input Prompts Pixel by Kenney (CC0).'] },
+  { name: 'Fonts', tag: 'OFL', glyph: 'ph-fill-text-aa', foot: 'SIL Open Font License 1.1', lines: [
+    'M PLUS Rounded 1c and Barlow, both under the SIL Open Font License.'] },
+  { name: 'Built with', tag: 'MIT \u00B7 APACHE', glyph: 'ph-fill-code', foot: 'threejs.org \u00B7 peerjs.com \u00B7 pokemonshowdown.com', lines: [
+    'three.js, three.quarks and PeerJS (MIT).',
+    'Battle data from Pok\u00E9mon Showdown, through @pkmn/dex (MIT).',
+    'Draco mesh decoder by Google (Apache 2.0). Made with Vite and TypeScript.'] },
 ];
-const CreditsScene = {
-  back: null, st: { off: 0 },
-  update() { if (backHit() || okHit()) setScene(this.back || SettingsScene); },
-  draw() {
-    bgFill(); const C = zaC(), s = S(); zaHeader('CREDITS');
-    const x = C ? 20 : Math.max(26, VW * 0.04), w = VW - x * 2 - (C ? 0 : 20), fs = C ? 12 : Math.max(13, 16 * s), top = C ? 62 : Math.max(110, 120 * s);
-    let y = top;
-    for (const [h, body] of ZA_CREDITS) {
-      ZA.track = 2; text(h, x, y, fs, ZA.cyan, 'left', null); ZA.track = 0; y += fs * 1.5;
-      ctx.font = `${fs}px Bungee, sans-serif`; let line = '';
-      for (const word of body.split(' ')) { const t = line ? line + ' ' + word : word; if (ctx.measureText(t).width > w && line) { text(line, x, y, fs, '#fff', 'left', null); line = word; y += fs * 1.4; ctx.font = `${fs}px Bungee, sans-serif`; } else line = t; }
-      text(line, x, y, fs, '#fff', 'left', null); y += fs * 2.1;
-    }
-    hint(''); backButton(() => setScene(this.back || SettingsScene), { top: C });
-  },
-};
+const CreditsScene = { back: null, st: { sel: 0 }, zaFramed: true };   // update and draw: FRONT (zaCreditsUpdate, zaCreditsDraw)
 
 // ==== FRONT (VISUAL-PLAN F) ====
 // The front door: the title, the main menu, the boot splash (docs/ui/visual-front.md; PLAN F.P0).
@@ -1450,39 +1474,82 @@ function zaTitleGrades() {
 // began on this screen: through the full-screen hot rect TitleScene.draw registers, or MOUSE.hit when resolveHot is off (it ignores the
 // mouse while a pad, a phantom one included, is in use). Nothing starts in the first 0.25 s, so the second press of a double Esc or of a
 // double-click on Back doesn't bounce either, and makes no sound; a key still held after that is no edge and never fires.
+// F.P2: the attract loop (visual-front §3c-3d; ui.js's prep / card / begin / nextReady kept, its VS card and fades retired):
+//   load   the ground, the logo and the prompt until the first pair has loaded
+//   close  0.3 s: the bands shut over whatever is behind (the ending bout keeps running); then begin() attaches the next arena behind them
+//   card   1.8 s: the bands open to 104u on the new arena (sim frozen, the camera drifting), the marquee riding their edges
+//   go     0.3 s: the bands slide off as the bout starts
+//   play   up to 18 s, or the KO + 0.8 s, and the next pair is ready: close again (not ready: the bout keeps going)
+// B.demoAerial is set through the card: the seam for lane 3D's aerial camera (front §3d.4; battle3d.ts films the demo with orbit() until
+// it reads the flag). Phases run on the scene's dt (the sim's clamped step), so a hitch while the new arena attaches pauses them, never skips
 TitleScene.update = function (dt) {
   this.t += dt;
   // F.P1: Start plays the 280 ms leave (the logo morphs into the menu's header, TitleScene.draw) while the attract keeps running behind it
   if (this.zaLv != null) { if (zaUiNow() - this.zaLv >= (ZA.calm ? 120 : 280)) { this.zaLv = null; ZA.from = 'title'; ZA.dir = -1; setScene(MenuScene); return; } }
   else if (this.t > 0.25 && (okHit() || INPUT.hit('START') || MOUSE.hit)) { MOUSE.hit = false; zaTitleGo(); }
-  if (this.mode === 'load') { if (this.nextReady) this.card(); return; }
-  if (this.mode === 'card') { this.cardT += dt; if (this.cardT > CARD_T) this.begin(); return; }
+  const m = this.mode, live = !!(this.zaLive && B && B.demo);
+  if (m === 'load') { if (this.nextReady) zaTitleClose(this); return; }
+  if (m === 'close') {
+    this.ph += dt; if (live) { this.clock += dt; updateBattle(dt); }
+    if (this.ph >= 0.3) { this.begin(); this.zaLive = true; this.mode = 'card'; this.ph = 0; this.fade = 0; B.demoAerial = true; }
+    return;
+  }
+  if (m === 'card') { this.ph += dt; if (this.ph >= 1.8) { this.mode = 'go'; this.ph = 0; if (B) B.demoAerial = false; } return; }
+  if (!live) { this.mode = 'load'; return; }   // nothing to play (a stale mode): wait for the next pair on the ground
   this.clock += dt; updateBattle(dt);
-  if (this.mode === 'in') { this.fade -= dt * 2.5; if (this.fade <= 0) { this.fade = 0; this.mode = 'play'; } }
-  else if (this.mode === 'play' && (this.clock > 18 || (B.over && B.endT > 0.8))) { this.mode = 'out'; this.fadeCol = '#000'; }
-  else if (this.mode === 'out') { this.fade += dt * 2; if (this.fade >= 1 && this.nextReady) this.card(); }
+  if (m === 'go') { this.ph += dt; if (this.ph >= 0.3) this.mode = 'play'; }
+  else if ((this.clock > 18 || (B.over && B.endT > 0.8)) && this.nextReady) zaTitleClose(this);
 };
+// into the close: ui.js's card() takes the loaded pair (cur, duo) and starts loading the one after; the marquee strings come from it
+function zaTitleClose(sc) {
+  sc.card();
+  const nm = m => zaName(DEX.species[toId(m.species)] || { name: m.species }).toUpperCase();
+  sc.zaTop = `${nm(sc.duo[0])}  VS  ${nm(sc.duo[1])} `;
+  sc.zaBot = String((sc.cur.arena && sc.cur.arena.name) || 'POKEARENA').toUpperCase() + ' ';
+  sc.mode = 'close'; sc.ph = 0;
+}
 function zaTitleGo() { if (TitleScene.zaLv != null) return; zaSfx('confirm'); TitleScene.zaLv = zaUiNow(); }
 function zaTitleStart() { if (SCENE === TitleScene && TitleScene.t > 0.25) zaTitleGo(); }
 // zaT0 / zaIn: the logo and prompt's entrance (TitleScene.draw). The first visit has none: the boot splash is still up, and it fades
 // straight into them. A later one (Back from the menu) grows the logo out of the menu's header (zaMorph, F.P1), or under reduced motion
-// plays §2.5's Back entrance, never the forward one.
+// plays §2.5's Back entrance, never the forward one. zaLive: a bout of this visit is attached (a demo battle left from an earlier visit
+// is never drawn; the title waits on the ground for its own first pair)
 { const enter0 = TitleScene.enter; TitleScene.enter = function () {
-  enter0.call(this); this.zaT0 = performance.now(); this.zaLv = null;
+  enter0.call(this); this.zaT0 = performance.now(); this.zaLv = null; this.zaLive = false; this.ph = 0; if (B) B.demoAerial = false;
   this.zaMorph = ZA.from === 'menu' && !ZA.calm ? zaUiNow() : null; ZA.from = null;
   this.zaIn = this.zaMorph == null && !document.getElementById('boot');
 }; }
 
-// The VS card between bouts, until F.P2's attract splash replaces it (ui.js drawCard). It opens from the ground (0.15 s) and ends in it
-// (its last 0.25 s), and none of its flashes show (VISUAL-PLAN §2.5: never a full-screen white or black flash): its clock skips the VS
-// slam (cardT 0.35-0.5, a 50% white flash; VS lands at full size) and stops short of the closing flash to white.
-function zaTitleCard(sc) {
-  const t = sc.cardT, t1 = CARD_T - 0.25;
-  sc.cardT = t > 0.35 && t < 0.5 ? 0.5 : Math.min(t, t1 - 1e-3);
-  try { sc.drawCard(); } finally { sc.cardT = t; }
-  const k = Math.min(1, Math.max(1 - t / 0.15, (t - t1) / 0.25));
-  if (k > 0) { ctx.save(); ctx.globalAlpha *= k; bgFill(); ctx.restore(); }
+// The attract splash (front §3c; za_battleclub-wildzone3.jpg): the kit's shutter bands, hard rgba(11,11,15,0.9) from the top and bottom
+// edges, with the hollow gold marquee straddling their inner edges by ~40% of its cap (zaShutterP: the strings drift 70u/s in opposite
+// directions and fade as the bands meet, so the shut pose is clean). Band height: close VH/2 · easeInCubic over 0.3 s; card from shut to
+// 104u over 0.15-0.55 s (easeInOutCubic); go 104u → 0 over 0.3 s (easeInCubic). Reduced motion: no slide and no drift, fades only (the
+// shut pose fades in, the open pose shows through it fading out, the bands fade away)
+function zaTitleSplash(sc) {
+  const u = zaFrame().u, m = sc.mode, ph = sc.ph || 0, half = VH / 2, open = 104 * u, top = sc.zaTop || '', bot = sc.zaBot || '';
+  if (ZA.calm) {
+    const k = m === 'close' ? ZA.c01(ph / 0.3) : m === 'go' ? 1 - ZA.c01(ph / 0.12) : 1;
+    ctx.save(); ctx.globalAlpha *= k;
+    if (m === 'close') zaShutterP(half, '', '', 0);
+    else { zaShutterP(open, top, bot, 0); const c = m === 'card' ? 1 - ZA.c01((ph - 0.15) / 0.12) : 0; if (c > 0) { ctx.globalAlpha *= c; ctx.fillStyle = ZA.band; ctx.fillRect(0, open, VW, VH - 2 * open); } }
+    ctx.restore(); return;
+  }
+  const h = m === 'close' ? half * ZA.eIn(ph / 0.3) : m === 'card' ? half + (open - half) * ZA.eInOut((ph - 0.15) / 0.4) : open * (1 - ZA.eIn(ph / 0.3));
+  if (m !== 'go') { zaShutterP(h, top, bot, sc.t); return; }
+  // go: the strings fade over the first 120 ms while the bare bands slide off, so the returning logo and prompt never cross them
+  zaShutterP(h, '', '', sc.t);
+  const k = Math.min(1, h / open) * (1 - ZA.c01(ph / 0.12)), drift = sc.t * 70 * u;
+  if (k > 0.01) { zaMarquee(top, h + 60 * u, 186 * u, drift, k); zaMarquee(bot, VH - h + 94 * u, 186 * u, -drift, k); }
 }
+// the title's corner line (front §3c, T11): the fan notice, right-aligned on the content edge at y 840, fine print (14u, 45% white).
+// It comes and goes with the prompt
+function zaTitleCorners(F, a = 1) {
+  if (a <= 0) return;
+  const u = F.u, fs = zaC() ? Math.max(11, 14 * u) : 14 * u;
+  ctx.save(); ctx.globalAlpha *= a * 0.45; ctx.font = ZA.fBR(fs); ctx.letterSpacing = '0px'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+  ctx.fillText(ZA_FAN, zaC() ? VW - 12 : F.X(1488), zaC() ? VH - 12 : F.Y(840)); ctx.restore();
+}
+const ZA_FAN = 'Fan-made and non-commercial. Pok\u00E9mon \u00A9 Nintendo / Creatures / GAME FREAK.';
 
 // Boot splash (flow-audit R9). index.html's #boot shows the lockup and a spinner on the ground from the first paint, so the page is never
 // blank while the scripts and the 3D renderer start. It fades out (0.2 s) once the game has drawn a frame with a scene up (SCENE set,
@@ -1669,6 +1736,190 @@ function zaNewsBar(x, y, w, h, gl, label, sub, flash, u) {
   ctx.save(); ctx.font = ZA.fB(18 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = ZA.ink;
   const lx = dx + 12 * u, room = x + w - 12 * u - lx, lw = zaW(label, ctx.font); ctx.fillText(zaFit(label, room), lx, cy + u);
   if (sub && lw + 30 * u < room) { ctx.font = ZA.fBR(16 * u); ctx.globalAlpha *= 0.72; ctx.fillText(zaFit('\u00B7 ' + sub, room - lw - 8 * u), lx + lw + 8 * u, cy + u); }
+  ctx.restore();
+}
+
+// ---- Credits as za_tm's Rewards list (PLAN F.P3; visual-front §5c-5d; VISUAL-PLAN §5 O24; premium D5) ----
+// On the teal list ground and the list + detail grid: the rows in the left column, the detail card at x 720-1440 from y 264 to the content
+// foot (720), the player's own trainer as za_tm's hologram behind it, the fan notice as the description line (754, always there) and Back.
+// More than 8 rows makes the list a wheel (D5): the slanted axis (x = 150 + 0.2 (y − the 4th slot's centre)); the selected row 64u tall,
+// its neighbours pushed 0.3 pitch away (τ 70 ms) with the ▲▼ cues in that gap, its left edge out 0.8 pitch toward the chevron; rows fade
+// with their distance from it (ZCR_FALL) and a 2u rail at 45% runs along the axis. A window of 9 slots: past 9 rows, keys, pads and the
+// mouse wheel keep the selection on the 4th slot (every row slides one 64u pitch over 140 ms easeOutCubic, interruptible) except near the
+// ends, which never leave empty slots; the pointer moves it inside the window without scrolling. A / Enter never leaves the page (C7);
+// Esc / B / Back do. Phones: zaCreditsCompact
+const ZCR = { top: 132, pitch: 64, rh: 56, sh: 64, axis: 150, w: 440, focus: 3, slots: 9, card: [720, 264, 720, 456], holo: [830, 20, 500] };
+// row alpha by distance from the selection. D5 measured 1 / 0.7 / 0.35 / 0.1 on a list that runs off the window; every credit here
+// fits, so the depth cue stays and no row drops below 55% (a credit has to stay readable)
+const ZCR_FALL = [1, 1, 0.85, 0.7, 0.55];
+// one step of the selection: a fresh press wraps at an end, a held repeat stops there with one bump (premium A3)
+function zaCreditStep(st, d) {
+  const n = ZA_CREDITS.length, s0 = st.sel, t = st.sel + d;
+  if (t < 0 || t >= n) { if (INPUT.menuFresh !== false) st.sel = (t + n) % n; else zaBump(st, d); } else st.sel = t;
+  if (st.sel !== s0) { st._bumped = false; st.pin = true; zaSfx('move'); }
+}
+CreditsScene.update = function () {
+  const st = this.st; if (st.leave) return;
+  st.sel = clamp(st.sel | 0, 0, ZA_CREDITS.length - 1);
+  if (typeof NAV === 'undefined' || !NAV.dir) st._bumped = false;
+  const d = INPUT.menu; if (d === 'up' || d === 'down') zaCreditStep(st, d === 'up' ? -1 : 1);
+  if (backHit()) zaMenuGo(st, () => setScene(this.back || SettingsScene), 1);   // okHit() is not read: A / Enter stays on the page
+};
+CreditsScene.draw = function () {
+  if (zaC()) return zaCreditsCompact.call(this);
+  const F = zaFrame(), u = F.u, X = F.X, Y = F.Y, st = this.st, V = zaVisit(st), E = V.E;
+  if (st._cn !== ZA.sceneN) { st._cn = ZA.sceneN; st.sel = clamp(st.sel | 0, 0, ZA_CREDITS.length - 1); st.off = st.offF = st.offW = clamp(st.sel - ZCR.focus, 0, Math.max(0, ZA_CREDITS.length - ZCR.slots)); st.fs = st.sel; st.cS = st.sel; st.cP = -1; st.cT = -1e9; st.cur = null; st.pin = false; }
+  bgFill(); ctx.save();
+  if (zaExit(st, u)) { ctx.restore(); return; }
+  ctx.save(); ctx.globalAlpha *= E(0, 0.2); zaHeader('CREDITS'); ctx.restore();
+  zaHologram(F, E(0.2, 0.4));
+  zaCreditList(F, st, E);
+  const ca = E(0.12, 0.3); ctx.save(); ctx.globalAlpha *= ca; if (!ZA.calm) ctx.translate(0, (1 - ca) * 24 * u); zaCreditCard(F, st); ctx.restore();
+  zaDesc(ZA_FAN, X(768), Y(754), X(96), X(1440), u, E(0.3, 0.2), E(0.3, 0.26)); ZA.descNow = '';
+  ctx.save(); ctx.globalAlpha *= E(0.32, 0.22); backButton(() => zaMenuGo(st, () => setScene(this.back || SettingsScene), 1)); ctx.restore();
+  ctx.restore();
+};
+// the list: a straight column of 8 at x 96 (560 wide), or the wheel past 8 rows. E: the visit's entrance (rows slide in from −32u,
+// 240 ms, 40 ms apart)
+function zaCreditList(F, st, E) {
+  const u = F.u, n = ZA_CREDITS.length, wheel = n > 8, P = ZCR.pitch * u, rh = ZCR.rh * u, now = zaUiNow(), calm = ZA.calm;
+  const top = F.Y(ZCR.top), bot = F.Y(ZCR.top) + ZCR.slots * P, G = wheel ? 0.3 * P : 0, fy = top + ZCR.focus * P + rh / 2;
+  if (wheel) {   // the scroll: pinned by keys, pads and the wheel; the pointer's hover leaves it where it is
+    // the window never shows empty slots past either end, so near the ends the selection leaves the pinned slot (9 rows: no scroll at all)
+    if (st.pin) { const want = clamp(st.sel - ZCR.focus, 0, Math.max(0, n - ZCR.slots)); if (want !== st.offW) { st.offF = st.off; st.offW = want; st.offT = now; } st.pin = false; }
+    st.off = calm ? st.offW : st.offF + (st.offW - st.offF) * ZA.ease((now - (st.offT || 0)) / 140);
+  } else st.off = 0;
+  st.fs = calm ? st.sel : st.fs + (st.sel - st.fs) * (1 - Math.exp(-zaDt() / 0.07)); if (Math.abs(st.fs - st.sel) < 0.002) st.fs = st.sel;
+  const wheelIn = d => { if (now - (st._whT || 0) < 90) return; st._whT = now; zaCreditStep(st, Math.sign(d)); };
+  hot(F.X(80), top - 8 * u, F.X(700) - F.X(80), bot - top + 16 * u, { wheel: wheelIn });   // the gaps take the wheel too
+  const rows = [];
+  for (let i = 0; i < n; i++) {
+    const s = i - st.off, dz = i - st.fs, near = Math.max(0, 1 - Math.abs(dz)), h = rh + (ZCR.sh - ZCR.rh) * u * near;
+    const cy = top + s * P + rh / 2 + G * Math.max(-1, Math.min(1, dz));
+    if (s < -1 || s > ZCR.slots) continue;
+    const x = wheel ? F.X(ZCR.axis) + 0.2 * (cy - fy) - 0.8 * P * near : F.X(96), w = wheel ? ZCR.w * u + 0.8 * P * near : 560 * u;
+    const ad = Math.abs(dz), fall = !wheel ? 1 : ad >= 4 ? ZCR_FALL[4] : ZCR_FALL[Math.floor(ad)] + (ZCR_FALL[Math.floor(ad) + 1] - ZCR_FALL[Math.floor(ad)]) * (ad % 1);
+    const edge = ZA.c01(s + 1) * ZA.c01(ZCR.slots - s);   // a row leaving the window fades over its last slot
+    rows.push({ i, x, y: cy - h / 2, w, h, cy, a: fall * edge });
+  }
+  if (wheel) {   // the rail along the axis, left of the rows (not beside the selected one, which comes out over it)
+    ctx.save(); ctx.fillStyle = '#fff'; const a0 = ctx.globalAlpha;
+    for (const r of rows) { if (r.i === st.sel) continue; const rx = F.X(ZCR.axis) - 22 * u + 0.2 * (r.cy - fy); ctx.globalAlpha = a0 * 0.45 * r.a * E(0.1 + r.i * 0.04, 0.24); ctx.save(); ctx.translate(rx, r.cy); ctx.transform(1, 0, 0.2, 1, 0, 0); ctx.fillRect(-u, -P / 2, 2 * u, P); ctx.restore(); }
+    ctx.restore();
+  }
+  let cur = null;
+  for (const r of rows) {
+    const c = ZA_CREDITS[r.i], on = r.i === st.sel, e = E(r.i * 0.04, 0.24), a = r.a * e;
+    if (a <= 0.004) continue;
+    if (r.a >= 0.1) hot(r.x - 8 * u, r.y, r.w + 24 * u, r.h, { hover: () => { if (!st.leave && !INPUT.usingPad) st.sel = r.i; }, click: () => { if (st.sel !== r.i) zaSfx('move'); st.sel = r.i; }, wheel: wheelIn });
+    ctx.save(); ctx.globalAlpha *= a; if (!calm) ctx.translate(-(1 - e) * 32 * u, 0);
+    zaCreditRow(c, r.x, r.y, r.w, r.h, on, u);
+    ctx.restore();
+    if (on) cur = r;
+  }
+  if (cur) {   // the chevron at the slab's left edge: it re-pops at a new row (140 ms easeOutBack) and bobs 3u; the cues in the push gaps
+    if (!st.cur || st.cur.i !== cur.i) st.cur = { i: cur.i, t0: st.cur ? now : -1e9 };
+    const kc = ZA.c01((now - st.cur.t0) / 140), cp = calm ? 1 : ZA.eBack(kc), bob = calm ? 0 : 3 * u * ZA.breathe(now / 1000, 1.2), ce = E(0.3, 0.18);
+    zaCursor(cur.x + 10 * u - bob - (calm ? 0 : 6 * u * (1 - ZA.ease(kc))), cur.cy, 'right', 40 * u * (0.6 + 0.4 * cp), ce);
+    if (wheel) zaCues(cur.x + 150 * u, cur.y - 7 * u, cur.y + cur.h + 7 * u, st.sel > 0, st.sel < n - 1, u, ce * ZA.c01(1 - Math.abs(st.fs - st.sel) * 4));
+  }
+}
+// one row: the icon square (40u, r 6) with its fill glyph, the name in the label face 24u at +60u, the licence pennant (wide caps 12u,
+// 22u tall) right-aligned 16u from the end. Selected: the white slab (zaSlabPath) with ink, the light icon square and the opaque mint
+// pennant; idle: 10% white, white text, the pennant's mint at 55%
+function zaCreditRow(c, x, y, w, h, on, u) {
+  const cy = y + h / 2, sq = 40 * u;
+  if (on) { zaSlabPath(x, y, w, h, u); ctx.fillStyle = ZA.rowOn; ctx.fill(); } else { zaRR(x, y, w, h, 8 * u); ctx.fillStyle = ZA.row; ctx.fill(); }
+  zaRR(x + 8 * u, cy - sq / 2, sq, sq, 6 * u); ctx.fillStyle = on ? ZA.sqW : 'rgba(255,255,255,0.14)'; ctx.fill();
+  ZI.draw(ctx, c.glyph, x + 8 * u + sq / 2, cy, 24 * u, on ? ZA.inkL : '#fff', on ? 1 : 0.85);
+  const ph = 22 * u, po = zaCreditTagO(c.tag, u), pw = zaPennantW(ph, c.tag, po), px = x + w - 16 * u - pw;
+  ctx.save(); if (!on) ctx.globalAlpha *= 0.55; zaPennant(px, cy - ph / 2, pw, ph, ZA.mint, '', po); ctx.restore();
+  ctx.save(); if (!on) ctx.globalAlpha *= 0.85; zaPennant(px, cy - ph / 2, pw, ph, 'rgba(0,0,0,0)', c.tag, po); ctx.restore();   // the ink over the faded flag
+  ctx.save(); ctx.font = ZA.fB(24 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = on ? ZA.inkL : '#fff';
+  ctx.fillText(zaFit(c.name, px - 16 * u - (x + 60 * u)), x + 60 * u, cy + u); ctx.restore();
+}
+// the pennant's type: wide caps 12u in ink; a lone © at 16u, so the mark reads as a mark and not a dot
+const zaCreditTagO = (tag, u, fs = 12) => ({ u, fs: (tag.length < 2 ? fs * 4 / 3 : fs) * u, track: tag.length < 2 ? 0 : 0.125, ink: ZA.penInk });
+// the detail card (zaInfoCard: the white strip with the row's glyph, its name and the licence chip; the slabD body), the paragraphs in
+// the sentence face 22u on a 32u leading, wrapped to 632u, and a 40u footer with the links at 16u. A new selection swaps the strip at
+// once; the old text fades in 80 ms and the new rises 8u into place over 160 ms
+function zaCreditCard(F, st) {
+  const u = F.u, [cx0, cy0, cw0, ch0] = ZCR.card, x = F.X(cx0), y = F.Y(cy0), w = cw0 * u, h = ch0 * u, now = zaUiNow(), c = ZA_CREDITS[st.sel];
+  if (st.cS !== st.sel) { st.cP = st.cS; st.cS = st.sel; st.cT = now; }
+  const k = now - st.cT, kin = ZA.calm ? ZA.c01(k / 120) : ZA.ease((k - 40) / 160), kout = ZA.calm ? 1 - ZA.c01(k / 120) : 1 - ZA.c01(k / 80);
+  zaInfoCard(x, y, w, h, { glyph: c.glyph, title: c.name, chip: c.tag, body: (bx, by, bw, bh) => {
+    const fh = 40 * u, r = 14 * u;
+    ctx.beginPath(); ctx.roundRect(bx, by + bh - fh, bw, fh, [0, 0, r, r]); ctx.fillStyle = ZA.slabDF; ctx.fill();
+    const text = (e, a, dy) => {
+      if (!e || a <= 0) return; ctx.save(); ctx.globalAlpha *= a;
+      let ty = by + 24 * u + 16 * u + dy; const yMax = by + bh - fh - 16 * u;
+      for (const p of e.lines) { const left = Math.floor((yMax - ty) / (32 * u)) + 1; if (left < 1) break; ty += zaWrap(p, bx + 24 * u, ty, 632 * u, ZA.fBR(22 * u), 32 * u, left, '#fff') * 32 * u + 12 * u; }
+      if (e.foot) { ctx.globalAlpha *= 0.75; ctx.font = ZA.fBR(16 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(zaFit(e.foot, bw - 48 * u), bx + 24 * u, by + bh - fh / 2 + u); }
+      ctx.restore();
+    };
+    if (kout > 0 && st.cP >= 0 && st.cP !== st.sel) text(ZA_CREDITS[st.cP], kout, 0);
+    text(c, kin, ZA.calm ? 0 : (1 - kin) * 8 * u);
+  } }, u);
+}
+// za_tm's hologram, made from the player's own trainer: the portrait in grey, tinted #a8f4ff, cut by 1.5u scan gaps every 3u, with a soft
+// cyan glow, baked once per avatar and size; drawn at 22% behind the card. Its entrance scans it in from the top (a: 0..1)
+const _zaHolo = { k: '', cv: null };
+function zaHologram(F, a = 1) {
+  if (a <= 0) return;
+  const av = avatarById(cleanAvatar(profileAvatar()) || AVATAR_DEFAULT) || avatarById(AVATAR_DEFAULT), im = av && img(av.file);
+  if (!im || !im.naturalWidth) return;
+  const u = F.u, [hx, hy, hs] = ZCR.holo, S = hs * u, d = (typeof DPR === 'number' && DPR) || 1, px = Math.ceil(S * d), pad = Math.ceil(12 * u * d), key = av.file + '|' + px;
+  if (_zaHolo.k !== key) {
+    const t = document.createElement('canvas'); t.width = t.height = px; const g = t.getContext('2d');
+    g.filter = 'grayscale(1) brightness(1.25) contrast(1.1)'; g.drawImage(im, 0, 0, px, px); g.filter = 'none';
+    g.globalCompositeOperation = 'multiply'; g.fillStyle = '#a8f4ff'; g.fillRect(0, 0, px, px);
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0, px, px);
+    g.globalCompositeOperation = 'destination-out'; const step = 3 * u * d, gap = 1.5 * u * d; for (let yy = 0; yy < px; yy += step) g.fillRect(0, yy, px, gap);
+    const c = document.createElement('canvas'); c.width = c.height = px + pad * 2; const h = c.getContext('2d');
+    h.shadowColor = 'rgba(168,244,255,0.35)'; h.shadowBlur = 8 * u * d; h.drawImage(t, pad, pad);
+    _zaHolo.k = key; _zaHolo.cv = c; _zaHolo.pad = pad / d;
+  }
+  const x = F.X(hx), y = F.Y(hy), e = ZA.calm ? 1 : a;
+  ctx.save(); ctx.globalAlpha *= 0.22 * (ZA.calm ? a : Math.min(1, a * 1.5));
+  ctx.beginPath(); ctx.rect(x - _zaHolo.pad, y - _zaHolo.pad, S + 2 * _zaHolo.pad, (S + 2 * _zaHolo.pad) * e); ctx.clip();
+  ctx.drawImage(_zaHolo.cv, x - _zaHolo.pad, y - _zaHolo.pad, S + 2 * _zaHolo.pad, S + 2 * _zaHolo.pad);
+  ctx.restore();
+}
+// phones (zaC()): the rows in a left column (the white slab, the lime chevron, the pennants), the card beside them with the text at 13 px,
+// the fan notice at the foot, Back at the top. No wheel: all nine fit
+function zaCreditsCompact() {
+  const st = this.st, n = ZA_CREDITS.length, C = ZA_CREDITS[st.sel] || ZA_CREDITS[0];
+  bgFill(); ctx.save();
+  if (zaExit(st, 1)) { ctx.restore(); return; }
+  zaHeader('CREDITS');
+  const lx = 18, lw = Math.min(300, VW * 0.36), top = 56, pitch = Math.min(40, (VH - top - 30) / n), rh = pitch - 4;
+  let cur = null;
+  for (let i = 0; i < n; i++) {
+    const c = ZA_CREDITS[i], y = top + i * pitch, on = i === st.sel, cy = y + rh / 2, sq = rh - 8;
+    hot(lx, y, lw, rh, { hover: () => { if (!st.leave && !INPUT.usingPad && !zaTouch()) st.sel = i; }, click: () => { if (st.sel !== i) zaSfx('move'); st.sel = i; } });
+    if (on) { zaSlabPath(lx, y, lw, rh, 1); ctx.fillStyle = ZA.rowOn; ctx.fill(); cur = cy; } else { zaRR(lx, y, lw, rh, 6); ctx.fillStyle = ZA.row; ctx.fill(); }
+    zaRR(lx + 4, cy - sq / 2, sq, sq, 4); ctx.fillStyle = on ? ZA.sqW : 'rgba(255,255,255,0.14)'; ctx.fill();
+    ZI.draw(ctx, c.glyph, lx + 4 + sq / 2, cy, sq * 0.62, on ? ZA.inkL : '#fff');
+    const po = zaCreditTagO(c.tag, 1, 11), pw = zaPennantW(18, c.tag, po), px = lx + lw - 8 - pw;
+    ctx.save(); if (!on) ctx.globalAlpha *= 0.55; zaPennant(px, cy - 9, pw, 18, ZA.mint, '', po); ctx.restore();
+    ctx.save(); if (!on) ctx.globalAlpha *= 0.85; zaPennant(px, cy - 9, pw, 18, 'rgba(0,0,0,0)', c.tag, po); ctx.restore();
+    ctx.save(); ctx.font = ZA.fB(14); ctx.letterSpacing = '0px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = on ? ZA.inkL : '#fff';
+    ctx.fillText(zaFit(c.name, px - 8 - (lx + sq + 12)), lx + sq + 12, cy + 1); ctx.restore();
+  }
+  if (cur != null) zaCursor(lx + 6 - (ZA.calm ? 0 : 2 * ZA.breathe(zaUiNow() / 1000, 1.2)), cur, 'right', 22);
+  const x = lx + lw + 22, w = VW - x - 14, y = top, h = VH - top - 30, sh = 32, fh = 24;
+  ctx.beginPath(); ctx.roundRect(x, y, w, sh, [10, 10, 0, 0]); ctx.fillStyle = '#fefefe'; ctx.fill();
+  ctx.beginPath(); ctx.roundRect(x, y + sh, w, h - sh, [0, 0, 10, 10]); ctx.fillStyle = ZA.slabD; ctx.fill();
+  ctx.beginPath(); ctx.roundRect(x, y + h - fh, w, fh, [0, 0, 10, 10]); ctx.fillStyle = ZA.slabDF; ctx.fill();
+  ZI.draw(ctx, C.glyph, x + 18, y + sh / 2, 16, ZA.inkL);
+  ctx.save(); ctx.font = ZA.fB(12); ctx.letterSpacing = '0px'; const tw = ctx.measureText(C.tag).width + 16, tx = x + w - 10 - tw;
+  zaRR(tx, y + sh / 2 - 10, tw, 20, 3); ctx.fillStyle = ZA.chip; ctx.fill(); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(C.tag, tx + tw / 2, y + sh / 2 + 1);
+  ctx.font = ZA.fB(16); ctx.textAlign = 'left'; ctx.fillStyle = ZA.inkL; ctx.fillText(zaFit(C.name, tx - 10 - (x + 34)), x + 34, y + sh / 2 + 1); ctx.restore();
+  let ty = y + sh + 18; const yMax = y + h - fh - 12;
+  for (const p of C.lines) { const left = Math.floor((yMax - ty) / 18) + 1; if (left < 1) break; ty += zaWrap(p, x + 12, ty, w - 24, ZA.fBR(13), 18, left, '#fff') * 18 + 7; }
+  ctx.save(); ctx.globalAlpha *= 0.75; ctx.font = ZA.fBR(11); ctx.letterSpacing = '0px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(zaFit(C.foot || '', w - 24), x + 12, y + h - fh / 2 + 1); ctx.restore();
+  ctx.save(); ctx.globalAlpha *= 0.6; ctx.font = ZA.fBR(11); ctx.letterSpacing = '0px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(ZA_FAN, VW / 2, VH - 13); ctx.restore();
+  backButton(() => zaMenuGo(st, () => setScene(this.back || SettingsScene), 1), { top: true });
   ctx.restore();
 }
 
@@ -6870,13 +7121,14 @@ function zaSetCtlMini(bx, by, bw, bh, u) {
   const k = 0.55 * u, dw = 672 * k, dh = 542 * k, ox = bx + (bw - dw) / 2 - 32 * k, oy = by + (bh - dh) / 2 - 28 * k;
   zaCtlKbd(ox, oy, k, new Set(), new Set(), null);
 }
-// Credits: the attribution blocks, wrapped to 640u
+// Credits: the index of the Credits page (F.P3's rows: glyph, name, licence pennant), one per line
 function zaSetCredits(bx, by, bw, bh, u) {
-  let y = by + 30 * u; const x = bx + 40 * u;
-  for (const [hd, body] of ZA_CREDITS) {
-    ctx.save(); ctx.font = ZA.fD(12 * u); ctx.letterSpacing = 2.4 * u + 'px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fillText(hd, x, y); ctx.restore(); ctx.letterSpacing = '0px';
-    y += 24 * u; y += zaWrap(body, x, y, 640 * u, ZA.fBR(17 * u), 23 * u, 3, 'rgba(255,255,255,0.85)') * 23 * u + 16 * u;
-    if (y > by + bh - 20 * u) break;
+  const n = ZA_CREDITS.length, pitch = Math.min(52 * u, (bh - 48 * u) / n); let y = by + 24 * u + pitch / 2;
+  for (const c of ZA_CREDITS) {
+    ZI.draw(ctx, c.glyph, bx + 56 * u, y, 22 * u, '#fff', 0.85);
+    zaTxt(c.name, bx + 84 * u, y + u, 20 * u, '#fff', 'left', ZA.fB);
+    const po = zaCreditTagO(c.tag, u), pw = zaPennantW(22 * u, c.tag, po); zaPennant(bx + bw - 56 * u - pw, y - 11 * u, pw, 22 * u, ZA.mint, c.tag, po);
+    y += pitch;
   }
 }
 // Show FPS: the rate R3D measures, small in the fight's top-left corner (over the 3D, on a dark pill)

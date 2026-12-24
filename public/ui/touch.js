@@ -59,7 +59,7 @@ const TOUCH = window.TOUCH = (() => {
   // paint the pills from the HUD's move list every frame (cooldown sweep, seconds left, locked-out look)
   const mvSeen = [];
   function paintMoves() {
-    const Z = window.ZA_MOVES, live = !!(Z && performance.now() - Z.t < 250 && typeof B !== 'undefined' && B && !B.over && !B.paused && !B.choose);
+    const Z = window.ZA_MOVES, live = !!(Z && performance.now() - Z.t < 250 && typeof B !== 'undefined' && B && !B.over && !B.paused && !B.choose) && !adv3();
     MV.forEach((key, i) => {
       const e = els[key], d = live && Z.list[i];
       if (!d) { e.style.display = 'none'; return; }
@@ -95,13 +95,15 @@ const TOUCH = window.TOUCH = (() => {
   T.kbd = () => { shown = ''; comp = false; inp.value = SENT; inp.blur(); inp.focus(); };
   // ---------- where the thumbs may steer ----------
   const adv = () => typeof AdventureScene !== 'undefined' && SCENE === AdventureScene;
-  const play = () => adv() ? !!(SCENE.save && SCENE.ready && !SCENE.uis.length) : !!(SCENE && SCENE.battle);
-  const fight = () => adv() ? SCENE.mode === 'battle' || SCENE.mode === 'pvp' : !!(SCENE && SCENE.battle);
-  const stickOK = () => play() && !(typeof B !== 'undefined' && B && (B.paused || B.over || B.choose)) && (!adv() || (!SCENE.wh && (SCENE.mode === 'walk' || SCENE.mode === 'battle' || SCENE.mode === 'pvp')));
+  // the 3D adventure (public/ui/adventure.js) says itself when the walk is on: the stick and the menu button, nothing else
+  const adv3 = () => adv() && !!SCENE.three;
+  const play = () => adv3() ? !!SCENE.touchPlay() : adv() ? !!(SCENE.save && SCENE.ready && !SCENE.uis.length) : !!(SCENE && SCENE.battle);
+  const fight = () => adv3() ? false : adv() ? SCENE.mode === 'battle' || SCENE.mode === 'pvp' : !!(SCENE && SCENE.battle);
+  const stickOK = () => adv3() ? !!SCENE.touchStick() : play() && !(typeof B !== 'undefined' && B && (B.paused || B.over || B.choose)) && (!adv() || (!SCENE.wh && (SCENE.mode === 'walk' || SCENE.mode === 'battle' || SCENE.mode === 'pvp')));
   setInterval(() => {
     if (!T.on) return;
-    const p = play(), f = fight(), c = adv() && SCENE.mode === 'walk' && !SCENE.uis.length && !SCENE.typing && SCENE.chatOn && SCENE.chatOn();
-    const r = adv() && SCENE.mode === 'walk' && !SCENE.uis.length && !SCENE.typing && !!SCENE.save && (!!SCENE.mount || !!ADVP.mountKind(SCENE.save, SCENE.save.party[SCENE.leadIdx()]));   // the mount button: anything to get on, or off
+    const p = play(), f = fight(), c = adv() && !adv3() && SCENE.mode === 'walk' && !SCENE.uis.length && !SCENE.typing && SCENE.chatOn && SCENE.chatOn();
+    const r = adv() && !adv3() && SCENE.mode === 'walk' && !SCENE.uis.length && !SCENE.typing && !!SCENE.save && (!!SCENE.mount || !!ADVP.mountKind(SCENE.save, SCENE.save.party[SCENE.leadIdx()]));   // the mount button: anything to get on, or off
     const idle = typeof B !== 'undefined' && !!B && (B.over || B.paused || B.choose), mg = p && f && !idle && typeof B !== 'undefined' && !!B && !B.over && meIdx() >= 0 && !B.sides[meIdx()].megaUsed && !!megaTarget(activeMon(B.sides[meIdx()]));   // a Mega Evolution is on offer
     for (const k in els) { const w = els[k].dataset.when; if (w === 'moves') continue; els[k].style.display = w === 'all' || (w === 'play' && p) || (w === 'fight' && p && f && !idle) || (w === 'mega' && mg) || (w === 'chat' && c) || (w === 'ride' && r) ? 'flex' : 'none'; }
     base.classList.toggle('on', sid !== null); if (sid === null) { const ok = stickOK(); base.style.display = ok ? 'block' : 'none'; base.style.left = '30px'; base.style.top = Math.max(60, innerHeight * 0.5 - R * 2) + 'px'; }

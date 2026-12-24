@@ -1,22 +1,24 @@
-import { Group, Scene, Vector3 } from 'three/webgpu';
+import { Group, Scene, Vector3, type Mesh } from 'three/webgpu';
 import type { Renderer } from '../engine/renderer';
 import type { Battle3D } from '../battle/battle3d';
 import { Input, pollLook } from '../game/input';
 import { LENS } from '../world/lens';
 import { setPushers } from '../world/wind';
-import { savedLook } from '../battle/trainer';
+import { CUSTOM, peerTrainer, savedLook } from '../battle/trainer';
 import { buildWorld, type SliceWorld } from './world';
 import { FollowCam } from './camera';
 import { Follower, Mon, Person, presetLook } from './actors';
+import { BallThrow } from './throw';
 import * as M from './map';
 import * as S from './story';
-import type { PartyMon, SaveV1 } from './story';
+import type { ItemId, PartyMon, SaveV1, TrainerDef } from './story';
 
-/* Adventure mode, vertical slice (docs/adventure/README.md §5, cut to one town and one route): Brambleford and Wend Meadows in 3D on
-   the battle's renderer, post chain and light rig; the player's own trainer walking with a follow camera; the townsfolk to talk
-   to; the Partner Pen at Kingpost; tall grass that starts a wild fight and a route trainer who spots you, both in the real-time
-   battle (cfg, startBattle, R3D.load / attach and the BattleScene, through public/ui/adventure.js); the party's HP carried in and
-   out of every fight, a heal point, a blackout, and a save in localStorage.
+/* Adventure mode, vertical slice (docs/adventure/README.md §5, cut to a town and two routes): Brambleford, Wend Meadows and
+   Shepherd's Spur in 3D on the battle's renderer, post chain and light rig; the player's own trainer walking with a follow camera;
+   the townsfolk to talk to; the Partner Pen at Kingpost; tall grass that starts a wild fight and route trainers who spot you, in
+   the real-time battle (cfg, startBattle, R3D.load / attach and the BattleScene, through public/ui/adventure.js); the First Ring
+   at the Old Ring against Juno, and the Stakehold's stake; the party's HP carried in and out of every fight, a bag (Potions and
+   Poke Balls), money from trainer wins, two heal points, a blackout, and a save in localStorage.
    This module is the world and the story; public/ui/adventure.js is the AdventureScene (the classic scene core.js runs) and every
    2D piece of UI, drawn with the Z-A kit. They talk through R3D.adventure (this object, once loaded) and window.ADVUI. */
 
@@ -36,9 +38,22 @@ const wait = (s: number) => new Promise<void>((r) => setTimeout(r, s * 1000));
 /** script time: resolved by the frame loop (Slice.update), so a script waits on frames, not the wall clock */
 const timers: { t: number; res: () => void }[] = [];
 const sleep = (s: number) => new Promise<void>((res) => timers.push({ t: s, res }));
+const num = (n: number) => Math.round(n).toLocaleString('en-US');
+
+/** UD-05 is still open (no original music): the game's own tracks stand in, through AUDIO.playMusic (src/audio/music.ts), the
+ *  overworld on the menu's town theme (adventure.js), the fights on these */
+const MUSIC = { wild: 'assets/music/hgss-kanto-trainer.mp3', trainer: 'assets/music/xy-trainer.mp3', rival: 'assets/music/bw-rival.mp3' };
 
 interface Talkable { id: string; x: number; z: number; r: number; verb: string; label: string; run: () => Promise<void> }
 interface Emote { at: () => Vector3; glyph: string; t0: number; foe?: boolean; life: number }
+
+/** before you have a partner, the route trainers just talk */
+const NO_PARTNER: Record<string, string> = {
+  cass: 'Shh. The Goldeen bite best before noon. Come back with a partner and I\u2019ll give you a battle.',
+  tam: 'Greenwalkers battle anyone with a partner. You haven\u2019t got one yet!',
+  ivy: 'No partner? No battle. Greenwalker rules.',
+  ellis: 'No partner, no business with my fold.', pip: 'The toll\u2019s a battle, and you can\u2019t pay it. No partner!', bryony: 'Come back when you\u2019ve rung, walker.',
+};
 
 export class Slice {
   readonly scene = new Scene();
@@ -58,17 +73,28 @@ export class Slice {
   people: Record<string, Person> = {};
   pen: (Mon | null)[] = [];
   slowbro?: Mon;
+  /** the other Pokemon about the world: Moray's Arcanine and two of his Mareep, Juno's Ponyta */
+  extras: Mon[] = [];
+  dog?: Mon;
+  ponyta?: Mon;
   follower!: Follower;
   party: PartyMon[] = [];
   flags: SaveV1['flags'] = {};
   name = 'You';
   steps = 0;
+  money = S.START_MONEY;
+  bag: Partial<Record<ItemId, number>> = {};
+  lastHeal: 'centre' | 'bothy' = 'centre';
   emotes: Emote[] = [];
   place = '';
   prompt: Talkable | null = null;
   private vel = { x: 0, z: 0 };
   private grassAcc = 0;
   private grace = 0;
+  /** seconds the route trainers' eyes stay shut after a fight (12 §2.1) */
+  private sightOff = 0;
+  private seen: Record<string, number> = {};
+  private scan: Record<string, { t: number; i: number }> = {};
   private titleT = 0;
   private loading?: Promise<void>;
   private root = new Group();
@@ -78,6 +104,9 @@ export class Slice {
   /** level-ups from the last fight, said once the walk is back */
   private levelUps: string[] = [];
   private frameN = 0;
+  private throwRig?: BallThrow;
+  /** each townsperson's look, once resolved: a trainer wears it in the fight too (trainer.ts peerTrainer) */
+  private looks: Record<string, unknown> = {};
 
   constructor(private R: Renderer, private battle: Battle3D) {
     this.scene.add(this.root);
@@ -95,22 +124,28 @@ export class Slice {
     w.view.show(this.scene);
     this.player = new Person(savedLook(), this.root, 'you');
     for (const [id, c] of Object.entries(S.CAST)) {
-      const p = new Person(presetLook(c.preset, c.dye), this.root, id);
+      const look = presetLook(c.preset, c.dye);
+      look.then((l) => { this.looks[id] = l; }, () => null);
+      const p = new Person(look, this.root, id);
       p.rest = c.rest ?? 'idle';
-      const s = M.SPOTS[id];
-      if (s) p.at(s.x, s.z, s.yaw);
       this.people[id] = p;
     }
     this.pen = M.PARTNERS.map((id, i) => { const s = M.partnerSpot(i); return new Mon(id, this.root).at(s.x, s.z, s.yaw); });
     this.slowbro = new Mon('slowbro', this.root).at(M.SPOTS.slowbro.x, M.SPOTS.slowbro.z, M.SPOTS.slowbro.yaw);
     this.slowbro.pose = 'Sleep';
+    this.dog = new Mon('arcanine', this.root); this.dog.pose = 'Sleep';
+    this.ponyta = new Mon('ponyta', this.root);
+    const flock = [new Mon('mareep', this.root).at(-84.5, -65.5, 0.6), new Mon('mareep', this.root).at(-81.5, -69, 2.2)];
+    this.extras = [this.dog, this.ponyta, ...flock];
     this.follower = new Follower(this.root);
+    this.placeAll();
     let n = 0;
-    const all = [this.player.load(), ...Object.values(this.people).map((p) => p.load()), ...this.pen.map((m) => m!.load()), this.slowbro.load()];
+    const all = [this.player.load(), ...Object.values(this.people).map((p) => p.load()), ...this.pen.map((m) => m!.load()), this.slowbro.load(), ...this.extras.map((m) => m.load())];
     await Promise.all(all.map((p) => p.catch(() => null).then(() => { this.progress = 0.6 + 0.3 * (++n / all.length); })));
     // every body and the ground compiled now, behind the title, so walking in builds nothing
     const s0 = M.SPOTS.start;
     this.player.at(s0.x, s0.z, s0.yaw);
+    for (const o of [...Object.values(this.people), ...this.extras]) o.hidden = false;
     this.tickActors(0);
     this.cam.behind(s0.yaw); this.cam.update(0, s0.x, M.standY(s0.x, s0.z), s0.z, null);
     try { await this.R.renderer.compileAsync(this.scene, this.cam.cam); } catch { /* compiles on first draw */ }
@@ -119,8 +154,54 @@ export class Slice {
     for (const p of Object.values(this.people)) p.fade(0.5);
     this.render(); await wait(0.03);
     for (const p of Object.values(this.people)) p.fade(1);
+    this.placeAll();
     this.progress = 1;
     this.state = 'ready';
+  }
+
+  // ------------------------------------------------------------------ who stands where ------------------------------------------------------------------
+  /** where a person is by the flags (a SPOTS key), or null: not in the world now. Tamsin goes up to the Old Ring and Wynn with her
+   *  once there is a partner (04 S04-S06); Juno waits at the ring for her First Ring; after it, Wynn follows the Stakers into the
+   *  barrow and Juno goes ahead (S06, S13); Breck only walks on in S06's sighting. */
+  private spotOf(id: string): string | null {
+    const f = this.flags, ring = !!f.ring;
+    switch (id) {
+      case 'tamsin': return f.partner && !ring ? 'tamsin@ring' : 'tamsin';
+      case 'juno': return f.partner && !ring ? 'juno@ring' : null;
+      case 'wynn': return !f.partner ? 'wynn' : !ring ? 'wynn@ring' : null;
+      case 'breck': return null;
+      case 'dog': return f.partner ? 'dog@bothy' : 'dog';
+      default: return M.SPOTS[id] ? id : null;
+    }
+  }
+  /** everyone to where the flags put them, now (a load, a New Journey, a Continue) */
+  private placeAll() {
+    for (const [id, p] of Object.entries(this.people)) {
+      const k = this.spotOf(id), s = k ? M.SPOTS[k] : null;
+      p.hidden = !s; p.fadeK = 1;
+      if (s) { p.at(s.x, s.z, s.yaw); p.wantYaw = null; }
+    }
+    const d = M.SPOTS[this.spotOf('dog')!];
+    this.dog?.at(d.x, d.z, d.yaw);
+    this.placePonyta();
+  }
+  private placePonyta() {
+    const j = this.people.juno, p = this.ponyta;
+    if (!p || !j) return;
+    p.hidden = j.hidden;
+    p.at(j.x + Math.cos(j.yaw) * 1.6, j.z - Math.sin(j.yaw) * 1.6, j.yaw);
+  }
+  /** someone whose place changed with the story moves there once nobody is looking (out of sight, beyond the cull) */
+  private relocate() {
+    if (this.busy) return;
+    for (const [id, p] of Object.entries(this.people)) {
+      const k = this.spotOf(id), s = k ? M.SPOTS[k] : null;
+      if (!s) { if (!p.root.visible || p.fadeK < 0.01) p.hidden = true; continue; }
+      if (Math.hypot(p.x - s.x, p.z - s.z) > 0.5 && (!p.root.visible || p.hidden)) { p.at(s.x, s.z, s.yaw); p.hidden = false; p.fadeK = 1; p.wantYaw = null; }
+    }
+    const dk = M.SPOTS[this.spotOf('dog')!];
+    if (this.dog && Math.hypot(this.dog.x - dk.x, this.dog.z - dk.z) > 0.5 && !this.dog.root.visible) this.dog.at(dk.x, dk.z, dk.yaw);
+    this.placePonyta();
   }
 
   // ------------------------------------------------------------------ the journey ------------------------------------------------------------------
@@ -128,18 +209,20 @@ export class Slice {
   newGame(name: string) {
     this.name = name || 'You';
     this.party = []; this.flags = {}; this.steps = 0;
+    this.money = S.START_MONEY; this.bag = {}; this.lastHeal = 'centre';
     this.resetWorld();
     const s = M.SPOTS.start; this.player.at(s.x, s.z, s.yaw); this.cam.behind(s.yaw);
     this.mode = 'world';
     this.run(() => this.intro());
   }
-  /** Continue: the saved walker, party and flags */
+  /** Continue: the saved walker, party, flags, purse and bag */
   continue(): boolean {
     const s = S.readSave();
     if (!s) return false;
     this.name = s.name || 'You';
     this.party = s.party.map((p) => ({ ...p, hp: Math.max(0, Math.min(S.maxHp(p), Math.round(p.hp))) }));
     this.flags = { ...s.flags }; this.steps = s.steps | 0;
+    this.money = Math.max(0, Math.round(s.money ?? S.START_MONEY)); this.bag = { ...(s.bag ?? {}) }; this.lastHeal = s.lastHeal ?? 'centre';
     this.resetWorld();
     const p = M.moveWalker({ x: s.pos.x, z: s.pos.z }, 0, 0, 0.4);
     this.player.at(p.x, p.z, s.pos.yaw); this.cam.behind(s.pos.yaw);
@@ -148,7 +231,7 @@ export class Slice {
     this.place = '';
     return true;
   }
-  /** the pen and the follower as the flags say */
+  /** the pen, the follower and the people as the flags say */
   private resetWorld() {
     const lead = this.party[0]?.species ?? null;
     this.pen.forEach((m, i) => {
@@ -159,15 +242,47 @@ export class Slice {
     });
     if (lead && this.follower.mon?.id !== lead) this.follower.set(lead, this.player.x, this.player.z);
     if (!lead) this.follower.mon = null;
-    this.emotes = []; this.busy = false; this.grace = S.ENCOUNTER.grace;
+    this.placeAll();
+    this.world?.stakeAt(this.flags.stake === 'centre' ? 'centre' : 'edge');
+    this.emotes = []; this.busy = false; this.grace = S.ENCOUNTER.grace; this.sightOff = 0;
   }
   save(): boolean {
     if (this.mode !== 'world') return false;
-    S.writeSave({ v: 1, t: Date.now(), name: this.name, pos: { x: this.player.x, z: this.player.z, yaw: this.player.yaw }, party: this.party.map((p) => ({ ...p })), flags: { ...this.flags }, steps: this.steps });
+    S.writeSave({ v: 1, t: Date.now(), name: this.name, pos: { x: this.player.x, z: this.player.z, yaw: this.player.yaw }, party: this.party.map((p) => ({ ...p })), flags: { ...this.flags }, steps: this.steps, money: this.money, bag: { ...this.bag }, lastHeal: this.lastHeal });
     return true;
   }
   /** the save the title offers to continue (null: none) */
-  saveInfo() { const s = S.readSave(); return s ? { name: s.name, t: s.t, place: M.placeAt(s.pos.x, s.pos.z).name, party: s.party.map((p) => ({ species: p.species, level: p.level })) } : null; }
+  saveInfo() { const s = S.readSave(); return s ? { name: s.name, t: s.t, place: M.placeAt(s.pos.x, s.pos.z).name, money: s.money ?? S.START_MONEY, party: s.party.map((p) => ({ species: p.species, level: p.level })) } : null; }
+
+  // ------------------------------------------------------------------ the bag (15) ------------------------------------------------------------------
+  /** what the Bag screen lists: every item held, Medicine first */
+  bagList() {
+    return (Object.keys(S.ITEMS) as ItemId[]).filter((id) => (this.bag[id] ?? 0) > 0).map((id) => ({ ...S.ITEMS[id], count: this.bag[id] ?? 0 }));
+  }
+  count(id: ItemId) { return this.bag[id] ?? 0; }
+  give(id: ItemId, n: number) { this.bag[id] = Math.min(999, (this.bag[id] ?? 0) + n); }
+  /** take one; false if there was none */
+  take(id: ItemId) { const n = this.bag[id] ?? 0; if (n <= 0) return false; this.bag[id] = n - 1; return true; }
+  /** what using `id` on party member k would do, for the Bag's picker: '+200 HP', 'Not able', 'Fainted' */
+  itemPreview(id: ItemId, k: number) {
+    const p = this.party[k], it = S.ITEMS[id];
+    if (!p || !it.heal) return { ok: false, text: 'Not able' };
+    if (p.hp <= 0) return { ok: false, text: 'Fainted' };
+    const max = S.maxHp(p), gain = Math.min(it.heal, max - p.hp);
+    return gain > 0 ? { ok: true, text: `+${gain} HP` } : { ok: false, text: 'Full HP' };
+  }
+  /** Bag -> Use out of a fight (15 §2.6): a Potion on member k. Returns what to say */
+  useItem(id: ItemId, k: number): { ok: boolean; text: string } {
+    const v = this.itemPreview(id, k), p = this.party[k];
+    if (!v.ok || !p) return { ok: false, text: 'It won\u2019t have any effect.' };
+    if (!this.take(id)) return { ok: false, text: 'There are none left.' };
+    const max = S.maxHp(p), gain = Math.min(S.ITEMS[id].heal ?? 0, max - p.hp);
+    p.hp += gain;
+    try { AUDIO.gen('heal', 0.5); } catch { /* no sound */ }
+    return { ok: true, text: `${S.monName(p)} got back ${gain} HP.` };
+  }
+  /** aimed throws in a wild fight (10 §3): the adventure's ball, on the fight's scene; adventure.js drives it */
+  get ballThrow() { return (this.throwRig ??= new BallThrow(this.battle)); }
 
   /** run a script with the walker held; one at a time */
   private async run(fn: () => Promise<void>) {
@@ -176,8 +291,10 @@ export class Slice {
     try { await fn(); } catch (e) { console.error('[adventure] script', e); }
     finally { this.busy = false; this.cam.talk(null); for (const p of Object.values(this.people)) p.wantYaw = null; this.restFacing(); }
   }
-  private restFacing() { for (const [id, p] of Object.entries(this.people)) { const s = M.SPOTS[id]; if (s && p.x === s.x && p.z === s.z) p.wantYaw = s.yaw; } }
-  private who(id: string): Who { const c = S.CAST[id]; return c ? { name: c.name, short: c.short, plate: 'chip' } : null; }
+  private restFacing() {
+    for (const [id, p] of Object.entries(this.people)) { const k = this.spotOf(id), s = k ? M.SPOTS[k] : null; if (s && Math.hypot(p.x - s.x, p.z - s.z) < 0.3) p.wantYaw = s.yaw; }
+  }
+  private who(id: string): Who { const c = S.CAST[id]; return c ? { name: c.name, short: c.short, plate: c.plate ?? 'chip' } : null; }
   /** turn the two to each other and frame them */
   private face(id: string) {
     const p = this.people[id]; if (!p) return;
@@ -186,6 +303,20 @@ export class Slice {
   }
   private say = (id: string | null, t: string) => ui().say(id ? this.who(id) : null, t.replace(/\{name\}/g, this.name).replace(/\{partner\}/g, this.party[0] ? S.monName(this.party[0]) : 'your partner'));
   private emote(at: () => Vector3, glyph: string, foe = false) { this.emotes.push({ at, glyph, t0: performance.now(), foe, life: 1.3 }); }
+  /** walk someone to (x, z) at `speed` m/s, frame by frame, facing the way; stops `stop` m short */
+  private async walkTo(p: Person, x: number, z: number, speed = 4.5, stop = 0) {
+    for (let i = 0; i < 900; i++) {
+      const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+      if (d <= stop + 0.05) break;
+      const step = Math.min(d - stop, speed / 60);
+      p.x += (dx / d) * step; p.z += (dz / d) * step; p.speed = speed; p.wantYaw = Math.atan2(dx, dz);
+      await sleep(1 / 60);
+    }
+    p.speed = 0;
+  }
+  private async fadeOut(p: Person, secs = 0.5) { for (let t = 0; t < secs; t += 1 / 60) { p.fadeK = 1 - t / secs; await sleep(1 / 60); } p.fadeK = 0; p.hidden = true; }
+  private hurt() { return this.party.some((p) => p.hp < S.maxHp(p)); }
+  private alive() { return this.party.some((p) => p.hp > 0); }
 
   // ---- S01: Edda at the mill
   private async intro() {
@@ -207,11 +338,16 @@ export class Slice {
   private async talkEdda() {
     this.face('edda');
     if (!this.flags.partner) { await this.say('edda', 'Kingpost\u2019s up the meadows, past the weir. Go on, the Warden won\u2019t wait all day.'); return; }
-    await this.say('edda', 'So that\u2019s your partner. Bring {partner} home for supper now and then.');
-    if (this.party.some((p) => p.hp < S.maxHp(p))) { await this.say('edda', 'Sit a minute. Kettle\u2019s on.'); await this.heal(); }
+    await this.say('edda', this.flags.ring ? 'Rung at the Old Ring, have you? Then the ring keeps you both. Mind it does.' : 'So that\u2019s your partner. Bring {partner} home for supper now and then.');
+    if (this.hurt()) { await this.say('edda', 'Sit a minute. Kettle\u2019s on.'); await this.heal('centre'); }
   }
   private async talkWynn() {
     this.face('wynn');
+    if (this.spotOf('wynn') === 'wynn@ring') {
+      await this.say('wynn', 'Your First Ring! I came up to watch. Not that I\u2019m nervous for you. Much.');
+      await this.say('wynn', 'Mine was here last year. Doduo took one look at the stones and ran for the sea.');
+      return;
+    }
     if (!this.flags.wynn) {
       await this.say('wynn', 'Ringing Day again. Last year mine ended with my Doduo halfway to the sea.');
       await this.say('wynn', 'There\u2019s people paying coin for ring-folk who don\u2019t need a road. <k>Stakehold</k>, they call it.');
@@ -223,29 +359,49 @@ export class Slice {
     this.face('hob');
     this.people.hob.play('command', true);
     await this.say('hob', 'Ring first, then my barn. Chaff before grain, walker.');
-    await this.say('hob', 'The <k>Threshing Barn</k> opens to walkers who\u2019ve rung at the Old Ring. That\u2019s not today.');
+    await this.say('hob', this.flags.ring ? 'Rung at the Old Ring, eh? Good. The <k>Threshing Barn</k> opens when the barn\u2019s swept. Not today.' : 'The <k>Threshing Barn</k> opens to walkers who\u2019ve rung at the Old Ring. That\u2019s not today.');
   }
   private async talkNurse() {
     this.face('nurse');
     if (!this.party.length) { await this.say('nurse', 'Welcome to the Brambleford Centre. Come back once you\u2019ve a partner to look after.'); return; }
     const k = await ui().ask(this.who('nurse'), 'Welcome to the Brambleford Centre. Shall I look after your Pok\u00E9mon?', ['Yes, please', 'No, thanks'], { cancel: 1 });
     if (k !== 0) { await this.say('nurse', 'Mind how you go.'); return; }
-    await this.heal();
+    await this.heal('centre');
     this.people.nurse.play('yes', true);
     await this.say('nurse', 'Your Pok\u00E9mon are fighting fit. Come back any time.');
   }
-  private async heal() {
+  private async heal(at: 'centre' | 'bothy') {
     await ui().fade(1, 0.35);
     for (const p of this.party) p.hp = S.maxHp(p);
+    this.lastHeal = at;
     try { AUDIO.gen('heal', 0.6); } catch { /* no sound */ }
     await sleep(0.5);
     await ui().fade(0, 0.35);
     this.save();
     ui().toast('Party healed \u00B7 Saved', true);
   }
+  // ---- Moray at his bothy (04 S05): the Spur's heal point
+  private async talkMoray() {
+    this.face('moray');
+    if (!this.flags.moray) {
+      await this.say('moray', 'Mind the dog. He herds anything slower than him, which is everything.');
+      await this.say('moray', 'Moray Dunlin. I keep the Old Ring, mornings. Champion? Only in summer. In spring I\u2019m mostly lambing.');
+      this.flags.moray = true;
+    }
+    if (this.party.length && this.hurt()) {
+      const k = await ui().ask(this.who('moray'), 'Your partner\u2019s had a morning of it. Sit by the stove a minute?', ['Yes, please', 'No, thanks'], { cancel: 1 });
+      if (k === 0) { await this.heal('bothy'); await this.say('moray', 'There. The flock won\u2019t mind the company.'); return; }
+    }
+    await this.say('moray', this.flags.ring ? 'Stakes at my ring. Hm. The dog didn\u2019t like them either.' : 'The Old Ring\u2019s over the rise. Walk in when you\u2019re ready; the stones aren\u2019t going anywhere.');
+  }
   // ---- S04: Kingpost and the Partner Pen
   private async talkTamsin() {
     this.face('tamsin');
+    if (this.spotOf('tamsin') === 'tamsin@ring') {
+      if (!this.alive()) { await this.say('tamsin', 'Your partner\u2019s in no state to ring. The Centre, or Moray\u2019s stove. Then come back.'); return; }
+      await this.say('tamsin', 'Step between the stones when you\u2019re ready. I\u2019ll log it.');
+      return;
+    }
     if (!this.flags.partner) {
       if (!this.flags.tamsin) {
         await this.say('tamsin', 'Ring Log, entry one: new walker, one partner, no sense of direction yet. Noted.');
@@ -255,11 +411,16 @@ export class Slice {
       await this.say('tamsin', 'Walk up to one and say hello. Take your time. They\u2019re choosing you too.');
       return;
     }
-    if (this.party.some((p) => p.hp < S.maxHp(p))) {
+    if (this.hurt()) {
       await this.say('tamsin', 'Hold still. Warden\u2019s kit.');
-      await this.heal();
+      await this.heal('centre');
     }
-    await this.say('tamsin', this.flags.ivy ? 'Kingpost stays barred till you\u2019ve earned a keeper\u2019s mark. No ring, no road.' : 'Greenwalker Ivy\u2019s on the lane south of here, spoiling for a battle. Noted.');
+    if (this.flags.ring) { await this.say('tamsin', 'Kingpost stays barred till you\u2019ve earned a keeper\u2019s mark. No ring, no road.'); return; }
+    if (this.flags['beat.r01.green.ivy']) { await this.say('tamsin', 'The Old Ring\u2019s up Shepherd\u2019s Spur, west of the yard. I\u2019ll be there.'); return; }
+    await this.say('tamsin', 'Greenwalker Ivy\u2019s on the lane south of here, spoiling for a battle. Noted.');
+    // a type hint where the partner is badly matched (tools/adv-balance.mjs: a lone Machop wins 13 % against her poison pair)
+    const lead = this.party[0], types: string[] = lead ? DEX.species[lead.species]?.types ?? [] : [];
+    if (types.includes('Fighting')) await this.say('tamsin', 'She raises Poison types. Fists don\u2019t sting them much. Catch a friend for {partner} first, or come back a few levels stronger.');
   }
   private async pickPartner(i: number) {
     const m = this.pen[i]; if (!m) return;
@@ -281,20 +442,49 @@ export class Slice {
     const kn = await ui().ask(null, `Give ${sp.name} a nickname?`, ['Yes', 'No'], { cancel: 1 });
     if (kn === 0) nick = ((await ui().name('Nickname', sp.name)) ?? '').replace(/[^\p{L}\p{N} .'!?-]/gu, '').trim().slice(0, 12);
     if (nick && nick !== sp.name) set.nick = nick;
+    set.ball = 'pokeball';
     this.party = [set];
     this.pen[i] = null;
     this.follower.adopt(m);
     this.flags.partner = true;
     m.roar();
     await this.say(null, `${S.monName(set)} joined {name}!`);
-    // Tamsin's word on the way out
     this.face('tamsin');
     await this.say('tamsin', 'A fine pair. Noted.');
-    await this.say('tamsin', 'Wend Meadows is thick with wild Pok\u00E9mon in the long grass. Your partner fights; you answer for it.');
-    await this.say('tamsin', 'If {partner} gets hurt, the Centre in Brambleford will patch you both up. Or come and find me.');
+    await this.junoArrives();
+    // Tamsin's gift and the way on (S04 step 5)
+    this.face('tamsin');
+    await this.say('tamsin', 'Kettering. Always early. Always in a hurry.');
+    this.give('pokeball', 5); this.give('potion', 3);
+    try { AUDIO.gen('statUp', 0.4); } catch { /* no sound */ }
+    await this.say(null, '{name} received <k>5 Pok\u00E9 Balls</k> and <k>3 Potions</k>!');
+    await this.say('tamsin', 'Warden issue. Weaken a wild one, then throw. Potions for when it bites back.');
+    await this.say('tamsin', 'Walk your First Ring at the <k>Old Ring</k>, up Shepherd\u2019s Spur. The lane starts at this yard\u2019s west end. I\u2019ll witness you there.');
+    await this.say('tamsin', 'If {partner} gets hurt, the Centre in Brambleford will patch you both up. So will Moray, at his bothy on the Spur.');
     this.grace = S.ENCOUNTER.grace;
     this.save();
     ui().toast('Saved', true);
+  }
+  /** S04 step 3: Juno comes up the yard from the Spur's end with Ponyta, says her piece and heads back up */
+  private async junoArrives() {
+    const j = this.people.juno, s = M.SPOTS['juno@yard'];
+    if (!j) return;
+    j.at(s.x, s.z, s.yaw); j.hidden = false; j.fadeK = 1; this.placePonyta();
+    // up the yard and in through the pen's open east side (nobody walks through its fence)
+    const inPen = Math.abs(this.player.x - M.PEN.x) < M.PEN.hx && Math.abs(this.player.z - M.PEN.z) < M.PEN.hz;
+    if (inPen) await this.walkTo(j, M.PEN.x + M.PEN.hx + 2, M.PEN.z, 4.5);
+    await this.walkTo(j, this.player.x, this.player.z, 4.5, 2.6);
+    this.face('juno');
+    try { AUDIO.cry('ponyta', 0.5); } catch { /* no sound */ }
+    await this.say('juno', 'So you\u2019re the Pell walker. Juno Kettering. I ring at the Old Ring today too.');
+    await this.say('juno', 'Ketterings have rung at that stone for five generations. Father\u2019s waiting up the Spur. Don\u2019t keep the stones waiting.');
+    this.cam.talk(null);
+    // back out, round the pen's north side, toward the Spur's lane at the yard's west end
+    if (inPen) await this.walkTo(j, M.PEN.x + M.PEN.hx + 2, M.PEN.z, 5);
+    await this.walkTo(j, M.PEN.x + M.PEN.hx + 2, M.PEN.z - M.PEN.hz - 4, 5);
+    await this.walkTo(j, M.YARD.x0 + 3, M.PEN.z - M.PEN.hz - 4, 5);
+    await this.fadeOut(j, 0.5);
+    if (this.ponyta) this.ponyta.hidden = true;
   }
 
   // ---- fights
@@ -303,24 +493,25 @@ export class Slice {
     return { ...a, name };
   }
   /** a fight in the real-time battle: the party in order, healthy members first; HP and fainting carried in and out */
-  private async fight(kind: 'wild' | 'trainer', foe: { name: string; preset?: string; team: PartyMon[]; tier: string }) {
+  private async fight(kind: 'wild' | 'trainer', foe: { name: string; who?: string; team: PartyMon[]; tier: string; music: string; mayLose?: boolean; trainer?: TrainerDef }) {
     const idx = this.party.map((_, i) => i), order = [...idx.filter((i) => this.party[i].hp > 0), ...idx.filter((i) => this.party[i].hp <= 0)];
-    if (!this.party.some((p) => p.hp > 0)) return 'lose' as const;
+    if (!this.alive()) return 'lose' as const;
     const team = order.map((i) => S.simSet(this.party[i]));
     const cfg = {
       arena: this.arena(M.placeAt(this.player.x, this.player.z).name), weather: '',
       player: { name: this.name, avatar: safe(() => profileAvatar(), ''), sprite: safe(() => avatarSprite(profileAvatar()), ''), team },
       cpu: { name: foe.name, cpu: true, tier: foe.tier, team: foe.team.map(S.simSet) },
-      music: '',
+      music: foe.music,
     };
-    window.ADV_TRAINERS = { you: 'custom', foe: foe.preset ? 'lgpe:' + foe.preset : '' };
+    const look = foe.who ? this.looks[foe.who] : null, fc = foe.who ? S.CAST[foe.who] : null;
+    window.ADV_TRAINERS = { you: 'custom', foe: look ? peerTrainer(CUSTOM, look) : fc ? 'lgpe:' + fc.preset : '' };
     // the battle's arena takes the light rig back for its warm-up; this scene isn't drawn until the fight is over
     this.battle.arena?.show(this.battle.scene);
     this.away = true;
     let res = 'lose' as FightResult;
     try {
       res = await ui().fight(cfg, {
-        kind, foe: foe.name, canCatch: kind === 'wild' && this.party.length < 6,
+        kind, foe: foe.name, canCatch: kind === 'wild' && this.party.length < 6, foeTeam: foe.team.length,
         catchChance: () => { const m = B?.sides[1]?.team[0]; return m ? S.catchChance(m.sp.id, m.hp, m.maxHp, m.status) : 0; },
         onStart: (b: Battle) => {
           // HP carried in: the sim made each mon at full health; it starts the fight with what it had, and a fainted one stays down
@@ -332,17 +523,17 @@ export class Slice {
       });
       const b = B;
       if (b) b.sides[0].team.forEach((m, k) => { const p = this.party[order[k]]; if (p) p.hp = m.fainted ? 0 : Math.max(0, Math.round(m.hp)); });
-      // a win pays EXP to every member still standing
-      if (res === 'win' && b) {
+      // a win (or a catch: 10 C11, KO EXP) pays EXP to every member still standing
+      if ((res === 'win' || res === 'caught') && b) {
         for (const p of this.party) {
           if (p.hp <= 0) continue;
           const n = foe.team.reduce((s, f) => s + S.expFor(f, p.level, kind === 'trainer'), 0), up = S.gainExp(p, n);
           if (up) this.levelUps.push(`${S.monName(p)} grew to Lv ${p.level}!`);
         }
       }
-      // a catch (10, in miniature): the wild one joins with the HP it had left
+      // a catch: the wild one joins with the HP it had left, in the ball that caught it
       if (res === 'caught' && b && foe.team[0]) {
-        const w = b.sides[1].team[0], p = { ...foe.team[0], hp: Math.max(1, Math.round(w.hp)) };
+        const w = b.sides[1].team[0], p = { ...foe.team[0], hp: Math.max(1, Math.round(w.hp)), ball: 'pokeball' };
         this.party.push(p);
         this.caught = p;
       }
@@ -351,16 +542,17 @@ export class Slice {
       this.away = false;
       this.world?.view.show(this.scene);
       this.grace = S.ENCOUNTER.grace;
+      this.sightOff = 2;
     }
-    if (res === 'lose' || this.party.every((p) => p.hp <= 0)) { this.levelUps = []; await this.blackout(); return 'lose' as const; }
+    if ((res === 'lose' || !this.alive()) && !foe.mayLose) { this.levelUps = []; await this.blackout(); return 'lose' as const; }
     for (const s of this.levelUps.splice(0)) await this.say(null, s);
     this.save();
     return res;
   }
-  private async wild() {
-    const w = S.rollWild(), sp = DEX.species[w.species];
+  private async wild(zone: 'R01' | 'R02') {
+    const w = S.rollWild(zone), sp = DEX.species[w.species];
     try { AUDIO.cry(w.species, 0.6); } catch { /* no sound */ }
-    const r = await this.fight('wild', { name: `Wild ${sp.name}`, team: [S.setFor(w.species, w.level, (Math.random() * 5) | 0)], tier: 'easy' });
+    const r = await this.fight('wild', { name: `Wild ${sp.name}`, team: [S.setFor(w.species, w.level, (Math.random() * 5) | 0)], tier: 'easy', music: MUSIC.wild });
     if (r === 'win') ui().toast(`The wild ${sp.name} was defeated`, true);
     else if (r === 'run') ui().toast('Got away safely');
     else if (r === 'caught' && this.caught) {
@@ -370,39 +562,120 @@ export class Slice {
       ui().toast('Saved', true);
     }
   }
-  // ---- Greenwalker Ivy spots you (12 §2: sight 10 m along her facing) and walks up
-  private async ivySpots() {
-    const p = this.people.ivy;
+  // ---- route trainers (12 §2): one spots you (14 m, +-18 deg), the "!", walks up, one line, the fight, the purse
+  private async trainerSpots(t: TrainerDef) {
+    const p = this.people[t.who];
     this.emote(() => p.head(new Vector3()), '!', true);
     try { AUDIO.gen && AUDIO.gen('statUp', 0.4); } catch { /* no sound */ }
     this.player.face(p.x, p.z);
     await sleep(0.9);
-    // she walks to 2 m from the walker
-    while (Math.hypot(this.player.x - p.x, this.player.z - p.z) > 2.4) {
-      const dx = this.player.x - p.x, dz = this.player.z - p.z, d = Math.hypot(dx, dz);
-      p.x += (dx / d) * 0.075; p.z += (dz / d) * 0.075; p.speed = 4.5; p.face(this.player.x, this.player.z);
-      await sleep(1 / 60);
-    }
-    p.speed = 0;
-    await this.ivyBattle();
+    await this.walkTo(p, this.player.x, this.player.z, 4.5, 2.4);
+    await this.trainerBattle(t);
   }
-  private async ivyBattle() {
-    this.face('ivy');
-    await this.say('ivy', 'You\u2019ve got a partner! Then you\u2019ve got a battle. Greenwalkers never walk past one.');
-    const team = S.IVY.team.map(([id, lv], k) => S.setFor(id, lv, k + 2));
-    const r = await this.fight('trainer', { name: 'Ivy', preset: S.CAST.ivy.preset, team, tier: S.IVY.tier });
-    if (r !== 'win') return;
-    this.flags.ivy = true;
-    this.face('ivy');
-    this.people.ivy.play('sad', true);
-    await this.say('ivy', 'Aw, bramble-bothered! You\u2019re good. Better than me, anyway.');
-    await this.say('ivy', 'Rest your partner at the Centre before the next one. The long grass bites back.');
+  private async trainerBattle(t: TrainerDef) {
+    this.face(t.who);
+    this.flags['met.' + t.id] = true;
+    await this.say(t.who, t.lines.say);
+    const r = await this.fight('trainer', { name: t.name, who: t.who, team: S.teamOf(t), tier: t.tier, music: t.id.startsWith('juno') ? MUSIC.rival : MUSIC.trainer, mayLose: t.mayLose, trainer: t });
+    if (r !== 'win') return r;
+    this.flags['beat.' + t.id] = true;
+    const purse = S.purseOf(t);
+    this.money = Math.min(9999999, this.money + purse);
+    this.face(t.who);
+    this.people[t.who].play('sad', true);
+    await this.say(t.who, t.lines.lose);
+    if (t.lines.lose2) await this.say(t.who, t.lines.lose2);
+    if (purse) { await this.say(null, `{name} got <k>${num(purse)}</k> for winning!`); try { AUDIO.gen('statUp', 0.3); } catch { /* no sound */ } }
+    this.save();
+    ui().toast('Saved', true);
+    return r;
+  }
+  private async talkTrainer(t: TrainerDef) {
+    this.face(t.who);
+    if (this.flags['beat.' + t.id]) { await this.say(t.who, t.lines.after); return; }
+    if (!this.flags.partner) { await this.say(t.who, NO_PARTNER[t.who] ?? 'Come back with a partner.'); return; }
+    if (!this.alive()) { await this.say(t.who, 'Your partner\u2019s worn out. Rest it first, then we\u2019ll battle.'); return; }
+    await this.trainerBattle(t);
+  }
+  // ---- S06: the First Ring at the Old Ring, and the Stakehold's sighting
+  private async rite() {
+    const T = this.people.tamsin, J = this.people.juno, W = this.people.wynn, R = M.RING;
+    ui().banner('The Old Ring', 'First Ring');
+    const e = M.SPOTS['player@ring'];
+    await this.walkTo(this.player, e.x, e.z, 3.2);
+    this.player.face(R.x, R.z);
+    this.face('tamsin');
+    await this.say('tamsin', 'Ring Log, entry two. First Ring at the Old Ring: Pell and Kettering. Witnessed, Warden Orrell. Noted.');
+    await this.say('tamsin', 'Walker. Say the words with me, the way Edda taught you.');
+    const lines: [string, string[], string][] = [
+      ['The first line.', ['Two walk in, and the ring keeps both.', 'Two walk in; the stronger walks out.', 'Two walk in, and none walk out.'], 'Two walk in, and the ring keeps both.'],
+      ['The second.', ['No ring without a road.', 'No blow beyond the stones.', 'No partner left behind.'], 'No blow beyond the stones.'],
+      ['And the third.', ['The walker fights; the partner answers.', 'The ring decides; the walker obeys.', 'The partner fights; the walker answers for it.'], 'The partner fights; the walker answers for it.'],
+    ];
+    for (const [q, opts, right] of lines) {
+      const k = await ui().ask(this.who('tamsin'), q, opts);
+      if (opts[k] === right) await this.say('tamsin', `\u201C${right}\u201D Good.`);
+      else await this.say('tamsin', `Close. \u201C${right}\u201D`);
+    }
+    this.face('juno');
+    J.play('command', true);
+    const t = S.trainer('juno_1');
+    const r = await this.trainerBattleRival(t);
+    this.flags.rv1 = r === 'win' ? 'won' : 'lost';
+    this.face('tamsin');
+    await this.say('tamsin', 'No purse at a First Ring. Here, for the road.');
+    this.give('potion', 2);
+    await this.say(null, '{name} received <k>2 Potions</k>!');
+    if (!this.alive() || this.hurt()) { await this.say('tamsin', 'Hold still. Warden\u2019s kit.'); await this.heal(this.lastHeal); }
+    this.flags.ring = true;
+    this.save();
+    // ---- the sighting (50 s): Breck moves the stake onto the centre stone
+    const Bk = this.people.breck, b0 = M.SPOTS.breck;
+    Bk.at(b0.x, b0.z, b0.yaw); Bk.hidden = false; Bk.fadeK = 1;
+    await sleep(0.3);
+    this.emote(() => T.head(new Vector3()), '!', false);
+    const a = -Math.PI * 0.75, sx = R.x + Math.sin(a) * (R.r + 0.8), sz = R.z + Math.cos(a) * (R.r + 0.8);
+    await this.walkTo(Bk, sx, sz, 2.2, 0.9);
+    Bk.play('throw', true);
+    await sleep(0.5);
+    await this.walkTo(Bk, R.x + 1.2, R.z - 1.2, 2.2, 0.3);
+    this.world?.stakeAt('centre'); this.flags.stake = 'centre';
+    try { AUDIO.gen('hit', 0.4); } catch { /* no sound */ }
+    this.face('breck');
+    await this.say('breck', 'Survey mark. Pending claim. Please don\u2019t trip on it.');
+    this.face('tamsin');
+    await this.say('tamsin', 'Stakehold. There is no claim on a ring. There is no ninth line.');
+    this.face('breck');
+    await this.say('breck', 'There was. \u201CWho holds the fire ring holds all eight.\u201D Look it up, Warden.');
+    await this.say('breck', 'Nothing personal. It\u2019s in the charter.');
+    this.cam.talk(null);
+    const out = this.walkTo(Bk, M.BARROW.x + M.BARROW.r + 1, M.BARROW.z + 3, 3);
+    this.emote(() => W.head(new Vector3()), '!', false);
+    await sleep(0.6);
+    const run = this.walkTo(W, M.BARROW.x + M.BARROW.r + 2, M.BARROW.z + 5, 5.5);
+    await Promise.all([out, run]);
+    await Promise.all([this.fadeOut(Bk, 0.4), this.fadeOut(W, 0.4)]);
+    this.face('tamsin');
+    await this.say('tamsin', 'Wynn! ...That barrow\u2019s sealed by Warden order. If they\u2019ve broken the seal, I want to know.');
+    await this.say('tamsin', 'I\u2019ll be at Kingpost. Come and tell me what you find.');
+    this.flags.b1seen = true; this.flags.half = true; this.flags.d01open = true;
     this.save();
     ui().toast('Saved', true);
   }
+  /** Juno's fight at the ring: may be lost (no blackout); her line by who won */
+  private async trainerBattleRival(t: TrainerDef) {
+    await this.say(t.who, t.lines.say);
+    const r = await this.fight('trainer', { name: t.name, who: t.who, team: S.teamOf(t), tier: t.tier, music: MUSIC.rival, mayLose: true, trainer: t });
+    this.face(t.who);
+    if (r === 'win') { this.people.juno.play('sad', true); await this.say(t.who, t.lines.lose); }
+    else { this.people.juno.play('yes', true); await this.say(t.who, 'One to me. Write it down, Warden. I want it in your log.'); }
+    return r;
+  }
   private async blackout() {
     await ui().fade(1, 0.5);
-    const s = M.SPOTS.blackout;
+    const top = Math.max(1, ...this.party.map((p) => p.level)), loss = S.blackoutLoss(this.money, 0, top);
+    this.money -= loss;
+    const bothy = this.lastHeal === 'bothy', s = M.SPOTS[bothy ? 'blackout@bothy' : 'blackout'];
     for (const p of this.party) p.hp = S.maxHp(p);
     this.player.at(s.x, s.z, s.yaw); this.cam.behind(s.yaw);
     this.follower.mon?.at(s.x + 1.2, s.z + 1.5);
@@ -410,24 +683,45 @@ export class Slice {
     this.save();
     await sleep(0.4);
     await ui().fade(0, 0.6);
-    this.face('nurse');
-    await this.say(null, '{name} hurried back to the Centre, shielding {partner} the whole way.');
-    await this.say('nurse', 'There now, all patched up. Don\u2019t push your partner past what it can take.');
+    this.face(bothy ? 'moray' : 'nurse');
+    await this.say(null, `{name} hurried back to ${bothy ? 'Moray\u2019s bothy' : 'the Centre'}, shielding {partner} the whole way${loss ? `, and dropped <k>${num(loss)}</k> in the scramble` : ''}.`);
+    if (bothy) await this.say('moray', 'Easy. Sit down before you fall down. The stove\u2019s lit.');
+    else await this.say('nurse', 'There now, all patched up. Don\u2019t push your partner past what it can take.');
   }
 
   /** everything the walker can talk to or use, this frame */
   private talkables(): Talkable[] {
     const P = this.people, out: Talkable[] = [];
-    const person = (id: string, run: () => Promise<void>) => { const p = P[id]; if (p) out.push({ id, x: p.x, z: p.z, r: 3.2, verb: 'Talk', label: S.CAST[id].name, run }); };
+    const person = (id: string, run: () => Promise<void>, verb = 'Talk') => { const p = P[id]; if (p && !p.hidden) out.push({ id, x: p.x, z: p.z, r: 3.2, verb, label: S.CAST[id].name, run }); };
     person('edda', () => this.talkEdda());
     person('wynn', () => this.talkWynn());
     person('hob', () => this.talkHob());
     person('nurse', () => this.talkNurse());
     person('tamsin', () => this.talkTamsin());
-    person('ivy', () => (this.flags.partner && !this.flags.ivy ? this.ivyBattle() : (this.face('ivy'), this.say('ivy', this.flags.ivy ? 'Next time I\u2019ll have a Pok\u00E9mon that bites back. You\u2019ll see.' : 'No partner? No battle. Greenwalker rules.'))));
+    person('moray', () => this.talkMoray());
+    for (const t of S.TRAINERS) if (t.sight) person(t.who, () => this.talkTrainer(t));
+    person('juno', async () => {
+      if (this.spotOf('juno') !== 'juno@ring') return;
+      if (!this.alive()) { this.face('juno'); await this.say('juno', 'Your partner can barely stand. I don\u2019t win like that. Go and rest.'); return; }
+      await this.rite();
+    });
     this.pen.forEach((m, i) => { if (m) out.push({ id: 'pen' + i, x: m.x, z: m.z, r: 3.2, verb: 'Choose', label: DEX.species[m.id]?.name ?? m.id, run: () => (this.flags.partner ? this.say(null, `${DEX.species[m.id]?.name} is waiting for another walker.`) : this.pickPartner(i)) }); });
-    for (const s of M.SIGNS) out.push({ id: 'sign:' + s.title, x: s.x, z: s.z, r: 2.2, verb: 'Read', label: s.title, run: () => this.say(null, s.text) });
+    for (const s of M.SIGNS) out.push({ id: 'sign:' + s.title + s.z, x: s.x, z: s.z, r: 2.2, verb: 'Read', label: s.title, run: () => this.say(null, s.text) });
     if (this.slowbro) out.push({ id: 'slowbro', x: this.slowbro.x, z: this.slowbro.z, r: 2.6, verb: 'Look', label: 'Slowbro', run: () => this.say(null, 'Edda\u2019s Slowbro is snoring in the sun. It doesn\u2019t look like it\u2019ll move today.') });
+    const d = this.dog;
+    if (d) out.push({ id: 'dog', x: d.x, z: d.z, r: 3.4, verb: 'Look', label: 'Arcanine', run: () => this.say(null, this.flags.partner ? 'Moray\u2019s Arcanine thumps its tail twice and goes back to sleep.' : 'A huge Arcanine is asleep across the stile. It won\u2019t budge. It seems to be waiting for someone with a partner.') });
+    for (const m of this.extras) if (m.id === 'mareep') out.push({ id: 'mareep' + m.x, x: m.x, z: m.z, r: 7, verb: 'Look', label: 'Mareep', run: () => this.say(null, 'One of Moray\u2019s flock. Its wool crackles as you lean on the wall.') });
+    {
+      const dx = M.BARROW.x + M.BARROW.r - 1.2;
+      out.push({ id: 'barrow', x: dx + 0.8, z: M.BARROW.z, r: 3, verb: 'Look', label: 'Ringbarrow door', run: async () => {
+        await this.say(null, this.flags.d01open ? 'The Ringbarrow\u2019s door. The Warden\u2019s seal lies in pieces on the step, and the dark inside goes down a long way.' : 'The Ringbarrow\u2019s door, under its lintel. A green Warden\u2019s seal is pressed across the crack: SEALED BY WARDEN ORDER.');
+        if (this.flags.d01open) ui().toast('The Ringbarrow opens in a later build');
+      } });
+    }
+    if (this.flags.partner || this.flags.stake) {
+      const a = -Math.PI * 0.75, c = this.flags.stake === 'centre', x = c ? M.RING.x + 0.9 : M.RING.x + Math.sin(a) * (M.RING.r + 0.8), z = c ? M.RING.z + 0.4 : M.RING.z + Math.cos(a) * (M.RING.r + 0.8);
+      out.push({ id: 'stake', x, z, r: 2.4, verb: 'Look', label: 'Iron stake', run: () => this.say(null, 'An iron stake with an orange pennant. Its tag reads: SURVEY MARK. PENDING CLAIM. THE STAKEHOLD.') });
+    }
     return out;
   }
 
@@ -437,7 +731,7 @@ export class Slice {
     this.battle.idle++;   // the battle is off screen: its loads may warm all round
     pollLook();
     const roam = this.mode === 'world' && !this.busy && !this.away && !window.ADVUI?.open;
-    Input.wantPointerLock = roam;
+    Input.wantPointerLock = roam && !window.TOUCH?.on;
     if (!roam) { Input.releaseLock(); Input.takeLostLock(); }
     else if (Input.takeLostLock()) this.pauseAsked = true;   // Esc freed the cursor: pause, as in a fight
     if (this.mode !== 'world') return;
@@ -451,44 +745,63 @@ export class Slice {
     for (let i = timers.length - 1; i >= 0; i--) { const t = timers[i]; t.t -= dt; if (t.t <= 0) { timers.splice(i, 1); t.res(); } }
     if (this.mode === 'title') { this.titleT += dt; this.tickActors(dt); return; }
     const roam = !this.busy && !window.ADVUI?.open;
-    // ---- the walker
-    const P = this.player;
+    // ---- the walker: keys run, a stick (pad or touch) walks below half tilt
+    const P = this.player, analog = INPUT.usingPad || !!(window.TOUCH?.on && (window.TOUCH.sx || window.TOUCH.sy));
     let wantX = 0, wantZ = 0, maxV = 0;
     if (roam) {
       const mx = INPUT.mx, my = INPUT.my, mag = Math.min(1, Math.hypot(mx, my));
       if (mag > 0.05) {
         const mv = this.cam.moveVec(mx, my), l = Math.hypot(mv.x, mv.z) || 1;
         const sprint = !!(KEYS.ShiftLeft || KEYS.ShiftRight || INPUT.held('B'));
-        maxV = INPUT.usingPad && mag < 0.5 ? 1.6 : sprint ? 6.5 : 4.5;
-        wantX = (mv.x / l) * maxV * (INPUT.usingPad ? Math.max(0.35, mag) : 1); wantZ = (mv.z / l) * maxV * (INPUT.usingPad ? Math.max(0.35, mag) : 1);
+        maxV = analog && mag < 0.5 ? 1.6 : sprint ? 6.5 : 4.5;
+        wantX = (mv.x / l) * maxV * (analog ? Math.max(0.35, mag) : 1); wantZ = (mv.z / l) * maxV * (analog ? Math.max(0.35, mag) : 1);
       }
     }
     const acc = Math.hypot(wantX, wantZ) > Math.hypot(this.vel.x, this.vel.z) ? 12 : 16;
     this.vel.x += (wantX - this.vel.x) * Math.min(1, dt * acc); this.vel.z += (wantZ - this.vel.z) * Math.min(1, dt * acc);
-    const solids = this.solidPeople();
-    const before = { x: P.x, z: P.z }, p = M.moveWalker({ x: P.x, z: P.z }, this.vel.x * dt, this.vel.z * dt, 0.42, solids);
-    const moved = Math.hypot(p.x - before.x, p.z - before.z);
-    P.x = p.x; P.z = p.z;
-    P.speed = dt > 0 ? moved / dt : 0;
-    if (Math.hypot(this.vel.x, this.vel.z) > 0.3) P.wantYaw = Math.atan2(this.vel.x, this.vel.z);
-    this.steps += moved;
+    const before = { x: P.x, z: P.z };
+    if (!this.busy) {
+      const p = M.moveWalker({ x: P.x, z: P.z }, this.vel.x * dt, this.vel.z * dt, 0.42, this.solidPeople());
+      P.x = p.x; P.z = p.z;
+      const moved = Math.hypot(p.x - before.x, p.z - before.z);
+      P.speed = dt > 0 ? moved / dt : 0;
+      if (Math.hypot(this.vel.x, this.vel.z) > 0.3) P.wantYaw = Math.atan2(this.vel.x, this.vel.z);
+      this.steps += moved;
+    }
+    const moved = Math.hypot(P.x - before.x, P.z - before.z);
     // ---- the rest of the world
     this.tickActors(dt);
+    this.relocate();
+    this.sightOff = Math.max(0, this.sightOff - dt);
+    const ready = roam && this.flags.partner && this.alive();
     // ---- tall grass: wild Pokemon, once there's a partner to fight them
-    if (roam && this.flags.partner && moved > 0 && M.inGrass(P.x, P.z) && this.party.some((m) => m.hp > 0)) {
+    const patch = M.grassAt(P.x, P.z);
+    if (ready && moved > 0 && patch) {
       this.grassAcc += moved;
       while (this.grassAcc >= 1) {
         this.grassAcc -= 1;
         if (this.grace > 0) { this.grace--; continue; }
-        if (Math.random() < S.ENCOUNTER.perMetre) { this.grassAcc = 0; void this.run(() => this.wild()); break; }
+        if (Math.random() < S.ENCOUNTER.perMetre) { this.grassAcc = 0; void this.run(() => this.wild(patch.zone)); break; }
       }
     }
-    // ---- Greenwalker Ivy's sight line
-    const ivy = this.people.ivy;
-    if (roam && ivy && this.flags.partner && !this.flags.ivy && this.party.some((m) => m.hp > 0)) {
-      const dx = P.x - ivy.x, dz = P.z - ivy.z, d = Math.hypot(dx, dz), fx = Math.sin(ivy.yaw), fz = Math.cos(ivy.yaw);
-      if (d < S.IVY.sight && (dx * fx + dz * fz) / (d || 1) > 0.72) void this.run(() => this.ivySpots());
+    // ---- the route trainers' eyes (12 §2.1): scanners turn between two yaws; inside 10 m a look is enough, 10-14 m takes 0.25 s
+    for (const t of S.TRAINERS) {
+      if (!t.sight || this.flags['beat.' + t.id]) continue;
+      const p = this.people[t.who]; if (!p || p.hidden) continue;
+      const sp = M.SPOTS[t.who];
+      if (t.sight.scan && sp && !this.busy && Math.hypot(p.x - sp.x, p.z - sp.z) < 0.3) {
+        const sc = (this.scan[t.id] ??= { t: 0, i: 0 });
+        if ((sc.t += dt) > t.sight.scan[2]) { sc.t = 0; sc.i ^= 1; }
+        p.wantYaw = t.sight.scan[sc.i];
+      }
+      if (!ready || this.sightOff > 0 || this.busy) { this.seen[t.id] = 0; continue; }
+      const dx = P.x - p.x, dz = P.z - p.z, d = Math.hypot(dx, dz);
+      let da = Math.atan2(dx, dz) - p.yaw; da = Math.atan2(Math.sin(da), Math.cos(da));
+      if (d < t.sight.r && Math.abs(da) < t.sight.half) this.seen[t.id] = (this.seen[t.id] ?? 0) + dt; else this.seen[t.id] = 0;
+      if (this.seen[t.id] > 0 && (d < 10 || this.seen[t.id] >= 0.25)) { this.seen[t.id] = 0; void this.run(() => this.trainerSpots(t)); break; }
     }
+    // ---- S06: walking up to the Old Ring with a partner starts the rite (within 22 m of its centre)
+    if (ready && !this.busy && !this.flags.ring && this.spotOf('juno') === 'juno@ring' && !this.people.juno.hidden && Math.hypot(P.x - M.RING.x, P.z - M.RING.z) < 22) void this.run(() => this.rite());
     // ---- what a press would talk to: the nearest in reach, in front of the walker
     this.prompt = null;
     if (roam) {
@@ -500,23 +813,26 @@ export class Slice {
         if (d < best) { best = d; this.prompt = t; }
       }
       const hit = INPUT.hit('OK') || (!INPUT.usingPad && INPUT.hit('M4'));
-      if (hit && this.prompt && !this.talkKey) { const t = this.prompt; void this.run(t.run); }
+      if (hit && this.prompt && !this.talkKey) this.talkNow();
       this.talkKey = false;
     }
     // ---- the place
     const pl = M.placeAt(P.x, P.z).name;
-    if (pl !== this.place) { if (!this.busy) ui().banner(pl, pl === 'Brambleford' ? 'Mill town on the Wend' : pl === 'Kingpost Bridge' ? 'Warden gatehouse' : 'Route 1 \u00B7 Willow water meadows'); this.place = pl; }
+    if (pl !== this.place) { if (!this.busy) ui().banner(pl, SUB[pl] ?? ''); this.place = pl; }
     // ---- the camera
-    const moving = P.speed > 0.8 ? Math.atan2(this.vel.x, this.vel.z) : null;
+    const moving = P.speed > 0.8 ? (this.busy ? P.yaw : Math.atan2(this.vel.x, this.vel.z)) : null;
     this.cam.update(dt, P.x, P.y, P.z, moving);
     this.emotes = this.emotes.filter((e) => performance.now() - e.t0 < e.life * 1000);
   }
-  /** people, the pen's partners and Slowbro block the walker */
+  /** the talk prompt was pressed (a key, a pad button, or tapped on a phone) */
+  talkNow() { const t = this.prompt; if (t && !this.busy) void this.run(t.run); }
+  /** people, the pen's partners, Slowbro, and Moray's dog block the walker */
   private solidPeople(): M.Circle[] {
     const out: M.Circle[] = [];
-    for (const p of Object.values(this.people)) out.push({ x: p.x, z: p.z, r: 0.45 });
+    for (const p of Object.values(this.people)) if (!p.hidden) out.push({ x: p.x, z: p.z, r: 0.45 });
     for (const m of this.pen) if (m) out.push({ x: m.x, z: m.z, r: Math.max(0.4, m.model?.radius ?? 0.5) });
     if (this.slowbro) out.push({ x: this.slowbro.x, z: this.slowbro.z, r: 0.9 });
+    if (this.dog) out.push({ x: this.dog.x, z: this.dog.z, r: this.flags.partner ? 1.2 : 2.6 });
     return out;
   }
   private tickActors(dt: number) {
@@ -524,11 +840,13 @@ export class Slice {
     this.player?.update(dt);
     // people and Pokemon far from the walker animate at a sixth of the rate (their clips, faces and bones cost main-thread time)
     const n = ++this.frameN, P = this.player, near = (a: { x: number; z: number }) => !P || this.mode !== 'world' || Math.hypot(a.x - P.x, a.z - P.z) < 55;
-    const tick = (a: { x: number; z: number; update(dt: number): void }, k: number) => { if (near(a)) a.update(dt); else if ((n + k) % 6 === 0) a.update(dt * 6); };
+    const tick = (a: { x: number; z: number; hidden: boolean; update(dt: number): void }, k: number) => { if (a.hidden) return; if (near(a)) a.update(dt); else if ((n + k) % 6 === 0) a.update(dt * 6); };
     Object.values(this.people).forEach((p, k) => tick(p, k));
     this.pen.forEach((m, k) => { if (m) tick(m, k + 3); });
     if (this.slowbro) tick(this.slowbro, 5);
-    if (this.player) this.follower?.update(dt, this.player.x, this.player.z, [...Object.values(this.people).map((p) => ({ x: p.x, z: p.z, r: 0.45 }))]);
+    this.placePonyta();   // Juno's Ponyta keeps at her side
+    this.extras.forEach((m, k) => tick(m, k + 1));
+    if (this.player) this.follower?.update(dt, this.player.x, this.player.z, [...Object.values(this.people).filter((p) => !p.hidden).map((p) => ({ x: p.x, z: p.z, r: 0.45 }))]);
   }
 
   /** the 3D frame, through the battle's post chain (as the menus' studio does: perf P17) */
@@ -555,11 +873,13 @@ export class Slice {
     // the kit's per-frame hooks (the wind's parting grass); the walker and the lead part the tall grass
     const fake = { sides: [], rocks: [], soakT: 0, field: { weather: '' } } as unknown as Battle;
     for (const f of w.w.tick) f(1 / 60, fake, c.position, this.tmpV.set(fx, 0, fz));
-    // a townsperson at the lens fades out (nobody stands inside the camera)
-    if (this.mode === 'world') for (const p of Object.values(this.people)) {
-      const y = Math.min(Math.max(c.position.y, p.y), p.y + p.height), d = Math.hypot(p.x - c.position.x, y - c.position.y, p.z - c.position.z);
-      p.fade(d < 1.5 ? 0 : d < 2.6 ? (d - 1.5) / 1.1 : 1);
+    // a townsperson at the lens fades out (nobody stands inside the camera); a script's fade on top
+    for (const p of Object.values(this.people)) {
+      let k = 1;
+      if (this.mode === 'world') { const y = Math.min(Math.max(c.position.y, p.y), p.y + p.height), d = Math.hypot(p.x - c.position.x, y - c.position.y, p.z - c.position.z); k = d < 1.5 ? 0 : d < 2.6 ? (d - 1.5) / 1.1 : 1; }
+      p.fade(Math.min(k, p.fadeK));
     }
+    this.cullActors(c.position);
     const fm = this.follower?.mon;
     setPushers(P ? [{ x: P.x, z: P.z, radius: 1.3 }, ...(fm ? [{ x: fm.x, z: fm.z, radius: 1.1 }] : [])] : []);
     // the near-lens dissolve: props at the lens or between it and the walker go see-through
@@ -581,6 +901,29 @@ export class Slice {
     try { v.render(); } finally { v.use(); if (bl && keep) { bl.strength.value = keep[0]; bl.threshold.value = keep[1]; } }
   }
 
+  /** People and Pokemon beyond 62 m of the lens are hidden (23 §7: bodies past 60 m hide; a body is ~20 draws with its ink and
+   *  shadow, and the far pen alone cost 130 of the route's 350), back in at 56 m so one standing on the line doesn't flicker.
+   *  The walker and the lead always draw. */
+  private cullActors(cp: Vector3) {
+    const P = this.player;
+    const one = (a: { x: number; z: number; root: Group; hidden: boolean } | null | undefined) => {
+      if (!a) return;
+      if (a.hidden) { a.root.visible = false; return; }
+      const d = Math.hypot(a.x - cp.x, a.z - cp.z);
+      a.root.visible = a.root.visible ? d < 62 : d < 56;
+      // a body far from the walker casts no shadow: past 26 m its shadow is a few texels of the sun's 64 m box (it follows the walker),
+      // and skinned bodies skip the shadow pass's culling, so they are switched off by hand (8 draws a person)
+      if (a.root.visible && P) shadow(a.root, Math.hypot(a.x - P.x, a.z - P.z) < 26);
+    };
+    for (const p of Object.values(this.people)) one(p);
+    for (const m of this.pen) one(m);
+    one(this.slowbro);
+    for (const m of this.extras) one(m);
+    // the lead at heel always draws (it may have been culled while it waited in the far pen), and casts its shadow
+    const f = this.follower?.mon;
+    if (f) { f.root.visible = true; shadow(f.root, true); }
+  }
+
   // ------------------------------------------------------------------ for the 2D UI ------------------------------------------------------------------
   /** CSS px of a world point (x = y = -999 behind the lens) */
   toScreen(p: Vector3) {
@@ -596,6 +939,10 @@ export class Slice {
       prompt: this.prompt && !this.busy ? { verb: this.prompt.verb, label: this.prompt.label } : null,
       emotes: this.emotes.map((e) => { const s = this.toScreen(e.at()); return { x: s.x, y: s.y, glyph: e.glyph, foe: !!e.foe, age: (performance.now() - e.t0) / 1000, life: e.life }; }),
       busy: this.busy,
+      money: this.money,
+      balls: this.count('pokeball'),
+      potions: this.count('potion'),
+      ring: !!this.flags.ring,
     };
   }
   /** the title hands over: the walk begins (New Journey) or resumes (Continue) */
@@ -606,6 +953,18 @@ export class Slice {
   swallowTalk() { this.talkKey = true; }
 }
 
+const SUB: Record<string, string> = {
+  Brambleford: 'Mill town on the Wend', 'Kingpost Bridge': 'Warden gatehouse', 'Wend Meadows': 'Route 1 \u00B7 Willow water meadows',
+  'Shepherd\u2019s Spur': 'Route 2 \u00B7 Grazing ridge', 'The Old Ring': 'Shepherd\u2019s Spur \u00B7 Where walkers first ring',
+};
+
 function safe<T>(f: () => T, d: T): T { try { return f() ?? d; } catch { return d; } }
+
+/** a body's meshes cast shadows or not (traversed only when that changes) */
+function shadow(root: Group, on: boolean) {
+  if (root.userData.sh === on) return;
+  root.userData.sh = on;
+  root.traverse((o) => { const m = o as Mesh; if (!m.isMesh) return; m.userData.cs0 ??= m.castShadow; m.castShadow = on && m.userData.cs0; });
+}
 
 export function createAdventure(R: Renderer, battle: Battle3D) { return new Slice(R, battle); }

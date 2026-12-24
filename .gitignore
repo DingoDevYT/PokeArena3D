@@ -26,6 +26,7 @@ tools/*
 !tools/pack-clips.mjs
 !tools/qa-harness.js
 !tools/sim-check.mjs
+!tools/adv-balance.mjs
 !tools/sv-bakeprobe.py
 !tools/sv-convert.py
 !tools/sv-dumpimg.py

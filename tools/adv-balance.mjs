@@ -1,0 +1,83 @@
+// Adventure balance, headless (docs/adventure/27 §8.3, at slice size): every slice trainer against each of the six partners at the
+// levels a player brings, fought by the sim's own CPU as the persona bot (27 §2.3: novice = easy, median = normal, skilled = hard),
+// with the bag a player has (Potions: +200 HP, one per 6 s, at most 2 + the foe's team size; used under 35% HP, 15 §2).
+// The sets, teams and tiers are the game's own: src/adventure/rules.ts is type-stripped into the sim's vm.
+//   node tools/adv-balance.mjs [fights=24] [persona=normal] [trainer id...]
+// Prints win rates and fight lengths per trainer and partner level, and flags any row under 27 §2.3's target for its persona
+// (route trainers >= 85 %, the rival 45-70 % on Standard; on the median persona).
+import fs from 'node:fs';
+import vm from 'node:vm';
+import path from 'node:path';
+import { stripTypeScriptTypes } from 'node:module';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+const args = process.argv.slice(2), nums = args.filter((a) => /^\d+$/.test(a)).map(Number), words = args.filter((a) => /^[a-z]/i.test(a));
+const N = nums[0] || 24, PERSONA = words.find((w) => /^(easy|normal|hard|champion)$/.test(w)) || 'normal', ONLY = words.filter((w) => w.includes('.') || w.startsWith('juno'));
+
+const ctx = { window: {}, console, Math, performance, setTimeout, atob, localStorage: { getItem: () => null, setItem() {} }, Audio: class { play() { return Promise.resolve(); } } };
+ctx.window = ctx; vm.createContext(ctx);
+for (const f of ['core', 'dex', 'move-behaviour', 'vfx', 'sfx', 'sprites', 'battle']) vm.runInContext(read(`public/sim/${f}.js`), ctx, { filename: f + '.js' });
+vm.runInContext('this.getB = () => B; AUDIO.muted = true;', ctx);
+// the game's 3D bodies (hurt radii and heights), as balance-check.mjs sets them
+const roster = JSON.parse(read('src/data/roster.json')), hurt = JSON.parse(read('src/data/hurt.json')), DEX = ctx.DEX;
+const BODY = {}; for (const r of roster) { const sp = DEX.species[r.id]; if (sp && r.radius) BODY[sp.sprite] = r.radius; }
+for (const [id, r] of Object.entries(hurt)) { const sp = DEX.species[id]; if (sp) BODY[sp.sprite] = r; }
+ctx.BODY3D = BODY; ctx.BODYV3D = [];
+const HEIGHT = Object.fromEntries(roster.map((r) => [r.id, r.height]));
+// the adventure's rules, type-stripped (exports dropped: they become the vm's globals)
+const rules = stripTypeScriptTypes(read('src/adventure/rules.ts')).replace(/^export /gm, '');
+vm.runInContext(rules + '\nthis.__R = { TRAINERS, setFor, simSet, teamOf, BAG };', ctx, { filename: 'rules.ts' });
+const { TRAINERS, setFor, simSet, teamOf, BAG } = ctx.__R;
+const arena = { ...JSON.parse(read('src/data/arenas.json')).find((a) => a.id === 'grove') };
+let seed = 7; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+const PARTNERS = ['vulpix', 'psyduck', 'oddish', 'eevee', 'machop', 'gastly'];
+/** the partner levels a player brings to each fight: Ivy is often the first fight after the pen; the Spur comes a few fights later,
+ *  and by then most players have caught one of Wend Meadows' Pokemon with Tamsin's balls (a Doduo or Psyduck, two levels under) */
+const LEVELS = { 'r01.green.ivy': [5, 6, 7], 'r01.green.tam': [5, 6, 7], 'r01.wader.cass': [5, 6, 7], 'r02.drover.ellis': [6, 7, 8], 'r02.green.pip': [6, 7, 8], 'r02.drover.bryony': [7, 8, 9], juno_1: [7, 8, 9] };
+
+const SECOND = { 'r02.drover.ellis': 'psyduck', 'r02.green.pip': 'doduo', 'r02.drover.bryony': 'psyduck', juno_1: 'doduo' };
+const SOLO = args.includes('--solo');
+function fight(t, partner, lv, potions) {
+  // the partner as the pen makes it (seeded by its pen index), and the catch, if the player would have one by now
+  const team = [setFor(partner, lv, PARTNERS.indexOf(partner))], two = !SOLO && SECOND[t.id];
+  if (two) team.push(setFor(two === partner ? 'doduo' : two, Math.max(3, lv - 2), 3));
+  ctx.startBattle({ arena, player: { name: 'P', cpu: true, tier: PERSONA, team: team.map(simSet) }, cpu: { name: t.name, cpu: true, tier: t.tier, team: teamOf(t).map(simSet) } });
+  const B = ctx.getB(), cap = BAG.cap(t.team.length);
+  let time = 0, cd = 0, used = 0, pend = -1;
+  while (!B.over && time < 300) {
+    for (const s of B.sides) { const m = s.team[s.cur], e = s.ent, H = (HEIGHT[m.sp.id] || 1.2) * 40, foot = (e.gz || 0) + e.z; ctx.BODYV3D[s.idx] = { foot, top: foot + H, mouth: foot + H * 0.7 }; }
+    ctx.updateBattle(1 / 60); time += 1 / 60;
+    if (B.choose) ctx.confirmChoose();
+    // the bag, as a player uses it
+    const s = B.sides[0], m = s.team[s.cur];
+    cd = Math.max(0, cd - 1 / 60);
+    if (pend >= 0 && (pend -= 1 / 60) <= 0) { pend = -1; if (!m.fainted) m.hp = Math.min(m.maxHp, m.hp + 200); }
+    if (pend < 0 && !m.fainted && m.hp < m.maxHp * 0.35 && cd <= 0 && used < Math.min(cap, potions) && !B.over) { used++; cd = BAG.cooldown; pend = 0.75; s.ent.lock = Math.max(s.ent.lock || 0, 0.5); }
+  }
+  return { win: B.winner === 0, time, used, left: B.sides[0].team[0].hp / B.sides[0].team[0].maxHp };
+}
+
+console.log(`adv-balance: ${N} fights a cell, persona ${PERSONA} (the player's side as the sim's ${PERSONA} CPU), 3 Potions in the bag${SOLO ? ', the partner alone' : ', a catch beside the partner on the Spur'}`);
+const fails = [];
+for (const t of TRAINERS) {
+  if (ONLY.length && !ONLY.includes(t.id)) continue;
+  const team = t.team.map(([s, l]) => `${s} ${l}`).join(', ');
+  console.log(`\n${t.id} (${t.cls} ${t.name}, ${t.tier}): ${team}`);
+  for (const lv of LEVELS[t.id] ?? [6]) {
+    const row = [];
+    let all = 0, wins = 0, secs = 0;
+    for (const p of PARTNERS) {
+      let w = 0, s = 0, used = 0;
+      for (let i = 0; i < N; i++) { const r = fight(t, p, lv, 3); w += r.win ? 1 : 0; s += r.time; used += r.used; }
+      row.push(`${p.slice(0, 7).padEnd(7)} ${String(Math.round((w / N) * 100)).padStart(3)}% ${(s / N).toFixed(0).padStart(3)}s ${(used / N).toFixed(1)}p`);
+      all += N; wins += w; secs += s;
+    }
+    const pct = Math.round((wins / all) * 100);
+    console.log(`  Lv ${lv}: ${pct}% overall, ${(secs / all).toFixed(0)} s  |  ${row.join('  ')}`);
+    const target = t.mayLose ? [45, 70] : [85, 101];
+    if (PERSONA === 'normal' && lv === (LEVELS[t.id] ?? [6])[1] && (pct < target[0] || pct > target[1])) fails.push(`${t.id} Lv ${lv}: ${pct}% (target ${target[0]}-${Math.min(100, target[1])}%)`);
+  }
+}
+console.log(fails.length ? `\noff target (27 §2.3, median persona at the middle level):\n  ${fails.join('\n  ')}` : '\nall rows on target');

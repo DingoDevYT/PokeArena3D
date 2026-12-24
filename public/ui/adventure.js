@@ -24,6 +24,18 @@ const ADV = (() => {
   const okHit = () => INPUT.hit('OK') || INPUT.hit('A') || (!INPUT.usingPad && INPUT.hit('M4'));
   const plateCol = p => (p === 'foeD' ? ZA.foeD : ZA.chip || '#1c2a44');
   const Input3D = () => !!document.pointerLockElement;   // the cursor is captured: the mouse looks
+  const touch = () => !!(window.TOUCH && TOUCH.on);
+  const compact = () => (K('zaC') ? zaC() : VH < 500 || VW < 720);
+  const num = n => (K('zaNum') ? zaNum(n) : Math.round(n).toLocaleString('en-US'));
+  // UD-05 (music) is still open: the overworld borrows the menu's town theme, the fights their battle tracks (src/adventure/index.ts)
+  // (AUDIO and STORE are core.js's top-level consts: never on window)
+  const menuMusic = () => { try { if (typeof AUDIO !== 'undefined' && AUDIO.playMusic && window.MUSIC && MUSIC.menu) AUDIO.playMusic(MUSIC.menu); } catch {} };
+  // UD-09: aimed throws, with Assisted throws as a setting (STORE 'adv.assist'), always on with touch (docs/adventure/10 C1)
+  const assist = () => touch() || !!(typeof STORE !== 'undefined' && STORE.get('adv.assist', false));
+  const setAssist = on => { try { STORE.set('adv.assist', !!on); } catch {} };
+  // a pad button's press edge, read straight off the pad (D-pad left: the keyboard's A also sets INPUT's LEFT)
+  const _pb = {};
+  const padHit = i => { const p = INPUT.pad, d = !!(p && p.buttons[i] && p.buttons[i].pressed), h = d && !_pb[i]; _pb[i] = d; return h; };
 
   // ---------------------------------------------------------------- text: <k>keywords</k>, wrapped to the box, two lines a box ----------------------------------------------------------------
   function runs(s) {
@@ -129,8 +141,11 @@ const ADV = (() => {
     if (b.choices && typed && last) {
       const n = b.choices.length, y0 = 568 - (n - 1) * 64 - 56, ca = calm() ? 1 : ease((age - 0.05) / 0.24);
       if (b.card) drawCard(b.card, F, u, ca);
+      // the rows end at the box's right edge; a long answer (the Ring Words) widens them leftward rather than being cut short
+      ctx.save(); ctx.font = fB(24 * u); const need = Math.max(...b.choices.map(s => ctx.measureText(pk(s)).width)) + 72 * u; ctx.restore();
+      const cw = Math.min(Math.max(416 * u, need), 760 * u), cx = X(1304) - cw;
       b.choices.forEach((label, k) => {
-        const ea = calm() ? 1 : ease(((now() - b.t0) / 1000 - k * 0.04) / 0.24), x = X(888) + 32 * u * (1 - ea), y = Y(y0 + k * 64), w = 416 * u, h = 56 * u, on = k === b.sel;
+        const ea = calm() ? 1 : ease(((now() - b.t0) / 1000 - k * 0.04) / 0.24), x = cx + 32 * u * (1 - ea), y = Y(y0 + k * 64), w = cw, h = 56 * u, on = k === b.sel;
         ctx.save(); ctx.globalAlpha *= ea;
         if (K('zaRow')) zaRow(x, y, w, h, { label }, on, u);
         else { rr(x, y, w, h, 8 * u); ctx.fillStyle = on ? '#fefefe' : 'rgba(255,255,255,0.1)'; ctx.fill(); ctx.font = fB(24 * u); ctx.fillStyle = on ? '#2e2d32' : '#fff'; ctx.fillText(label, x + 28 * u, y + h / 2); }
@@ -213,11 +228,13 @@ const ADV = (() => {
   // ---------------------------------------------------------------- the world HUD (16 §2) ----------------------------------------------------------------
   function drawHud(h, a) {
     if (a <= 0.001) return;
-    const F = FR(), u = F.u, X = F.X, Y = F.Y;
+    const F = FR(), C = compact(), T = touch();
+    // phones (zaC): the party stacks top left at a finger-readable size, clear of the floating stick and the thumbs
+    const u = C ? Math.max(F.u, 0.5) : F.u, X = F.X, Y = F.Y;
     ctx.save(); ctx.globalAlpha *= a;
-    // the party, bottom left: portrait on its type's pastel, name, level pill, HP bar
-    h.party.forEach((m, i) => {
-      const x = X(40), y = Y(792 - (h.party.length - 1 - i) * 74), w = 340 * u, hh = 62 * u, fr = m.maxHp ? m.hp / m.maxHp : 0, out = m.hp <= 0;
+    // the party, bottom left: portrait on its type's pastel, name, level pill, HP bar (on a phone, top left once the area banner has gone)
+    if (!(C && (now() - BN.t0) / 1000 < 3.2)) h.party.forEach((m, i) => {
+      const x = C ? 10 : X(40), y = C ? 56 + 18 * u + i * 66 * u : Y(792 - (h.party.length - 1 - i) * 74), w = 340 * u, hh = 62 * u, fr = m.maxHp ? m.hp / m.maxHp : 0, out = m.hp <= 0;
       rr(x, y - hh / 2, w, hh, 10 * u); ctx.fillStyle = ZA.hudSlab || 'rgba(1,14,34,0.62)'; ctx.fill();
       const ps = 50 * u, px = x + 6 * u, py = y - ps / 2;
       if (K('zaPastel')) zaPastel(px, py, ps, ps, m.types[0] || 'Normal', 8 * u); else { rr(px, py, ps, ps, 8 * u); ctx.fillStyle = '#c4ecfd'; ctx.fill(); }
@@ -238,22 +255,23 @@ const ADV = (() => {
     });
     if (!h.party.length) {
       ctx.save(); ctx.font = fB(18 * u); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.shadowColor = 'rgba(1,22,51,0.7)'; ctx.shadowBlur = 6 * u; ctx.fillText('No partner yet \u00B7 Kingpost Bridge is north', X(44), Y(806)); ctx.restore();
+      ctx.shadowColor = 'rgba(1,22,51,0.7)'; ctx.shadowBlur = 6 * u; ctx.fillText('No partner yet \u00B7 Kingpost Bridge is north', C ? 12 : X(44), C ? 70 : Y(806)); ctx.restore();
     }
     // the place, top left (a small pennant once the banner has gone)
-    if (h.place && (now() - BN.t0) / 1000 > 3.2 && K('zaPennant')) zaPennant(X(40), Y(36), null, 30 * u, ZA.mint || '#1ce1b6', h.place.toUpperCase(), { u, fs: 15 * u, track: 0.1, glyph: 'ph-map-pin', ink: ZA.ink });
-    // the talk prompt, bottom centre: the active device's glyph, the verb and who or what
+    if (h.place && (now() - BN.t0) / 1000 > 3.2 && K('zaPennant')) zaPennant(C ? 10 : X(40), C ? 12 : Y(36), null, 30 * u, ZA.mint || '#1ce1b6', h.place.toUpperCase(), { u, fs: 15 * u, track: 0.1, glyph: 'ph-map-pin', ink: ZA.ink });
+    // the talk prompt, bottom centre: the active device's glyph, the verb and who or what; on a phone a big slab to tap
     if (h.prompt) {
-      const gl = INPUT.usingPad ? 'xbox_a' : 'key_e', gh = 30 * u, s = h.prompt.verb + '  ' + pk(h.prompt.label);
-      ctx.save(); ctx.font = fB(22 * u); ctx.letterSpacing = '0px'; const tw = ctx.measureText(s).width, gw = typeof iconW === 'function' ? iconW(gl, gh) : gh;
-      const w = 16 * u + gw + 12 * u + tw + 20 * u, x = VW / 2 - w / 2, y = Y(700), hh = 46 * u;
-      rr(x, y - hh / 2, w, hh, 6 * u); ctx.fillStyle = ZA.hudSlab || 'rgba(1,14,34,0.62)'; ctx.fill();
-      if (typeof icon === 'function') icon(gl, x + 16 * u, y, gh, 'left');
-      ctx.font = fB(22 * u); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(s, x + 16 * u + gw + 12 * u, y + u);
+      const gl = T ? null : INPUT.usingPad ? 'xbox_a' : 'key_e', gh = 30 * u, s = h.prompt.verb + '  ' + pk(h.prompt.label), up = T ? Math.max(u, 0.7) : u;
+      ctx.save(); ctx.font = fB(22 * up); ctx.letterSpacing = '0px'; const tw = ctx.measureText(s).width, gw = gl ? (typeof iconW === 'function' ? iconW(gl, gh) : gh) + 12 * u : 0;
+      const w = 16 * up + gw + tw + 20 * up, x = VW / 2 - w / 2, y = T ? VH - 46 * up : Y(700), hh = (T ? 58 : 46) * up;
+      rr(x, y - hh / 2, w, hh, 6 * up); ctx.fillStyle = T ? (ZA.accent || '#1fd9ff') : (ZA.hudSlab || 'rgba(1,14,34,0.62)'); ctx.fill();
+      if (gl && typeof icon === 'function') icon(gl, x + 16 * u, y, gh, 'left');
+      ctx.font = fB(22 * up); ctx.fillStyle = T ? (ZA.ink || '#062039') : '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(s, x + 16 * up + gw, y + u);
       ctx.restore();
+      hot(x, y - hh / 2, w, hh, { click: () => { const g = game(); if (g) g.talkNow(); } });
     }
-    // the controls in hand, bottom right
-    if (K('zaPrompts')) {
+    // the controls in hand, bottom right (none on a phone: the stick and the buttons say it)
+    if (K('zaPrompts') && !T) {
       const pad = INPUT.usingPad;
       zaPrompts(pad ? [[['xbox_ls'], 'Move'], [['xbox_rs'], 'Look'], [['xbox_b'], 'Sprint'], [['xbox_start'], 'Menu']]
         : [[['key_w', 'key_a', 'key_s', 'key_d'], 'Move'], [['mouse'], Input3D() ? 'Look' : 'Click to look'], [['key_shift'], 'Sprint'], [['key_esc'], 'Menu']], X(1488), Y(830), u);
@@ -263,7 +281,7 @@ const ADV = (() => {
 
   // ---------------------------------------------------------------- the UI the story calls ----------------------------------------------------------------
   const UI = {
-    get open() { return !!D.cur || PZ.on || (typeof ZKB !== 'undefined' && !!ZKB); },
+    get open() { return !!D.cur || PZ.on || BG.on || (typeof ZKB !== 'undefined' && !!ZKB); },
     say(who, text) { return openBox({ who, text }); },
     ask(who, text, choices, o = {}) { return openBox({ who, text, choices, card: o.card, cancel: o.cancel }); },
     name(title, value) {
@@ -282,19 +300,23 @@ const ADV = (() => {
   // ---------------------------------------------------------------- the pause (16 §3, at slice size) ----------------------------------------------------------------
   const PZ = { on: false, t0: 0, st: { sel: 0 }, armQuit: false };
   function pauseItems() {
-    const g = game(), F = FR();
+    const g = game(), quit = 6;
     return [
       { label: 'Resume', desc: 'Back to the walk.', act: () => { PZ.on = false; } },
+      { label: 'Bag', open: true, value: g ? g.bagList().reduce((n, it) => n + it.count, 0) + ' items' : '', desc: 'Potions and Pok\u00E9 Balls. Use a Potion on your party here; throw balls in wild fights.', act: () => openBag(false) },
       { label: 'Save', desc: 'Save your journey here. Continue picks it up from this spot.', act: () => { if (g && g.save()) { UI.toast('Journey saved', true); sfx('confirm'); } PZ.on = false; } },
+      { label: 'Assisted throws', value: assist() ? 'On' : 'Off', on: assist(), cycle: () => { if (!touch()) setAssist(!assist()); },
+        desc: touch() ? 'Always on with touch: a ball flies at the wild Pok\u00E9mon, leading it as it moves.' : 'On: a ball flies at the wild Pok\u00E9mon, leading it as it moves. Off: it flies where the crosshair is (lock on to aim at the body).' },
       { label: 'Settings', open: true, desc: 'Camera, sound and graphics.', act: () => { if (typeof SettingsScene !== 'undefined') { SettingsScene.back = AdventureScene; AdventureScene._back = true; setScene(SettingsScene); } } },
       { label: 'Controls', open: true, desc: 'Every button and key.', act: () => { if (typeof ControlsScene !== 'undefined') { ControlsScene.back = AdventureScene; AdventureScene._back = true; setScene(ControlsScene); } } },
-      { label: 'Quit to title', ask: 'Leave for the title? Unsaved steps are lost.', kind: PZ.armQuit && PZ.st.sel === 4 ? 'armed' : undefined, armT: PZ.armT, desc: 'Back to the adventure\u2019s title. Your last save stays.',
+      { label: 'Quit to title', ask: 'Leave for the title? Unsaved steps are lost.', kind: PZ.armQuit && PZ.st.sel === quit ? 'armed' : undefined, armT: PZ.armT, desc: 'Back to the adventure\u2019s title. Your last save stays.',
         act: () => { if (!PZ.armQuit) { PZ.armQuit = true; PZ.armT = performance.now(); sfx('deny'); return; } PZ.on = false; PZ.armQuit = false; g && g.toTitle(); AdventureScene.toTitle(); } },
     ];
   }
+  const QUIT = 6;
   function pauseUpdate(dt) {
     const items = pauseItems();
-    if (PZ.st.sel !== 4) PZ.armQuit = false;
+    if (PZ.st.sel !== QUIT) PZ.armQuit = false;
     if (INPUT.hit('START') || INPUT.hit('BACKK')) { if (PZ.armQuit) PZ.armQuit = false; else { PZ.on = false; sfx('back'); } return; }
     if (typeof runMenu === 'function') runMenu(PZ.st, items, dt);
   }
@@ -305,17 +327,18 @@ const ADV = (() => {
     hot(0, 0, VW, VH, {});
     ctx.save(); ctx.globalAlpha *= E(0, 0.22); if (K('zaHeader')) zaHeader('ADVENTURE', undefined, 'globe'); ctx.restore();
     const items = pauseItems();
-    const ys = [120, 200, 264, 344, 424];
-    PZ.st.place = i => ({ y: Y(ys[Math.min(i, ys.length - 1)]), h: 56 * u });
+    // Resume | Bag, Save | Assisted throws | Settings, Controls | Quit
+    const ys = [120, 200, 264, 344, 424, 488, 568];
+    PZ.st.place = compact() ? null : i => ({ y: Y(ys[Math.min(i, ys.length - 1)]), h: 56 * u });
     if (typeof drawMenu === 'function') drawMenu(items, PZ.st, X(376), Y(120), 560 * u, 64);
-    // the trainer card on the right: name, partner, place, steps
+    // the trainer card on the right: name, partner, place, money, steps
     const gm = game(), h = gm ? gm.hud() : null, ca = E(0.08, 0.28);
-    if (gm && K('zaInfoCard')) {
+    if (gm && K('zaInfoCard') && !compact()) {
       ctx.save(); ctx.globalAlpha *= ca; if (!calm()) ctx.translate(32 * u * (1 - ca), 0);
       const lead = h.party[0];
       zaInfoCard(X(760), Y(120), 600 * u, 408 * u, {
         glyph: 'ph-identification-card', title: gm.name, chip: h.place || 'Cirra', over3d: true,
-        cols: [['PARTY', h.party.length + ' / 6'], ['STEPS', Math.round(gm.steps).toLocaleString('en-US')], ['RING WORDS', gm.flags.intro ? '2 of 9' : '\u2014']],
+        cols: [['PARTY', h.party.length + ' / 6'], ['MONEY', num(h.money)], ['STEPS', num(gm.steps)], ['RING WORDS', gm.flags.intro ? '3 of 9' : '\u2014']],
         body: (bx, by, bw, bh) => {
           ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px';
           if (lead) {
@@ -334,10 +357,106 @@ const ADV = (() => {
       ctx.restore();
     }
     const it = items[PZ.st.sel] || items[0];
-    if (K('zaDesc')) zaDesc(PZ.armQuit && PZ.st.sel === 4 ? `Press ${INPUT.usingPad ? 'A' : 'Enter'} again to leave. ${INPUT.usingPad ? 'B' : 'Esc'} cancels.` : it.desc || '', VW / 2, Y(754), X(96), X(1440), u, E(0.16, 0.2), E(0.16, 0.3));
+    if (K('zaDesc')) zaDesc(PZ.armQuit && PZ.st.sel === QUIT ? `Press ${INPUT.usingPad ? 'A' : 'Enter'} again to leave. ${INPUT.usingPad ? 'B' : 'Esc'} cancels.` : it.desc || '', VW / 2, Y(754), X(96), X(1440), u, E(0.16, 0.2), E(0.16, 0.3));
     ZA.descNow = '';
-    if (K('zaPrompts')) zaPrompts([[[INPUT.usingPad ? 'xbox_a' : 'key_enter'], 'Select']], K('zaSlotR') ? zaSlotR(zaEdges()) : X(1318), Y(830), u);
+    if (K('zaPrompts') && !touch()) zaPrompts([[[INPUT.usingPad ? 'xbox_a' : 'key_enter'], 'Select']], K('zaSlotR') ? zaSlotR(zaEdges()) : X(1318), Y(830), u);
     if (typeof backButton === 'function') backButton(() => { PZ.on = false; sfx('back'); }, { label: 'Resume' });
+  }
+
+  // ---------------------------------------------------------------- the Bag (15 §3, §2.6, at slice size) ----------------------------------------------------------------
+  // The list on the left (kit rows: name, "x3"), the item's card on the right (what it does, how many, its price). A Potion opens the party
+  // as a picker on the member it suits best (the lowest HP it would heal, 15 §2.6), with each row's real effect ("+200 HP", "Full HP",
+  // "Fainted"); a Poke Ball says where it's thrown. Opened from the pause or with I while walking; Esc / B steps back.
+  const BG = { on: false, t0: 0, st: { sel: 0 }, pick: null, msg: '', msgT: -1e9, fromPause: false };
+  function openBag(direct) { BG.on = true; BG.t0 = now(); BG.st.sel = 0; BG.pick = null; BG.msg = ''; BG.fromPause = !direct; PZ.on = false; sfx('tab'); }
+  // a Poke Ball in miniature (the game's red #e8342c over white, a black band and button): the Ball button's face
+  function miniBall(x, y, r) {
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, Math.PI, 0); ctx.fillStyle = '#e8342c'; ctx.fill(); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI); ctx.fillStyle = '#f4f4f4'; ctx.fill();
+    ctx.lineWidth = Math.max(1.5, r * 0.16); ctx.strokeStyle = '#1b1b22'; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, r * 0.32, 0, 6.283); ctx.fillStyle = '#f4f4f4'; ctx.fill(); ctx.stroke(); ctx.restore();
+  }
+  function bagMsg(s, ok) { BG.msg = s; BG.msgT = now(); BG.ok = !!ok; }
+  function bagItems() {
+    const g = game(), list = g ? g.bagList() : [];
+    return list.map(it => ({ label: it.name, value: '\u00D7' + it.count, open: it.pocket === 'medicine', desc: it.pocket === 'balls' ? 'Thrown in wild fights, from the trainer\u2019s hand.' : 'Use it on a Pok\u00E9mon in your party.', item: it, act: () => useFromBag(it) }));
+  }
+  function useFromBag(it) {
+    const g = game(); if (!g) return;
+    if (it.pocket === 'balls') { bagMsg(`Throw it in a wild fight: ${touch() ? 'the Ball button' : INPUT.usingPad ? 'LT' : 'R'}.`); sfx('deny'); return; }
+    if (!g.party.length) { bagMsg('You have no Pok\u00E9mon to use it on.'); sfx('deny'); return; }
+    // the member it suits best: the conscious one with the lowest HP fraction it would heal
+    let best = 0, bf = 2; const party = g.hud().party;
+    party.forEach((m, k) => { const v = g.itemPreview(it.id, k); if (v.ok) { const fr = m.hp / Math.max(1, m.maxHp); if (fr < bf) { bf = fr; best = k; } } });
+    BG.pick = { item: it, st: { sel: best } };
+    sfx('confirm');
+  }
+  function pickItems() {
+    const g = game(), it = BG.pick && BG.pick.item; if (!g || !it) return [];
+    const h = g.hud();
+    return h.party.map((m, k) => { const v = g.itemPreview(it.id, k); return { label: `${m.name}  Lv ${m.level}`, value: v.text, kind: v.ok ? undefined : 'dim', act: () => {
+      const r = g.useItem(it.id, k);
+      bagMsg(r.text, r.ok); sfx(r.ok ? 'confirm' : 'deny');
+      if (r.ok && g.count(it.id) <= 0) BG.pick = null;
+    } }; });
+  }
+  function bagUpdate(dt) {
+    const back = INPUT.hit('BACKK') || (INPUT.hit('START') && !BG.pick);
+    if (BG.pick) { if (back) { BG.pick = null; sfx('back'); return; } if (typeof runMenu === 'function') runMenu(BG.pick.st, pickItems(), dt); return; }
+    if (back) { BG.on = false; sfx('back'); if (BG.fromPause) { PZ.on = true; PZ.t0 = now(); } return; }
+    const items = bagItems();
+    if (items.length && typeof runMenu === 'function') runMenu(BG.st, items, dt);
+  }
+  function drawBag() {
+    const F = FR(), u = F.u, X = F.X, Y = F.Y, C = compact(), age = (now() - BG.t0) / 1000, E = (d, dur) => (calm() ? c01((age - d) / 0.12) : ease((age - d) / dur)), g = game();
+    if (!g) return;
+    ctx.save(); ctx.globalAlpha *= E(0, 0.16); ctx.fillStyle = 'rgba(1,22,51,0.62)'; ctx.fillRect(0, 0, VW, VH); ctx.restore();
+    hot(0, 0, VW, VH, {});
+    ctx.save(); ctx.globalAlpha *= E(0, 0.22); if (K('zaHeader')) zaHeader(BG.pick ? 'USE ' + BG.pick.item.name.toUpperCase() : 'BAG', undefined, 'squares-four'); ctx.restore();
+    // the purse, top right: the coins glyph and the sum (15 §5.1)
+    if (K('zaPennant')) zaPennant(C ? VW - 150 : X(1220), C ? 12 : Y(40), null, 34 * u, ZA.chip || '#1c2a44', 'MONEY ' + num(g.money), { u, fs: 17 * u, ink: '#fff' });
+    const items = BG.pick ? pickItems() : bagItems(), st = BG.pick ? BG.pick.st : BG.st;
+    st.sel = Math.max(0, Math.min(items.length - 1, st.sel | 0));
+    if (!items.length) {
+      ctx.save(); ctx.font = fBR(24 * u); ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText('Your bag is empty. Warden Orrell gives walkers a few things on their Ringing Day.', C ? 16 : X(96), C ? 80 : Y(160)); ctx.restore();
+    } else if (typeof drawMenu === 'function') drawMenu(items, st, C ? VW * 0.3 : X(376), C ? 64 : Y(120), C ? VW * 0.56 : 560 * u, 64);
+    // the card: the item, or the member the Potion would go to
+    const cur = items[st.sel];
+    if (cur && K('zaInfoCard') && !C) {
+      const ca = E(0.06, 0.24);
+      ctx.save(); ctx.globalAlpha *= ca; if (!calm()) ctx.translate(32 * u * (1 - ca), 0);
+      if (BG.pick) {
+        const m = g.hud().party[st.sel], fr = m.maxHp ? m.hp / m.maxHp : 0;
+        zaInfoCard(X(760), Y(120), 600 * u, 360 * u, { glyph: 'ph-fill-heart', title: m.name, chip: 'Lv ' + m.level, over3d: true, cols: [['HP', m.hp > 0 ? `${Math.ceil(m.hp)} / ${m.maxHp}` : 'Fainted'], [BG.pick.item.name.toUpperCase() + 'S', g.count(BG.pick.item.id)]],
+          body: (bx, by, bw) => {
+            const im = typeof portrait === 'function' ? portrait(m.species) : null, ps = 120 * u;
+            if (K('zaPastel')) zaPastel(bx + 28 * u, by + 24 * u, ps, ps, m.types[0] || 'Normal', 12 * u);
+            if (im) { ctx.save(); if (m.hp <= 0) ctx.filter = 'grayscale(1) brightness(0.8)'; ctx.drawImage(im, bx + 32 * u, by + 28 * u, ps - 8 * u, ps - 8 * u); ctx.restore(); }
+            const hx = bx + 176 * u, hw = bw - 176 * u - 32 * u, hy = by + 84 * u;
+            rr(hx, hy - 6 * u, hw, 12 * u, 6 * u); ctx.fillStyle = ZA.hpTrack || 'rgba(1,14,34,0.55)'; ctx.fill();
+            if (fr > 0) { rr(hx, hy - 6 * u, Math.max(12 * u, hw * fr), 12 * u, 6 * u); ctx.fillStyle = K('zaHpCol') ? zaHpCol(fr) : '#41cd74'; ctx.fill(); }
+            ctx.save(); ctx.font = fB(20 * u); ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(cur.value, hx, hy - 30 * u); ctx.restore();
+          } }, u);
+      } else {
+        const it = cur.item;
+        zaInfoCard(X(760), Y(120), 600 * u, 360 * u, { glyph: it.glyph, title: it.name, chip: it.pocket === 'balls' ? 'BALLS' : 'MEDICINE', over3d: true, cols: [['IN BAG', it.count], ['PRICE', num(it.price)]],
+          body: (bx, by, bw) => {
+            ctx.save(); ctx.font = fBR(22 * u); ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+            const lines = wrap(it.desc, bw - 56 * u, fBR(22 * u)).flat();
+            lines.forEach((ln, k) => ctx.fillText(ln.map(w => w.t).join(''), bx + 28 * u, by + 40 * u + k * 32 * u));
+            ctx.restore();
+          } }, u);
+      }
+      ctx.restore();
+    }
+    // the last thing that happened, a line under the list
+    const ma = 1 - c01((now() - BG.msgT) / 1000 - 2.2);
+    if (BG.msg && ma > 0) { ctx.save(); ctx.globalAlpha *= ma; ctx.font = fB(22 * u); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = BG.ok ? (ZA.mint || '#1ce1b6') : (ZA.foe || '#dc5f6f'); ctx.fillText(pk(BG.msg), VW / 2, C ? VH - 60 : Y(700)); ctx.restore(); }
+    const it = items[st.sel];
+    if (K('zaDesc') && !C) zaDesc(BG.pick ? 'Pick who gets it.' : (it && it.desc) || '', VW / 2, Y(754), X(96), X(1440), u, E(0.16, 0.2), E(0.16, 0.3));
+    ZA.descNow = '';
+    if (K('zaPrompts') && !touch()) zaPrompts([[[INPUT.usingPad ? 'xbox_a' : 'key_enter'], BG.pick ? 'Use' : 'Select']], K('zaSlotR') ? zaSlotR(zaEdges()) : X(1318), Y(830), u);
+    if (typeof backButton === 'function') backButton(() => { if (BG.pick) BG.pick = null; else { BG.on = false; if (BG.fromPause) { PZ.on = true; PZ.t0 = now(); } } sfx('back'); }, { label: BG.pick ? 'Bag' : BG.fromPause ? 'Pause' : 'Walk' });
   }
 
   // ---------------------------------------------------------------- the adventure's title ----------------------------------------------------------------
@@ -377,7 +496,7 @@ const ADV = (() => {
     ctx.shadowColor = 'rgba(1,22,51,0.6)'; ctx.shadowBlur = 20 * u; ctx.shadowOffsetY = 5 * u; ctx.fillStyle = '#fff'; ctx.fillText('CIRRA', X(96), Y(150)); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
     const tw = ctx.measureText('CIRRA').width; ctx.letterSpacing = '0px';
     if (K('zaPennant')) zaPennant(X(96) + tw + 20 * u, Y(150) - 22 * u, null, 44 * u, ZA.accent || '#1fd9ff', 'ADVENTURE', { u, fs: 22 * u, ink: ZA.ink });
-    ctx.font = fBR(24 * u); ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fillText('A walk from Brambleford to Kingpost Bridge. Vertical slice.', X(98), Y(216));
+    ctx.font = fBR(24 * u); ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fillText('Brambleford, Wend Meadows and Shepherd\u2019s Spur, up to the Old Ring. Vertical slice.', X(98), Y(216));
     ctx.restore();
     // the list: the one primary bar, then option rows
     const items = titleItems();
@@ -419,9 +538,10 @@ const ADV = (() => {
     enter() {
       // back from Settings / Controls (opened from the pause) or from a fight: the walk carries on where it was
       if (this._back) { this._back = false; PZ.on = true; PZ.t0 = now(); return; }
-      if (this.mode === 'world' && game()) return;
+      // back from a fight: the walk's music again (the menu track resumes where it was)
+      if (this.mode === 'world' && game()) { menuMusic(); return; }
       this.mode = 'title'; TI.t0 = now(); TI.arm = false; TI.err = ''; FD.a = 0; FD.to = 0;
-      try { AUDIO.playMusic(''); } catch {}
+      menuMusic();
       if (window.R3D && R3D.adventure) R3D.adventure.load().then(g => g.load()).catch(e => { TI.err = 'The adventure could not load: ' + (e && e.message || e); });
       else TI.err = 'The 3D view is not running.';
       const g = game(); if (g) g.toTitle();
@@ -431,6 +551,8 @@ const ADV = (() => {
     update(dt) {
       const g = game();
       fadeTick(dt);
+      // ?adventure boots straight here, before src/audio installs its music: ask for the walk's track once that has landed
+      if (!this._mus && typeof AUDIO !== 'undefined' && AUDIO.debug && !AUDIO.musicSrc) { this._mus = true; menuMusic(); }
       if (this.mode === 'title') {
         if (typeof ZKB !== 'undefined' && ZKB) { g && g.update(dt); return; }
         if (TI.st.sel !== 1) TI.arm = false;
@@ -441,9 +563,11 @@ const ADV = (() => {
         return;
       }
       if (!g) return;
-      if (PZ.on) pauseUpdate(dt);
+      if (BG.on) bagUpdate(dt);
+      else if (PZ.on) pauseUpdate(dt);
       else if (D.cur) boxUpdate(dt);
       else if (!(typeof ZKB !== 'undefined' && ZKB) && (INPUT.hit('START') || g.pauseAsked) && !g.busy) { g.pauseAsked = false; PZ.on = true; PZ.t0 = now(); PZ.st.sel = 0; sfx('tab'); }
+      else if (!(typeof ZKB !== 'undefined' && ZKB) && KEYS_HIT_D('KeyI') && !g.busy) openBag(true);   // 15 §2.6: I opens the Bag in the field
       g.pauseAsked = false;
       g.update(dt);
     },
@@ -451,16 +575,21 @@ const ADV = (() => {
       const g = game();
       if (g) g.draw();
       if (this.mode === 'title' || !g) { drawTitle(); drawFade(); return; }
-      const h = g.hud(), hudA = D.cur || PZ.on ? 0 : 1;
+      const h = g.hud(), hudA = D.cur || PZ.on || BG.on ? 0 : 1;
       this._hudA = (this._hudA ?? 1) + (hudA - (this._hudA ?? 1)) * 0.2;
       drawEmotes(h.emotes);
-      drawHud(Object.assign({}, h, { prompt: D.cur || PZ.on || h.busy ? null : h.prompt }), this._hudA);
+      drawHud(Object.assign({}, h, { prompt: D.cur || PZ.on || BG.on || h.busy ? null : h.prompt }), this._hudA);
       drawBanner();
       drawBox();
       drawToast();
       if (PZ.on) drawPause();
+      if (BG.on) drawBag();
       drawFade();
     },
+    // touch.js: the 3D adventure says when the thumbs may steer (the stick) and when the menu button shows
+    three: true,
+    touchPlay() { const g = game(); return this.mode === 'world' && !!g && g.ready && !PZ.on && !BG.on && !D.cur; },
+    touchStick() { const g = game(); return this.touchPlay() && !g.busy; },
   };
 
   // ---------------------------------------------------------------- the fight: encounter shutter -> load -> the real battle -> back ----------------------------------------------------------------
@@ -470,11 +599,13 @@ const ADV = (() => {
   function EncounterScene(cfg, meta, done) {
     let loaded = false, started = false, t = 0, t0 = -1, failed = '';
     const wild = meta.kind === 'wild';
-    try { (window.AUDIO && AUDIO.playMusic) && AUDIO.playMusic(''); } catch {}
     Promise.all([typeof preload === 'function' && typeof assetSrcs === 'function' ? preload(assetSrcs(cfg)) : null, window.R3D && R3D.load(cfg)])
       .then(() => { loaded = true; }, e => { failed = String(e && e.message || e); loaded = true; });
     return {
       battle: false,
+      // the audio director reads a scene with a load bar ('frac') as a fight's loading screen: the walk's music fades out over 0.6 s and
+      // the fight's sounds stay loaded (src/audio/director.ts, install.ts); the BattleScene then starts the fight's own track
+      frac: 0,
       update(dt) {
         t += dt;
         if (loaded && t > 0.7 && !started) {
@@ -502,95 +633,167 @@ const ADV = (() => {
       },
     };
   }
+  // a key or pad glyph from the game's icon sheet; a letter key it lacks (R, C, I) drawn as a keycap in the same place. Returns its width
+  function keyGlyph(name, x, y, h, measure) {
+    const w0 = typeof iconW === 'function' ? iconW(name, h) : 0;
+    if (w0) { if (!measure) icon(name, x, y, h, 'left'); return w0; }
+    const m = /^key_(\w)$/.exec(name), L = m ? m[1].toUpperCase() : '?', w = Math.round(h * 0.92);
+    if (measure) return w;
+    ctx.save(); rr(x, y - h / 2 + 1, w, h - 2, Math.max(2, h * 0.16)); ctx.fillStyle = '#f2f2f4'; ctx.fill(); ctx.lineWidth = Math.max(1, h * 0.07); ctx.strokeStyle = 'rgba(30,30,40,0.55)'; ctx.stroke();
+    ctx.font = fB(Math.round(h * 0.56)); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#2e2d32'; ctx.fillText(L, x + w / 2, y + 1); ctx.restore();
+    return w;
+  }
   function AdvBattle(cfg, meta, done) {
     const sc = BattleScene(cfg), up0 = sc.update, dr0 = sc.draw, pi0 = sc.pauseItems;
     let overT = 0, finished = false;
     const wild = meta.kind === 'wild';
+    const rig = () => { const g = game(); return g ? g.ballThrow : null; };
+    // the bag in the fight (15 §2): a Potion on your active Pokemon (C, D-pad left, the Bag button on touch): the trainer throws it,
+    // it lands 0.75 s later; one shared 6 s cooldown; 2 + the foe's team size uses a fight. Balls apart (10: R / LT / the Ball button)
+    const BI = { cd: 0, uses: 0, pend: -1, cap: 2 + Math.min(6, meta.foeTeam || 1), msg: '', msgT: -1e9, ok: false, prevR: false, tapBall: false, tapBag: false, gotT: -1, picked: 0 };
+    const say = (s, ok) => { BI.msg = s; BI.msgT = now(); BI.ok = !!ok; };
+    const log = (s, gl) => { try { if (typeof zaLogPush === 'function') zaLogPush('sys', s, null, gl || 'ph-target'); } catch {} };
     const finish = r => {
       if (finished) return; finished = true;
+      const g = game(), R = rig();
+      // misses on the field come back (10 §3.4), and a Potion still in the air is handed back
+      if (R) { const n = R.end(B); if (n && g) { g.give('pokeball', n); BI.picked = n; } }
+      if (BI.pend >= 0 && g) g.give('potion', 1);
       if (B) B.paused = false;
       AdventureScene.mode = 'world';
       setScene(AdventureScene);
+      if (BI.picked) UI.toast(`Picked up ${BI.picked} Pok\u00E9 Ball${BI.picked > 1 ? 's' : ''}`, true);
       done(r);
     };
     sc.adv = true;
     sc.pauseItems = function () {
       const items = (pi0 ? pi0.call(this) : []).filter(it => /^(Resume|Settings|Controls)$/.test(it.label));
+      if (wild) items.splice(1, 0, { label: 'Assisted throws', value: assist() ? 'On' : 'Off', on: assist(), cycle: () => { if (!touch()) setAssist(!assist()); }, desc: 'On: a thrown ball flies at the wild Pok\u00E9mon, leading it. Off: it flies at the crosshair.' });
       if (wild) items.push({ label: 'Run away', desc: 'Leave the wild Pok\u00E9mon be and walk on. Your partner keeps the HP it has.', act: () => finish('run') });
       else items.push({ label: 'Run away', kind: 'dis', desc: 'There\u2019s no running from a trainer battle.' });
       return items;
     };
-    // ---- a catch (docs/adventure/10, in miniature: a quick throw, the main series' odds, the fight held while the ball shakes).
-    // R on the keyboard, LT on a pad, in a wild fight with room in the party
-    const CT = { t: -1, p: 0, ok: false, shakes: 0, cool: 0, prev: false, msgT: -1e9, from: null, to: null };
-    const foeView = () => window.R3D && R3D.battle && R3D.battle.mons && R3D.battle.mons[1];
-    const ballSpot = () => { const s = B && B.sides[1]; return s && window.R3D ? R3D.battle.toScreen(s.ent.x, s.ent.y) : { x: VW / 2, y: VH * 0.4 }; };
-    const throwDur = () => 0.45 + 0.25 + 0.6 * CT.shakes + 0.4;
-    function catchTick(dt) {
-      const down = !!KEYS.KeyR || (INPUT.held('LT') && !INPUT.held('RT'));
-      const can = meta.canCatch && CT.t < 0 && CT.cool <= 0 && !B.paused && !B.choose && !(B.countdown > 0) && !B.over;
-      if (can && down && !CT.prev) {
-        CT.t = 0; CT.p = meta.catchChance ? meta.catchChance() : 0.3; CT.ok = Math.random() < CT.p; CT.shakes = CT.ok ? 3 : Math.floor(Math.random() * 3);
-        CT.from = { x: VW * 0.5, y: VH * 0.92 }; CT.to = ballSpot(); sfx('confirm');
-        try { if (typeof zaLogPush === 'function') zaLogPush('sys', `${typeof profileName === 'function' ? profileName() : 'You'} threw a Pok\u00E9 Ball!`, null, 'ph-circle'); } catch {}
+    const live = () => B && !B.paused && !B.choose && !(B.countdown > 0) && !B.over;
+    const mine = () => B && B.sides[typeof meIdx === 'function' ? meIdx() : 0];
+    // ---- aimed throws (docs/adventure/10; UD-09)
+    function throwTick(dt) {
+      const g = game(), R = rig(); if (!g || !R) return;
+      const down = !!KEYS.KeyR || (INPUT.held('LT') && !INPUT.held('RT')), press = (down && !BI.prevR) || BI.tapBall;
+      BI.prevR = down; BI.tapBall = false;
+      BI.ballCd = Math.max(0, (BI.ballCd || 0) - (B.paused ? 0 : dt));
+      if (press && meta.canCatch && live() && BI.gotT < 0 && BI.ballCd <= 0) {
+        const me = mine(), m = me && me.team[me.cur];
+        if (R.busy) {}
+        else if (g.count('pokeball') <= 0) { say('No Pok\u00E9 Balls left.'); sfx('deny'); }
+        else if (!m || m.fainted) { say('Your Pok\u00E9mon is down.'); sfx('deny'); }
+        else if (R.begin(B, assist())) { g.take('pokeball'); BI.ballCd = 1.2; sfx('confirm'); log(`${g.name} threw a Pok\u00E9 Ball!`); }
       }
-      CT.prev = down; CT.cool -= dt;
-      if (CT.t < 0) return false;
-      CT.t += dt;
-      const fv = foeView(); if (fv && fv.root) fv.root.visible = CT.t < 0.45;   // into the ball as it lands
-      if (CT.t >= throwDur()) {
-        if (CT.ok) { finish('caught'); return true; }
-        if (fv && fv.root) fv.root.visible = true;
-        CT.t = -1; CT.cool = 3; CT.msgT = now(); sfx('deny');
-      }
-      if (typeof updateFxOnly === 'function') updateFxOnly(dt);   // the fight holds while the ball shakes
-      return true;
+      const ev = R.update(dt, B);
+      if (ev === 'miss') { say('Missed! It\u2019ll be back in your bag after the fight.'); }
+      else if (ev === 'hit') { log('The ball hit!'); }
+      else if (ev === 'broke') { say('Oh no! It broke free!'); sfx('deny'); log('It broke free!', 'ph-warning-circle'); }
+      else if (ev === 'caught') { BI.gotT = 0; sfx('confirm'); log('Gotcha!', 'ph-star'); }
+      if (BI.gotT >= 0) { BI.gotT += dt; if (BI.gotT > 1.1) finish('caught'); }
     }
-    function drawBall() {
-      const u = FR().u, msgA = 1 - c01((now() - CT.msgT) / 1000 - 1.2);
-      if (CT.t >= 0 && CT.from && CT.to) {
-        const T = CT.t, k = c01(T / 0.45), x = CT.from.x + (CT.to.x - CT.from.x) * k, y = CT.from.y + (CT.to.y - CT.from.y) * k - Math.sin(k * Math.PI) * 160 * u;
-        const sh = T > 0.7 ? Math.floor((T - 0.7) / 0.6) : -1, ph = T > 0.7 ? ((T - 0.7) % 0.6) / 0.6 : 0, wob = sh >= 0 && sh < CT.shakes && ph < 0.5 ? Math.sin(ph * Math.PI * 4) * 0.45 : 0;
-        const r = 22 * u, gy = k >= 1 ? CT.to.y + 40 * u : y;
-        ctx.save(); ctx.translate(x, gy); ctx.rotate(k < 1 ? T * 14 : wob);
-        ctx.beginPath(); ctx.arc(0, 0, r, Math.PI, 0); ctx.fillStyle = '#e8463c'; ctx.fill();
-        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI); ctx.fillStyle = '#f4f4f4'; ctx.fill();
-        ctx.lineWidth = 3.5 * u; ctx.strokeStyle = '#1b1b24'; ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.283); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.stroke();
-        ctx.beginPath(); ctx.arc(0, 0, r * 0.3, 0, 6.283); ctx.fillStyle = '#f4f4f4'; ctx.fill(); ctx.stroke();
-        ctx.restore();
-        if (CT.ok && T > throwDur() - 0.4) {
-          ctx.save(); ctx.font = fD(40 * u); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(1,22,51,0.7)'; ctx.shadowBlur = 12 * u;
-          ctx.fillText('GOTCHA!', x, gy - 70 * u); ctx.restore();
+    // ---- a Potion from the bag
+    function potionTick(dt) {
+      const g = game(); if (!g || !B) return;
+      if (!B.paused) BI.cd = Math.max(0, BI.cd - dt);
+      const press = KEYS_HIT_D('KeyC') || padHit(14) || BI.tapBag; BI.tapBag = false;
+      if (press && live()) usePotion(g);
+      if (BI.pend >= 0 && !B.paused) {
+        BI.pend -= dt;
+        if (BI.pend <= 0) {
+          BI.pend = -1;
+          const s = mine(), m = s && s.team[s.cur];
+          if (!m || m.fainted || B.over) { g.give('potion', 1); BI.uses--; BI.cd = 0; return; }   // 15 §2.4: refunded
+          const gain = Math.min(200, m.maxHp - m.hp);   // the stated amount, no TUNE.HEAL_MULT (15 E3)
+          m.hp += gain;
+          try { floatText(s.ent.x, s.ent.y - 30, '+' + gain, '#7dff8a', 13); } catch {}
+          try { AUDIO.gen('heal', 0.5); } catch {}
+          log(`${m.name || m.sp.name} got back ${gain} HP.`, 'ph-fill-heart');
         }
-      } else if (msgA > 0 && CT.msgT > 0) {
-        ctx.save(); ctx.globalAlpha *= c01(msgA); ctx.font = fB(24 * u); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(1,22,51,0.8)'; ctx.shadowBlur = 10 * u;
-        ctx.fillText('Oh no! It broke free!', VW / 2, FR().Y(250)); ctx.restore();
       }
-      // the throw's prompt, bottom centre, once the fight is on
-      if (meta.canCatch && CT.t < 0 && !B.paused && !B.choose && !(B.countdown > 0) && !B.over) {
-        const gl = INPUT.usingPad ? 'xbox_lt' : 'key_r', gh = 26 * u, s = CT.cool > 0 ? 'Ready in ' + Math.ceil(CT.cool) : 'Throw a Pok\u00E9 Ball';
-        ctx.save(); ctx.font = fB(20 * u); ctx.letterSpacing = '0px'; const tw = ctx.measureText(s).width, gw = typeof iconW === 'function' ? iconW(gl, gh) : gh;
-        const w = 14 * u + gw + 10 * u + tw + 16 * u, x0 = VW / 2 - w / 2, y0 = FR().Y(816), hh = 38 * u;
-        ctx.globalAlpha *= CT.cool > 0 ? 0.55 : 1;
-        rr(x0, y0 - hh / 2, w, hh, 6 * u); ctx.fillStyle = ZA.hudSlab || 'rgba(1,14,34,0.62)'; ctx.fill();
-        if (typeof icon === 'function') icon(gl, x0 + 14 * u, y0, gh, 'left');
-        ctx.font = fB(20 * u); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(s, x0 + 14 * u + gw + 10 * u, y0 + u);
+    }
+    function usePotion(g) {
+      const s = mine(), m = s && s.team[s.cur];
+      if (g.count('potion') <= 0) { say('No Potions left.'); sfx('deny'); return; }
+      if (!m || m.fainted) { say('It won\u2019t have any effect.'); sfx('deny'); return; }
+      if (BI.pend >= 0) return;
+      if (BI.cd > 0) { say(`Ready in ${BI.cd.toFixed(1)} s`); sfx('deny'); return; }
+      if (BI.uses >= BI.cap) { say('No more items this fight.'); sfx('deny'); return; }
+      if (m.hp >= m.maxHp) { say('It won\u2019t have any effect.'); sfx('deny'); return; }
+      g.take('potion'); BI.uses++; BI.cd = 6; BI.pend = 0.75;
+      s.ent.lock = Math.max(s.ent.lock || 0, 0.5);   // 15 §2.3: the partner slows to receive it; it may still dodge
+      try { const v = window.R3D && R3D.battle, t = v && v.trainers[v.me] && v.trainers[v.me].model; if (t) t.play('throw', true, 0.12); } catch {}
+      sfx('confirm'); log(`${g.name} used a Potion.`, 'ph-fill-heart');
+    }
+    // ---- what's in hand: the throw (wild fights) and the Potion, bottom centre over the moves; on touch, two round buttons to tap
+    function drawItems() {
+      const g = game(); if (!g || !B || B.paused || B.over || B.choose || B.countdown > 0) return;
+      const u = FR().u, T = touch(), pad = INPUT.usingPad, R = rig();
+      const chips = [];
+      if (meta.canCatch) {
+        const p = meta.catchChance ? meta.catchChance() : 0, n = g.count('pokeball');
+        chips.push({ gl: pad ? 'xbox_lt' : 'key_r', s: n ? `Pok\u00E9 Ball \u00D7${n} \u00B7 ${Math.round(p * 100)}%` : 'No Pok\u00E9 Balls', dim: !n || (R && R.busy) });
+      }
+      const np = g.count('potion');
+      chips.push({ gl: pad ? 'xbox_dpad' : 'key_c', s: BI.cd > 0 ? `Potion \u00B7 ${BI.cd.toFixed(1)} s` : `Potion \u00D7${np}`, dim: !np || BI.cd > 0 || BI.uses >= BI.cap });
+      if (T) {
+        // the Ball and Bag rings, under the menu button at the top right
+        const r = 27, cx = VW - 10 - r - 2;
+        [['ball', meta.canCatch], ['bag', true]].filter(x => x[1]).forEach(([k], i) => {
+          const cy = 66 + r + i * (2 * r + 14), c = k === 'ball' ? chips[0] : chips[chips.length - 1];
+          ctx.save(); ctx.globalAlpha *= c.dim ? 0.55 : 0.92;
+          ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.283); ctx.fillStyle = 'rgba(6,32,80,0.62)'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = k === 'ball' ? '#e8463c' : '#7dff8a'; ctx.stroke();
+          if (k === 'ball') miniBall(cx, cy - 4, 11); else glyph('ph-fill-heart', cx, cy - 4, 22, '#fff');
+          ctx.font = fB(10); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(k === 'ball' ? '\u00D7' + g.count('pokeball') : '\u00D7' + np, cx, cy + 15);
+          ctx.restore();
+          hot(cx - r, cy - r, 2 * r, 2 * r, { click: () => { if (k === 'ball') BI.tapBall = true; else BI.tapBag = true; } });
+        });
+      } else {
+        const gh = 24 * u, hh = 36 * u, y0 = FR().Y(792);
+        ctx.save(); ctx.font = fB(18 * u); ctx.letterSpacing = '0px';
+        const ws = chips.map(c => 12 * u + keyGlyph(c.gl, 0, 0, gh, true) + 8 * u + ctx.measureText(pk(c.s)).width + 14 * u);
+        let x = VW / 2 - (ws.reduce((a, b) => a + b, 0) + 10 * u * (ws.length - 1)) / 2;
+        chips.forEach((c, k) => {
+          ctx.save(); ctx.globalAlpha *= c.dim ? 0.55 : 1;
+          rr(x, y0 - hh / 2, ws[k], hh, 6 * u); ctx.fillStyle = ZA.hudSlab || 'rgba(1,14,34,0.62)'; ctx.fill();
+          const gw = keyGlyph(c.gl, x + 12 * u, y0, gh);
+          ctx.font = fB(18 * u); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(pk(c.s), x + 12 * u + gw + 8 * u, y0 + u);
+          ctx.restore();
+          x += ws[k] + 10 * u;
+        });
         ctx.restore();
+      }
+      if (R && R.riled) { ctx.save(); if (K('zaPennant')) zaPennant(VW / 2 - 60 * u, FR().Y(150), null, 30 * u, ZA.foe || '#dc5f6f', 'RILED', { u, fs: 15 * u, ink: '#fff' }); ctx.restore(); }
+    }
+    function drawMsg() {
+      const u = FR().u, a = 1 - c01((now() - BI.msgT) / 1000 - 1.4);
+      if (BI.gotT >= 0) {
+        const k = c01(BI.gotT / 0.25);
+        ctx.save(); ctx.globalAlpha *= k; ctx.font = fD(52 * u); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(1,22,51,0.75)'; ctx.shadowBlur = 14 * u;
+        ctx.fillText('GOTCHA!', VW / 2, FR().Y(300) - (1 - k) * 20 * u); ctx.restore();
+      } else if (BI.msg && a > 0) {
+        ctx.save(); ctx.globalAlpha *= c01(a); ctx.font = fB(24 * u); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(1,22,51,0.8)'; ctx.shadowBlur = 10 * u;
+        ctx.fillText(pk(BI.msg), VW / 2, FR().Y(250)); ctx.restore();
       }
     }
     sc.update = function (dt) {
       if (!B) return finish('run');
       if (B.over) {
         updateBattle(dt); overT += dt;
+        if (wild) { const R = rig(); if (R) R.update(dt, B); }
         if (overT > 2.1 || (overT > 0.8 && okHit())) finish(B.winner === meIdx() ? 'win' : 'lose');
         return;
       }
-      if (wild && catchTick(dt)) return;
+      if (wild) throwTick(dt);
+      potionTick(dt);
+      if (finished) return;
       return up0.call(this, dt);
     };
     sc.draw = function () {
-      if (!B || !B.over) { dr0.call(this); if (wild && B && !B.paused) drawBall(); return; }
+      if (!B || !B.over) { dr0.call(this); if (B && !B.paused) { drawItems(); drawMsg(); } return; }
       // the end: the fight carries on behind the kit's VICTORY / DEFEAT bands, then back to the walk (no result list, no record)
       window.ZA_MOVES = null;
       if (K('zaHudFade')) { try { ZA.hudOverT = 0; zaHudFade(); } catch {} }

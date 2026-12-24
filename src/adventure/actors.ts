@@ -74,6 +74,10 @@ export class Person {
   x = 0; z = 0; y = 0; yaw = 0; wantYaw: number | null = null;
   speed = 0;
   rest = 'idle';
+  /** not in the world now (story.ts's flags put them elsewhere, or nowhere) */
+  hidden = false;
+  /** a script's fade (0..1), on top of the lens fade */
+  fadeK = 1;
   private ready: Promise<this>;
   constructor(look: Look | Promise<Look> | undefined, parent: Object3D, readonly name = 'person') {
     parent.add(this.root);
@@ -114,8 +118,8 @@ export class Person {
 }
 
 /** a townsperson: one of the creator's generic presets, with its colours changed */
-export function presetLook(id: string, dye: Partial<Pick<Look, 'skin' | 'hairColour' | 'iris'>> = {}): Promise<Look> {
-  return characterLook(id).then((l) => ({ ...l, ...dye }));
+export function presetLook(id: string, dye: Record<string, string | null> = {}): Promise<Look> {
+  return characterLook(id).then((l) => ({ ...l, ...dye }) as Look);
 }
 
 /** A Pokemon in the world: idle, walking or running by its speed, blinking */
@@ -125,6 +129,8 @@ export class Mon {
   x = 0; z = 0; y = 0; yaw = 0; speed = 0;
   /** a clip held whatever the speed (Slowbro's sleep), when the body has it */
   pose = '';
+  /** not in the world now */
+  hidden = false;
   private clip = '';
   private ready: Promise<this>;
   constructor(readonly id: string, parent: Object3D) {

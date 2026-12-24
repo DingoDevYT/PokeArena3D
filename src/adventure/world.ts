@@ -1,6 +1,7 @@
 import {
-  BoxGeometry, Color, CylinderGeometry, DoubleSide, Group, Mesh, MeshStandardNodeMaterial, PlaneGeometry, Vector3, type Material, type Object3D,
+  BoxGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshStandardNodeMaterial, PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Material, type Object3D,
 } from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   atan, attribute, clamp, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionWorld, smoothstep, step, texture, time, uniform, vec2, vec3,
 } from 'three/tsl';
@@ -29,9 +30,11 @@ export interface SliceWorld {
   tick(dt: number): void;
   /** where each building's door is, by id */
   doors: Record<string, { x: number; z: number }>;
+  /** the Stakehold's claim stake at the Old Ring */
+  stakeAt(where: 'edge' | 'centre'): void;
 }
 
-const ROOF: Record<string, string> = { mill: '#9a5b3c', centre: '#d04a3c', barn: '#8c3a2c', gatehouse: '#46704a', house: '#3b8d99' };
+const ROOF: Record<string, string> = { mill: '#9a5b3c', centre: '#d04a3c', barn: '#8c3a2c', gatehouse: '#46704a', house: '#3b8d99', bothy: '#5c6670' };
 const HOUSE_ROOFS = ['#3b8d99', '#5f78b4', '#b0863c', '#3b8d99'];
 
 export async function buildWorld(onProgress?: (f: number) => void): Promise<SliceWorld> {
@@ -117,12 +120,13 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   const inGrassP = (x: number, z: number, pad = 0.3) => M.GRASS.some((g) => Math.hypot(x - g.x, z - g.z) < g.r + pad);
 
   // forest: pines and broadleaves on the rising ground west and north, thinning toward the river
-  const TREES = ['Pine_1', 'Pine_2', 'Pine_3', 'Pine_4', 'Pine_5', 'Tree_1', 'Tree_2', 'Tree_3', 'Tree_5'];
+  const TREES = ['Pine_1', 'Pine_2', 'Pine_3', 'Pine_4', 'Pine_5', 'Tree_1', 'Tree_2', 'Tree_3', 'Tree_5'], FAR_TREES = ['Pine_1', 'Pine_3', 'Pine_4', 'Tree_1', 'Tree_3'];
   for (let i = 0; i < 1050; i++) {
     const x = (R() - 0.5) * 320, z = (R() - 0.5) * 320, d = M.sdWalk(x, z), wd = M.sdWater(x, z);
     if (d < 4 || wd < 4 || R() < M.smooth(50, 120, d) * 0.7) continue;
     if (x > 22 && R() < 0.7) continue;   // the river side: open meadow
-    const name = R() < 0.55 ? R.pick(TREES.slice(0, 5)) : R.pick(TREES.slice(5));
+    // the far forest uses five of the nine trees (each type is two draws in each quadrant it shows in: 23 §3's 350 budget)
+    const name = d > 12 ? R.pick(FAR_TREES) : R() < 0.55 ? R.pick(TREES.slice(0, 5)) : R.pick(TREES.slice(5));
     P(name, x, z, R.range(0.95, 1.4), undefined, Math.floor(R() * 5));
     if (d > 12) far[(x > 0 ? 1 : 0) + (z > 0 ? 2 : 0)].push(place.pop()!);
   }
@@ -141,8 +145,8 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
     P(R.pick(['Tall_Grass_1', 'Tall_Grass_1', 'Grass_Wispy_1', 'Grass_Wispy_2', 'Grass_1']), x, z, R.range(1.1, 1.8));
   }
   // inside the walk: clover, wispy grass, flowers and pebbles, off the lanes, out of the tall grass
-  for (let i = 0; i < 2600; i++) {
-    const x = (R() - 0.5) * 120, z = (R() - 0.5) * 260;
+  for (let i = 0; i < 3400; i++) {
+    const x = -112 + R() * 172, z = (R() - 0.5) * 260;
     if (M.sdWalk(x, z) > -0.5 || M.sdPath(x, z) < 0.6 || inGrassP(x, z) || !clear(x, z, -3)) continue;
     P(R.pick(['Clover_1', 'Clover_2', 'Grass_Wispy_1', 'Grass_Wispy_2', 'Grass_1', 'Grass_1', 'Flower_Single_1', 'Flower_Single_2', 'Flower_Group_2', 'Pebble_Round_2', 'Pebble_Round_4']), x, z, R.range(0.75, 1.2));
   }
@@ -187,7 +191,52 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   fenceLine(px - phx, pz + phz, px + phx, pz + phz);
   fenceLine(px + phx, pz - phz, px + phx, pz - phz + 3);
   fenceLine(px + phx, pz + phz - 3, px + phx, pz + phz);
-  fenceLine(-46, 60, -46, 46); fenceLine(-46, 46, -32, 46);
+  fenceLine(-46, 60, -46, 47);
+
+  // ---------- Shepherd's Spur: dry-stone walls along the lane, the two stile walls, the sheepfolds (the route's own rocks,
+  // instanced with them: no draw of their own) ----------
+  {
+    const rocks = ['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3'].filter((n) => props.get(n));
+    const stone = (x: number, z: number, w: number) => {
+      const name = R.pick(rocks), b = props.get(name)!.box, size = Math.max(b.max.x - b.min.x, b.max.z - b.min.z, 0.01);
+      place.push({ name, x, z, rot: R() * Math.PI * 2, scale: (w * R.range(0.85, 1.15)) / size });
+    };
+    const wallLine = (x0: number, z0: number, x1: number, z1: number, keep: (x: number, z: number) => boolean = () => true) => {
+      const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 0.75));
+      for (let k = 0; k <= n; k++) { const x = x0 + ((x1 - x0) * k) / n, z = z0 + ((z1 - z0) * k) / n; if (keep(x, z)) stone(x, z, 0.95); }
+    };
+    // the lane's walls: both sides of the Spur, a metre past the walk, wherever nothing else is
+    const S = M.SPUR;
+    for (let i = 1; i < S.length; i++) {
+      const [ax, az] = S[i - 1], [bx, bz] = S[i], L = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / L, nz = (bx - ax) / L;
+      for (let t = 0; t <= L; t += 0.75) for (const side of [-1, 1]) {
+        const k = M.SPUR_HW + 1.1, x = ax + ((bx - ax) * t) / L + nx * k * side, z = az + ((bz - az) * t) / L + nz * k * side;
+        if (z > 40 || M.sdWalk(x, z) < 0.5 || M.sdWater(x, z) < 3 || Math.hypot(x - M.RING.x, z - M.RING.z) < M.RING.r + 9 || Math.hypot(x - M.BARROW.x, z - M.BARROW.z) < M.BARROW.r + 2) continue;
+        stone(x, z, 0.95);
+      }
+    }
+    // the stile walls across the lane, each with its gap (Moray's dog sleeps in the first)
+    for (const w of [M.STILE, M.STILE2]) {
+      wallLine(w.x0, w.z, w.gap[0], w.z); wallLine(w.gap[1], w.z, w.x1, w.z);
+      M.addBox({ x: (w.x0 + w.gap[0]) / 2, z: w.z, hx: (w.gap[0] - w.x0) / 2, hz: 0.45, rot: 0 });
+      M.addBox({ x: (w.gap[1] + w.x1) / 2, z: w.z, hx: (w.x1 - w.gap[1]) / 2, hz: 0.45, rot: 0 });
+    }
+    // the sheepfolds: round walls with a gap toward the lane
+    for (const f of M.FOLDS) {
+      const n = Math.round((Math.PI * 2 * f.r) / 0.75);
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2, da = Math.atan2(Math.sin(a - f.gap), Math.cos(a - f.gap));
+        if (Math.abs(da) < 0.32) continue;
+        stone(f.x + Math.sin(a) * f.r, f.z + Math.cos(a) * f.r, 0.9);
+      }
+    }
+    // gorse, heather and ferns on the spur top and round the ring
+    for (let i = 0; i < 160; i++) {
+      const a = R() * Math.PI * 2, r = R.range(M.RING.r + 7, M.RING.r + 30), x = M.RING.x + Math.sin(a) * r, z = M.RING.z + Math.cos(a) * r;
+      if (M.sdWalk(x, z) < 0.6) continue;
+      P(R.pick(['Bush_1', 'Bush_with_Flowers_1', 'Fern_1', 'Plant_1', 'Rock_Medium_2']), x, z, R.range(0.8, 1.2), undefined, Math.floor(R() * 5));
+    }
+  }
 
   root.add(instanceProps(props, place, M.heightAt));
   for (const q of far) { const g = instanceProps(props, q, M.heightAt); g.traverse((o) => { o.castShadow = false; }); root.add(g); }
@@ -197,18 +246,41 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   const house = props.get('House_1')!, coop = props.get('ChickenCoop_1');
   const doors: SliceWorld['doors'] = {};
   let hi = 0;
+  // buildings sharing a model and a roof colour are one instanced draw per part (the town's 11 were ~44 draws a pass)
+  const kinds = new Map<string, { prop: Prop; roof: string; list: { b: M.Building; y: number; rot: number }[] }>();
   for (const b of M.BUILDINGS) {
     const prop = b.kind === 'coop' ? coop : house;
     if (!prop) continue;
-    const obj = ownCopy(prop, b.s);
-    obj.rotation.y = b.rot + (b.kind === 'coop' ? 0 : HOUSE_TURN);
-    obj.position.set(b.x, Math.min(M.heightAt(b.x, b.z), ...[-3, 3].flatMap((dx) => [-3, 3].map((dz) => M.heightAt(b.x + dx, b.z + dz)))) - 0.05, b.z);
-    if (b.kind !== 'coop') roofTint(obj, b.kind === 'house' ? HOUSE_ROOFS[hi++ % HOUSE_ROOFS.length] : ROOF[b.kind]);
-    root.add(obj);
+    const rot = b.rot + (b.kind === 'coop' ? 0 : HOUSE_TURN);
+    const y = Math.min(M.heightAt(b.x, b.z), ...[-3, 3].flatMap((dx) => [-3, 3].map((dz) => M.heightAt(b.x + dx, b.z + dz)))) - 0.05;
+    const roof = b.kind === 'coop' ? '' : b.kind === 'house' ? HOUSE_ROOFS[hi++ % HOUSE_ROOFS.length] : ROOF[b.kind];
+    const k = prop.name + roof;
+    (kinds.get(k) ?? kinds.set(k, { prop, roof, list: [] }).get(k)!).list.push({ b, y, rot });
     // footprint: the prop's box, turned as the model is
     const bx = prop.box, hx = ((bx.max.x - bx.min.x) / 2) * b.s * 0.92, hz = ((bx.max.z - bx.min.z) / 2) * b.s * 0.92;
-    M.addBox({ x: b.x, z: b.z, hx, hz, rot: obj.rotation.y });
+    M.addBox({ x: b.x, z: b.z, hx, hz, rot });
     doors[b.id] = M.front(b, Math.max(hx, hz) + 1.2);
+  }
+  {
+    const mb = new Matrix4(), mi = new Matrix4(), q = new Quaternion(), up = new Vector3(0, 1, 0), pos = new Vector3(), scl = new Vector3();
+    for (const { prop, roof, list } of kinds.values()) {
+      const obj = ownCopy(prop, 1);
+      if (roof) roofTint(obj, roof);
+      obj.updateMatrixWorld(true);
+      obj.traverse((o) => {
+        const m = o as Mesh;
+        if (!m.isMesh) return;
+        const im = new InstancedMesh(m.geometry, m.material, list.length);
+        list.forEach(({ b, y, rot }, i) => {
+          mb.compose(pos.set(b.x, y, b.z), q.setFromAxisAngle(up, rot), scl.setScalar(b.s));
+          im.setMatrixAt(i, mi.multiplyMatrices(mb, m.matrixWorld));
+        });
+        im.castShadow = im.receiveShadow = true;
+        im.computeBoundingSphere();
+        im.name = 'building';
+        root.add(im);
+      });
+    }
   }
   // the mill's wheel on the river side, turning
   const wheel = millWheel();
@@ -220,6 +292,10 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   // the jetty, Kingpost's covered bridge, the weir
   root.add(jetty(), coveredBridge(), weir());
   M.addBox({ x: M.BRIDGE.x0 + 0.6, z: M.BRIDGE.z, hx: 0.6, hz: M.BRIDGE.hw + 1, rot: 0 });   // the bar across the bridge
+  // the Old Ring's stones and the Ringbarrow's door (one draw: one stone), and the Stakehold's claim stake
+  root.add(oldRing(R));
+  const stake = claimStake();
+  root.add(stake);
   onProgress?.(0.7);
 
   // ---------- camp, signs, lamps ----------
@@ -227,7 +303,12 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   root.add(instanceProps(camp, [{ name: 'tent', x: -6, z: -18, rot: 0.9, scale: 1.2 }, { name: 'campfire', x: -1.5, z: -14.5, rot: 0, scale: 1 }], M.heightAt));
   M.addSolid({ x: -6, z: -18, r: 2.2 }); M.addSolid({ x: -1.5, z: -14.5, r: 0.7 });
   // signposts: a timber post and a board (the Let's Go sign rip rests flat in its rig's pose, so it isn't used)
-  for (const sg of M.SIGNS) { const o = signpost(); o.position.set(sg.x, M.heightAt(sg.x, sg.z), sg.z); o.rotation.y = sg.yaw; root.add(o); M.addSolid({ x: sg.x, z: sg.z, r: 0.45 }); }
+  {
+    // every signpost in two draws (its post and rim, its board)
+    const signs = new Group(), postM = wood('#6b4a30', '#3e2a1a', 0.5), boardM = wood('#c9955f', '#8a5a38', 0.16);
+    for (const sg of M.SIGNS) { const o = signpost(postM, boardM); o.position.set(sg.x, M.heightAt(sg.x, sg.z), sg.z); o.rotation.y = sg.yaw; signs.add(o); M.addSolid({ x: sg.x, z: sg.z, r: 0.45 }); }
+    root.add(mergeByMaterial(signs));
+  }
   try {
     // the plaza's lamp posts (city.glb), along the town's lanes and at the gatehouse
     const city = await lampP, lamp = city.get('lamp');
@@ -254,12 +335,42 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   onProgress?.(0.9);
   return {
     view, w, doors,
-    tick(dt) { wheel.rotation.x -= dt * 0.6; },
+    tick(dt) { wheel.rotation.x -= dt * 0.6; stake.userData.t = (stake.userData.t ?? 0) + dt; const p = stake.getObjectByName('pennant'); if (p) p.rotation.y = Math.sin(stake.userData.t * 2.3) * 0.25; },
+    stakeAt(where) {
+      // 'edge': hammered in by the north-west stone (04 S00); 'centre': moved onto the centre stone (S06's sighting)
+      const a = -Math.PI * 0.75, x = where === 'centre' ? M.RING.x + 0.9 : M.RING.x + Math.sin(a) * (M.RING.r + 0.8), z = where === 'centre' ? M.RING.z + 0.4 : M.RING.z + Math.cos(a) * (M.RING.r + 0.8);
+      stake.position.set(x, M.heightAt(x, z), z); stake.rotation.y = where === 'centre' ? 0.6 : a;
+    },
   };
 }
 
 /** the farmhouse model's porch looks along +z, as a building's rot 0 does: no extra turn */
 const HOUSE_TURN = 0;
+
+/** One draw per material: every mesh under `g` baked into g's own frame and merged with the others that share its material
+ *  (the covered bridge was 31 draws, the mill wheel 27; 23 §3's route budget is 350 in all). g keeps its transform. */
+function mergeByMaterial<T extends Group>(g: T, shadow = true): T {
+  g.updateMatrixWorld(true);
+  const inv = new Matrix4().copy(g.matrixWorld).invert(), rel = new Matrix4();
+  const buckets = new Map<Material, BufferGeometry[]>(), old: Mesh[] = [];
+  g.traverse((o) => {
+    const m = o as Mesh;
+    if (!m.isMesh || Array.isArray(m.material)) return;
+    const geo = m.geometry.clone().applyMatrix4(rel.multiplyMatrices(inv, m.matrixWorld));
+    (buckets.get(m.material) ?? buckets.set(m.material, []).get(m.material)!).push(geo);
+    old.push(m);
+  });
+  for (const m of old) { m.removeFromParent(); m.geometry.dispose(); }
+  for (const [mat, geos] of buckets) {
+    const merged = mergeGeometries(geos, false);
+    for (const x of geos) x.dispose();
+    if (!merged) continue;
+    const mesh = new Mesh(merged, mat);
+    mesh.castShadow = mesh.receiveShadow = shadow;
+    g.add(mesh);
+  }
+  return g;
+}
 
 /** recolour a farmhouse copy's roof (props.ts classifies the 'Grey' material's pieces: part 0 is the roof) */
 function roofTint(obj: Object3D, col: string) {
@@ -293,8 +404,7 @@ function millWheel() {
     p.position.set(0, Math.sin(a) * (R - 0.35), Math.cos(a) * (R - 0.35)); p.rotation.x = -a; g.add(p);
     const sp = new Mesh(new BoxGeometry(0.12, 0.12, R * 2 - 0.2), mat); sp.rotation.x = a; g.add(sp);
   }
-  g.traverse((o) => { (o as Mesh).castShadow = (o as Mesh).receiveShadow = true; });
-  return g;
+  return mergeByMaterial(g);
 }
 
 function jetty() {
@@ -305,8 +415,7 @@ function jetty() {
   for (let x = J.x0 + 1; x <= J.x1; x += 3) for (const z of [J.z0 + 0.2, J.z1 - 0.2]) {
     const p = new Mesh(new CylinderGeometry(0.16, 0.18, 2.4, 8), post); p.position.set(x, M.DECK_Y - 0.6, z); g.add(p);
   }
-  g.traverse((o) => { (o as Mesh).castShadow = (o as Mesh).receiveShadow = true; });
-  return g;
+  return mergeByMaterial(g);
 }
 
 /** Kingpost Bridge: a covered timber bridge over the Wend, barred at its west end (Region v1 opens it) */
@@ -329,18 +438,67 @@ function coveredBridge() {
   const barM = new MeshStandardNodeMaterial({ roughness: 0.7, metalness: 0 }); barM.colorNode = hex('#3e5b3a');
   const bar = new Mesh(new BoxGeometry(0.3, 0.3, W + 0.6), barM); bar.position.set(B.x0 + 0.6, 1.1, B.z); g.add(bar);
   for (const s of [-1, 1]) { const p = new Mesh(new BoxGeometry(0.35, 1.6, 0.35), postM); p.position.set(B.x0 + 0.6, 0.8, B.z + s * (B.hw + 0.3)); g.add(p); }
-  g.traverse((o) => { (o as Mesh).castShadow = (o as Mesh).receiveShadow = true; });
+  return mergeByMaterial(g);
+}
+
+/** The Old Ring (SP1): twelve standing stones in four arcs, aisles to the quarters, a low centre stone; and the Ringbarrow's door
+ *  in the east face of its mound (lintel and two uprights, a dark way in). One stone material: the whole set is one draw (and
+ *  the doorway's dark, one more). */
+function oldRing(R: World['R']) {
+  const g = new Group(); g.name = 'old-ring';
+  const stone = new MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
+  const n1 = mx_noise_float(vec3(positionWorld.mul(1.1))).mul(0.5).add(0.5), n2 = mx_fractal_noise_float(vec3(positionWorld.mul(3.3)), 2, 2, 0.5).mul(0.5).add(0.5);
+  // weathered grey, lichen in patches toward the foot
+  const foot = float(1).sub(smoothstep(0.3, 1.8, positionWorld.y.sub(M.heightAt(M.RING.x, M.RING.z))));
+  stone.colorNode = mix(mix(hex('#77767f'), hex('#a9a39a'), n1), hex('#6f8a4c'), smoothstep(0.55, 0.8, n2).mul(foot.mul(0.5).add(0.15)));
+  const add = (m: Mesh, x: number, z: number, lift: number, yaw: number, tiltX = 0, tiltZ = 0) => {
+    m.position.set(x, M.heightAt(x, z) + lift, z); m.rotation.set(tiltX, yaw, tiltZ); g.add(m);
+  };
+  const { x: cx, z: cz, r } = M.RING;
+  for (let q = 0; q < 4; q++) for (let k = 0; k < 3; k++) {
+    const a = q * (Math.PI / 2) + Math.PI / 12 + ((k + 0.5) / 3) * (Math.PI / 3) + R.range(-0.04, 0.04);
+    const h = R.range(2.1, 3.1), slab = new CylinderGeometry(0.34, 0.5, h, 5, 1);
+    slab.scale(1.25, 1, 0.62);
+    const x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r;
+    add(new Mesh(slab, stone), x, z, h / 2 - 0.35, a + Math.PI / 2, R.range(-0.06, 0.06), R.range(-0.08, 0.08));
+    M.addSolid({ x, z, r: 0.6 });
+  }
+  const centre = new BoxGeometry(1.7, 0.7, 1.15);
+  add(new Mesh(centre, stone), cx, cz, 0.2, 0.5);
+  M.addSolid({ x: cx, z: cz, r: 0.95 });
+  // the barrow door, facing east down its lane
+  const dx = M.BARROW.x + M.BARROW.r - 1.2, dz = M.BARROW.z;
+  for (const s of [-1, 1]) { add(new Mesh(new BoxGeometry(0.55, 2.2, 0.6), stone), dx, dz + s * 0.95, 0.9, 0, 0, s * 0.03); M.addBox({ x: dx, z: dz + s * 0.95, hx: 0.3, hz: 0.32, rot: 0 }); }
+  add(new Mesh(new BoxGeometry(0.75, 0.5, 2.8), stone), dx, dz, 2.15, 0.02);
+  const merged = mergeByMaterial(g);
+  const darkM = new MeshStandardNodeMaterial({ roughness: 1, metalness: 0 }); darkM.colorNode = hex('#0b0d10');
+  const dark = new Mesh(new PlaneGeometry(1.4, 2.0), darkM);
+  dark.position.set(dx - 0.25, M.heightAt(dx, dz) + 0.85, dz); dark.rotation.y = Math.PI / 2;
+  merged.add(dark);
+  M.addBox({ x: dx - 0.4, z: dz, hx: 0.3, hz: 0.7, rot: 0 });
+  return merged;
+}
+
+/** The Stakehold's claim stake (04 §1.4 claimStake): a 1.1 m iron stake with a 0.30 x 0.20 m orange pennant, scaled up a little
+ *  to read at the battle's size; story.ts says where it stands */
+function claimStake() {
+  const g = new Group(); g.name = 'claim-stake';
+  const iron = new MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0.6 }); iron.colorNode = hex('#3a3b40');
+  const cloth = new MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, side: DoubleSide }); cloth.colorNode = hex('#e8742a');
+  const rod = new Mesh(new CylinderGeometry(0.035, 0.03, 1.5, 6), iron); rod.position.y = 0.7; g.add(rod);
+  const pen = new Group(); pen.name = 'pennant'; pen.position.y = 1.32; g.add(pen);
+  const flag = new Mesh(new PlaneGeometry(0.46, 0.3), cloth); flag.position.x = 0.24; pen.add(flag);
+  g.traverse((o) => { (o as Mesh).castShadow = true; });
   return g;
 }
 
 /** the weir across the Wend, with its foam */
 /** a signpost: a post and a board with a darker rim, its face toward +z */
-function signpost() {
-  const g = new Group(), post = wood('#6b4a30', '#3e2a1a', 0.5), board = wood('#c9955f', '#8a5a38', 0.16);
+function signpost(post: Material, board: Material) {
+  const g = new Group();
   const p = new Mesh(new BoxGeometry(0.16, 1.35, 0.16), post); p.position.y = 0.67; g.add(p);
   const rim = new Mesh(new BoxGeometry(1.36, 0.78, 0.1), post); rim.position.set(0, 1.18, 0.02); g.add(rim);
   const b = new Mesh(new BoxGeometry(1.24, 0.66, 0.12), board); b.position.set(0, 1.18, 0.03); g.add(b);
-  g.traverse((o) => { (o as Mesh).castShadow = (o as Mesh).receiveShadow = true; });
   return g;
 }
 

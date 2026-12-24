@@ -12,5 +12,7 @@ declare global {
     ADVUI?: any;
     /** while an adventure fight loads and runs: the trainer each side shows (src/battle/trainer.ts trainerFor); '' for none */
     ADV_TRAINERS?: { you: string; foe: string } | null;
+    /** public/ui/touch.js: on once the screen is touched; sx / sy its left stick, h its buttons by pad name */
+    TOUCH?: { on: boolean; sx: number; sy: number; h: Record<string, boolean> };
   }
 }

@@ -41,6 +41,23 @@ export const ROUTE: number[][] = [[-1, 54], [1, 30], [7, 6], [4, -24], [-2, -52]
 export const ROUTE_HW = 15;
 /** Kingpost's bridge yard at the route's head */
 export const YARD = { x0: -26, x1: 31, z0: -130, z1: -96 };
+/** Shepherd's Spur (R02, 03 §4.2): from Brambleford's north-west stile up the grazing ridge to the Old Ring on the spur top, then
+ *  down to the west end of Kingpost's yard. A loop with Wend Meadows (01 §6.2: no dead ends) */
+export const SPUR: number[][] = [[-30, 52], [-44, 32], [-58, 10], [-68, -12], [-74, -34], [-70, -58], [-56, -86], [-36, -106], [-22, -112]];
+export const SPUR_HW = 10;
+/** the Old Ring (SP1): twelve standing stones round a centre stone, aisles to the four quarters */
+export const RING = { x: -90, z: -40, r: 9 };
+/** the Ringbarrow's mound (D01's door, sealed by Warden order; the cave itself is the next build) and the lane to its door */
+export const BARROW = { x: -95, z: -17, r: 7.5, h: 3.4 };
+export const BARROW_LANE: number[][] = [[-67, -14], [-84, -17]];
+/** Moray's bothy, the Spur's heal point (04 S05) */
+export const BOTHY = { x: -49, z: -63 };
+/** the stile wall across the Spur's foot, where Moray's Arcanine sleeps until you have a partner (04 S02) */
+export const STILE = { z: 43, x0: -48, x1: -22, gap: [-38, -33] as [number, number], dog: { x: -35.5, z: 43.6 } };
+/** the Spur's sheepfolds: round dry-stone walls outside the walk, a gap (the angle it faces) toward the path */
+export const FOLDS: (Circle & { gap: number })[] = [{ x: -45, z: 9, r: 4.2, gap: -1.9 }, { x: -83, z: -67, r: 5, gap: 1.2 }];
+/** the stile wall halfway up (Pip's toll), across the walk with a gap */
+export const STILE2 = { z: -24, x0: -83, x1: -59, gap: [-73, -69] as [number, number] };
 /** the mill jetty, out over the river (its deck stands on posts at DECK_Y) */
 export const JETTY = { x0: 29, x1: 45, z0: 86.5, z1: 89.5 };
 export const DECK_Y = 0.42;
@@ -59,15 +76,21 @@ export const PATHS: { pts: number[][]; w: number }[] = [
   { pts: [[-4, 80], [-10, 96], [-12, 104]], w: 1.6 },                    // down to the shore
   { pts: [[6, -110], [-2, -112], [-8, -108]], w: 1.8 },                  // the yard to the pen
   { pts: [[6, -112], [14, -116]], w: 1.8 },                              // the yard to the gatehouse
+  { pts: [[-12, 72], [-24, 60], [-30, 52]], w: 1.6 },                    // the green to the Spur's stile
+  { pts: SPUR.slice(0, 5).concat([[-79, -40]]), w: 1.5 },                 // up the Spur to the ring's east aisle
+  { pts: [[-74, -40], [-70, -58], [-56, -86], [-36, -106], [-22, -112]], w: 1.5 },   // down to the yard
+  { pts: [[-68, -62], [-55, -63]], w: 1.4 },                             // the bothy's door
+  { pts: BARROW_LANE, w: 1.2 },                                          // the barrow's lane
 ];
 export const GREEN: Circle = { x: -4, z: 80, r: 9 };
 
-/** tall grass on the route (where wild Pokemon are met) */
-export const GRASS: Circle[] = [
-  { x: -8, z: 30, r: 6.5 }, { x: 15, z: -6, r: 7 }, { x: -10, z: -38, r: 7.5 }, { x: 12, z: -60, r: 6 }, { x: -12, z: -84, r: 6 },
+/** tall grass on the routes (where wild Pokemon are met), with the route whose table it rolls */
+export const GRASS: (Circle & { zone: 'R01' | 'R02' })[] = [
+  { x: -8, z: 30, r: 6.5, zone: 'R01' }, { x: 15, z: -6, r: 7, zone: 'R01' }, { x: -10, z: -38, r: 7.5, zone: 'R01' }, { x: 12, z: -60, r: 6, zone: 'R01' }, { x: -12, z: -84, r: 6, zone: 'R01' },
+  { x: -49, z: 22, r: 6, zone: 'R02' }, { x: -63, z: -2, r: 6.5, zone: 'R02' }, { x: -70, z: -47, r: 5.5, zone: 'R02' }, { x: -62, z: -76, r: 6, zone: 'R02' }, { x: -40, z: -100, r: 5, zone: 'R02' },
 ];
 
-export type BuildingKind = 'house' | 'mill' | 'barn' | 'centre' | 'gatehouse' | 'coop';
+export type BuildingKind = 'house' | 'mill' | 'barn' | 'centre' | 'gatehouse' | 'coop' | 'bothy';
 export interface Building { id: string; kind: BuildingKind; x: number; z: number; rot: number; s: number; tint?: string }
 /** rot: the way its door faces (0 = +z, south) */
 export const BUILDINGS: Building[] = [
@@ -83,6 +106,7 @@ export const BUILDINGS: Building[] = [
   { id: 'h7', kind: 'house', x: 23, z: 97, rot: -0.5, s: 1.8 },
   { id: 'coop', kind: 'coop', x: -40, z: 57, rot: 0.6, s: 2.0 },
   { id: 'gate', kind: 'gatehouse', x: 21, z: -119, rot: -Math.PI / 2, s: 2.4 },
+  { id: 'bothy', kind: 'bothy', x: -49, z: -63, rot: -Math.PI / 2, s: 1.5 },
 ];
 /** Kingpost's covered bridge over the Wend (barred until the first badge) */
 export const BRIDGE = { x0: 28, x1: 50, z: -110, hw: 2.6 };
@@ -98,9 +122,28 @@ export const SPOTS: Record<string, XZ & { yaw: number }> = {
   hob: { x: -22, z: 71, yaw: -1.2 },
   wynn: { x: 42.5, z: 88, yaw: -Math.PI / 2 },
   tamsin: { x: 4, z: -108, yaw: 0.5 },
-  ivy: { x: 9, z: -88, yaw: 0.1 },
+  ivy: { x: 9, z: -88, yaw: -0.35 },
+  // R01's other two (12 §3.6): Cass at the weir facing the bank path, Tam by the ford sign
+  cass: { x: 14, z: -30, yaw: -1.45 },
+  tam: { x: 8, z: 26, yaw: -0.5 },
+  // R02: Ellis by the first sheepfold, Pip at the stile wall, Bryony on the spur top; Moray at his bothy
+  ellis: { x: -51, z: 7, yaw: -1.2 },
+  pip: { x: -66.5, z: -20.5, yaw: 0.1 },
+  bryony: { x: -66, z: -56, yaw: 2.6 },
+  moray: { x: -56, z: -61, yaw: -1.6 },
+  // the Old Ring's rite (04 S06): Tamsin at the north aisle, Juno at the west, Wynn watching from outside the stones
+  'tamsin@ring': { x: -90, z: -50, yaw: 0 },
+  'juno@ring': { x: -100, z: -40, yaw: Math.PI / 2 },
+  'wynn@ring': { x: -79, z: -30, yaw: -2.3 },
+  'player@ring': { x: -80, z: -40, yaw: -Math.PI / 2 },
+  // Juno comes up the yard from the Spur's end while Tamsin talks (S04 step 3)
+  'juno@yard': { x: 8, z: -103, yaw: -2.2 },
+  breck: { x: -90, z: -66, yaw: 0 },
+  dog: { x: STILE.dog.x, z: STILE.dog.z, yaw: Math.PI / 2 },
+  'dog@bothy': { x: -55.5, z: -67, yaw: -2.2 },
   heal: { x: -6, z: 70.5, yaw: Math.PI },
   blackout: { x: -6, z: 70.5, yaw: Math.PI },
+  'blackout@bothy': { x: -58.5, z: -62, yaw: Math.PI / 2 },
 };
 /** the partners in the pen, each on its spot */
 export const PARTNERS = ['vulpix', 'psyduck', 'oddish', 'eevee', 'machop', 'gastly'];
@@ -112,6 +155,10 @@ export const SIGNS: Sign[] = [
   { x: -1.5, z: -99, yaw: 0.4, title: 'Kingpost Bridge', text: 'KINGPOST BRIDGE. Warden gatehouse. No ring, no road.' },
   { x: -13, z: 66, yaw: 0, title: 'Brambleford Centre', text: 'BRAMBLEFORD CENTRE. Rest for walkers and their partners.' },
   { x: -20, z: 82, yaw: 0.9, title: 'Brambleford', text: 'BRAMBLEFORD. Mill town on the Wend. Mind the geese.' },
+  { x: 13, z: 28, yaw: -0.9, title: 'The ford', text: 'THE FORD. Shallow crossing to the east bank when the Wend runs low. Not today.' },
+  { x: -26, z: 46, yaw: -0.6, title: 'Shepherd\u2019s Spur', text: 'SHEPHERD\u2019S SPUR. Up the grazing ridge to the <k>Old Ring</k>. Close the stiles behind you.' },
+  { x: -79, z: -46, yaw: -1.0, title: 'The Old Ring', text: 'THE OLD RING. Two walk in, and the ring keeps both. Kept by M. Dunlin, Ring Keeper.' },
+  { x: -27, z: -104, yaw: -2.1, title: 'Shepherd\u2019s Spur', text: 'SHEPHERD\u2019S SPUR. The Old Ring and Moray\u2019s bothy, up the hill. Brambleford by the stile.' },
 ];
 
 // ---------------------------------------------------------------- shapes ----------------------------------------------------------------
@@ -121,6 +168,13 @@ export function sdWalk(x: number, z: number) {
   d = Math.min(d, lineDist(x, z, ROUTE) - ROUTE_HW);
   d = Math.min(d, sdBox(x, z, (YARD.x0 + YARD.x1) / 2, (YARD.z0 + YARD.z1) / 2, (YARD.x1 - YARD.x0) / 2, (YARD.z1 - YARD.z0) / 2));
   d = Math.min(d, sdBox(x, z, (JETTY.x0 + JETTY.x1) / 2, (JETTY.z0 + JETTY.z1) / 2, (JETTY.x1 - JETTY.x0) / 2, (JETTY.z1 - JETTY.z0) / 2));
+  // Shepherd's Spur, the Old Ring's flat top, the lane to the barrow door, the bothy's yard
+  if (x < 0) {
+    d = Math.min(d, lineDist(x, z, SPUR) - SPUR_HW);
+    d = Math.min(d, Math.hypot(x - RING.x, z - RING.z) - (RING.r + 6));
+    d = Math.min(d, lineDist(x, z, BARROW_LANE) - 4);
+    d = Math.min(d, Math.hypot(x - (BOTHY.x - 6), z - BOTHY.z) - 6);
+  }
   // the bank: nobody walks into the river but on the jetty
   const bank = RIVER_X - 4.5 - x;
   const onJetty = sdBox(x, z, (JETTY.x0 + JETTY.x1) / 2, (JETTY.z0 + JETTY.z1) / 2, (JETTY.x1 - JETTY.x0) / 2, (JETTY.z1 - JETTY.z0) / 2) < 0.3;
@@ -147,10 +201,14 @@ export function front(b: Building, k: number): XZ { return { x: b.x + Math.sin(b
 export function heightAt(x: number, z: number) {
   const out = sdWalk(x, z);
   let h = vnoise(x * 0.06, z * 0.06) * 0.25;
-  // hills climb away from the walk, but never toward the river
-  const westK = smooth(24, 4, x);
-  h += smooth(1, 26, out) * (5 + 4 * fbm2(x * 0.035, z * 0.035)) * westK;
+  // hills climb away from the walk, but never toward the river; round the Old Ring they stay low, so the spur top is open
+  const westK = smooth(24, 4, x), dRing = Math.hypot(x - RING.x, z - RING.z), open = 0.35 + 0.65 * smooth(28, 70, dRing);
+  h += smooth(1, 26, out) * (5 + 4 * fbm2(x * 0.035, z * 0.035)) * westK * open;
   h += smooth(-0.5, 2.5, out) * 0.35 * westK;
+  // Shepherd's Spur climbs ~7 m to the ring (03: 8 -> 30 -> 18 m, compressed as the battle's scale is), and the barrow's mound
+  h += 7 * smooth(95, 18, dRing);
+  const dB = Math.hypot(x - BARROW.x, z - BARROW.z);
+  if (dB < BARROW.r) h += BARROW.h * Math.cos((dB / BARROW.r) * Math.PI / 2) ** 1.2;
   // the riverbed and the sea
   const w = sdWater(x, z);
   h = h * smooth(-1, 6, w) - smooth(4, -2.5, w) * 1.5;
@@ -210,7 +268,11 @@ export function moveWalker(p: XZ, dx: number, dz: number, r: number, extra: Circ
 /** which place a point is in (the HUD's location pennant) */
 export function placeAt(x: number, z: number) {
   if (z > TOWN.z0 - 2) return { id: 'T01', name: 'Brambleford' };
+  if (Math.hypot(x - RING.x, z - RING.z) < RING.r + 8) return { id: 'R02', name: 'The Old Ring' };
+  if (x < YARD.x0 - 1 && (lineDist(x, z, SPUR) < SPUR_HW + 2 || x < -60)) return { id: 'R02', name: 'Shepherd\u2019s Spur' };
   if (z < YARD.z1 + 4) return { id: 'R01', name: 'Kingpost Bridge' };
   return { id: 'R01', name: 'Wend Meadows' };
 }
-export const inGrass = (x: number, z: number) => GRASS.some((g) => Math.hypot(x - g.x, z - g.z) < g.r - 0.4);
+/** the tall-grass patch a point is in (its route's table), or null */
+export const grassAt = (x: number, z: number) => GRASS.find((g) => Math.hypot(x - g.x, z - g.z) < g.r - 0.4) ?? null;
+export const inGrass = (x: number, z: number) => !!grassAt(x, z);

@@ -1,23 +1,22 @@
-import { Box3, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, MeshStandardNodeMaterial, type Material } from 'three/webgpu';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import type { Prop } from './props';
+import { Box3, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, MeshStandardNodeMaterial, type BufferGeometry, type Material } from 'three/webgpu';
+import { loadPack, markShared, type Prop } from './props';
 
 /* Pre-baked asset packs (tools/bake-city.mjs, tools/bake-arena-props.mjs): one root node per asset named "prop_<name>", geometry already
    in metres with the footprint centred and the base on y = 0 (kit pieces keep their own pivots). Materials keep the pack's textures;
    `tune` lets an arena regrade them (warm tint, emissive windows ...). The result is a Prop map, so props.ts' instanceProps /
-   propObject and kit.ts' ownCopy / solids work on it unchanged. */
+   propObject and kit.ts' ownCopy / solids work on it unchanged. A pack is parsed once a session (props.ts loadPack, perf-audit
+   P12): its geometries and textures are shared by every arena built from it, the materials are each build's own. */
 export type AssetTune = (mat: MeshStandardNodeMaterial, source: MeshStandardMaterial, asset: string) => Material | void;
 
-export async function loadAssets(url: string, tune?: AssetTune): Promise<Map<string, Prop>> {
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
-  const mats = new Map<Material, Material>();
-  const out = new Map<string, Prop>();
-  for (const root of gltf.scene.children) {
+type PackAsset = { name: string; parts: { geometry: BufferGeometry; src: MeshStandardMaterial }[]; box: Box3 };
+const assetPacks = new Map<string, Promise<PackAsset[]>>();
+function parseAssets(scene: Group): PackAsset[] {
+  const out: PackAsset[] = [];
+  for (const root of scene.children) {
     const name = root.name.replace(/^prop_/, '');
     root.updateMatrixWorld(true);
     const inv = new Matrix4().copy(root.matrixWorld).invert();
-    const parts: Prop['parts'] = [];
+    const parts: PackAsset['parts'] = [];
     const box = new Box3();
     root.traverse((o) => {
       const mesh = o as Mesh;
@@ -26,6 +25,20 @@ export async function loadAssets(url: string, tune?: AssetTune): Promise<Map<str
       geometry.computeBoundingBox();
       box.union(geometry.boundingBox!);
       const src = mesh.material as MeshStandardMaterial;
+      markShared(geometry, src.map, src.normalMap, src.emissiveMap);
+      parts.push({ geometry, src });
+    });
+    out.push({ name, parts, box });
+  }
+  return out;
+}
+
+export async function loadAssets(url: string, tune?: AssetTune): Promise<Map<string, Prop>> {
+  const pack = await loadPack(assetPacks, url, parseAssets);
+  const mats = new Map<Material, Material>();
+  const out = new Map<string, Prop>();
+  for (const pa of pack) {
+    const parts = pa.parts.map(({ geometry, src }) => {
       let material = mats.get(src);
       if (!material) {
         const nm = new MeshStandardNodeMaterial({
@@ -33,12 +46,12 @@ export async function loadAssets(url: string, tune?: AssetTune): Promise<Map<str
           emissiveIntensity: src.emissiveIntensity, side: src.side, transparent: src.transparent, opacity: src.opacity, alphaTest: src.alphaTest, vertexColors: src.vertexColors,
         });
         nm.name = src.name;
-        material = tune?.(nm, src, name) ?? nm;
+        material = tune?.(nm, src, pa.name) ?? nm;
         mats.set(src, material);
       }
-      parts.push({ geometry, material });
+      return { geometry, material };
     });
-    out.set(name, { name, parts, box });
+    out.set(pa.name, { name: pa.name, parts, box: pa.box.clone() });
   }
   return out;
 }

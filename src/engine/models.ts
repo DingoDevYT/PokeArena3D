@@ -5,7 +5,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { procClips } from './anim/procRig';
 import { autoRig, hasSkeleton, hideEffectMeshes, type Arch } from './anim/autoRig';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { loadGameFreakClips } from './anim/gameFreakClips';
+import { bindGameFreakClips, fetchGameFreakClips } from './anim/gameFreakClips';
+import { INDEX_CACHE, quiet, withTimeout } from './timeout';
 import { borrowClips } from './anim/borrow';
 import { fxFor } from './fxmat';
 import { AnimationController } from './anim/AnimationController';
@@ -74,9 +75,20 @@ const P3D_USE_HOME = new Set(['metagross', 'kyogre', 'elgyem']);
 // HOME rigs whose look is all shader (Spiritomb's vortex covers it) or whose colour lives in HOME shader parameters the rip
 // lost (Magnezone: its body texture is empty, so it came out solid black - tools/home-empty-scan.mjs): keep the Pokemon-3D-api model
 const HOME_SKIP = new Set(['spiritomb', 'magnezone']);
+/** a small JSON file, which a stall can't hold (bug-audit B06) */
+const fetchJson = <T>(url: string, init?: RequestInit) => withTimeout((async () => {
+  const r = await fetch(url, init);
+  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+  return (await r.json()) as T;
+})(), 30000, url);
+
 export async function loadSvIndex() {
+  // the three indexes download together (perf-audit P5: they gate the boot), revalidated by ETag in production rather than
+  // fetched whole every boot; each is applied in order below, a missing one just leaves its models out
+  const get = <T>(path: string) => quiet(fetchJson<T>(`${BASE}models/${path}`, { cache: INDEX_CACHE }));
+  const svP = get<{ base: Record<string, string> }>('sv/index.json'), p3dP = get<{ files: Record<string, { clips?: number }> }>('p3d/index.json'), homeP = get<string[]>('home/index.json');
   try {
-    const j = (await (await fetch(`${BASE}models/sv/index.json`, { cache: 'no-store' })).json()) as { base: Record<string, string> };
+    const j = await svP;
     // SV conversions whose baked colours came out wrong (lost Trinity layer tints: Krabby tan, Voltorb orange, Grimer grey...)
     // use the HOME rip instead, checked side by side against the official renders (lab.html?compare, 2026-12-21)
     for (const s of SPECIES) { const f = j.base[String(+s.dex)]; if (f && !/[?&]nosv/.test(location.search) && !SV_USE_HOME.has(s.id)) s.sv = f; }
@@ -84,13 +96,13 @@ export async function loadSvIndex() {
   // fallback for species the SV packs don't cover: Pokemon-3D-api models that ship a full Trinity clip set (models/p3d)
   let p3d: Record<string, { clips?: number }> = {};
   try {
-    p3d = ((await (await fetch(`${BASE}models/p3d/index.json`, { cache: 'no-store' })).json()) as { files: typeof p3d }).files;
+    p3d = (await p3dP).files;
     for (const s of SPECIES) { const k = String(+s.dex); if (!s.sv && p3d[k]) s.p3d = k; }
   } catch { /* none */ }
   // the official HOME rip (tools/fetch-home.mjs: HOME rig, textures, and the species' OWN HOME clips - Idle, Roar,
   // Attack_Physical, Attack_Special) for every species without its own full clip set. `?nohome`: off.
   try {
-    const h = (await (await fetch(`${BASE}models/home/index.json`, { cache: 'no-store' })).json()) as string[];
+    const h = await homeP;
     // the sim only offers Mega Evolution to Megas whose model is baked (import-sim patch 'mega models')
     (window as unknown as { MEGA_MODELS: Set<string> }).MEGA_MODELS = new Set(Object.entries(megas as unknown as Record<string, [string, number]>).filter(([, [d]]) => h.includes(d)).map(([id]) => id));
     if (!/[?&]nohome/.test(location.search)) for (const s of SPECIES) {
@@ -145,9 +157,11 @@ const gltfCache = new Map<string, Promise<GLTF>>();
 
 function loadGltf(url: string) {
   let p = gltfCache.get(url);
-  if (!p) { p = loader.loadAsync(url); p.catch(() => gltfCache.delete(url)); gltfCache.set(url, p); }
+  // a stall rejects (each chunk that arrives restarts the clock), so a fight gets its doll stand-in instead of waiting forever
+  if (!p) { p = withTimeout((kick) => loader.loadAsync(url, kick), 30000, url); p.catch(() => gltfCache.delete(url)); gltfCache.set(url, p); }
   return p;
 }
+const loadTex = (url: string) => withTimeout((kick) => texLoader.loadAsync(url, kick), 30000, url);
 
 export interface SpeciesAsset { sp: Species; gltf: GLTF; clips: AnimationClip[] }
 const speciesCache = new Map<string, Promise<SpeciesAsset>>();
@@ -179,7 +193,7 @@ export function loadSpecies(id: string): Promise<SpeciesAsset> {
           if (!(o as Mesh).isMesh) return;
           for (const m of materials(o as Mesh) as MeshStandardMaterial[]) {
             if (!/^M_Flowery_/.test(m.name)) continue;
-            jobs.push(texLoader.loadAsync(`${BASE}models/flowery/${m.name}.png`).then((t) => {
+            jobs.push(loadTex(`${BASE}models/flowery/${m.name}.png`).then((t) => {
               t.colorSpace = SRGBColorSpace; t.flipY = false; t.anisotropy = 8;
               m.map = t; m.color.set(0xffffff); m.transparent = m.name === 'M_Flowery_Hair'; m.alphaTest = 0.4; m.needsUpdate = true;
             }));
@@ -195,9 +209,22 @@ export function loadSpecies(id: string): Promise<SpeciesAsset> {
       pinLoops(clips); liftLoops(g.scene, clips);
       return { sp, gltf: g, clips };
     }
-    const gltf = await loadGltf(`${BASE}models/${sp.dex}${sp.home ? '_home' : ''}.glb`);
+    // two network phases, not five (perf-audit P5): the model, its HOME binding and its clip files download together (the clips
+    // need the parsed scene only to bind), then the HOME textures the binding names
+    const glbUrl = `${BASE}models/${sp.dex}${sp.home ? '_home' : ''}.glb`, gltfP = loadGltf(glbUrl);
+    const bindP = sp.home ? quiet(fetchJson<Parameters<typeof applyHomeBinding>[1]>(`${BASE}models/${sp.dex}_home.json`)) : null;
+    // the walk / run / sleep clips: Game Freak data retargeted onto a HOME rig, a glTF of their own for the rest
+    const customP = sp.home && HOME_CUSTOM.has(sp.dex) ? fetchGameFreakClips(`${BASE}models/${sp.dex}_home_custom.json`).catch(() => null) : Promise.resolve(null);
+    const customGlbP = sp.home ? Promise.resolve([] as AnimationClip[]) : loadGltf(`${BASE}models/${sp.dex}_custom.glb`).then((g) => g.animations, () => [] as AnimationClip[]);
+    // HOME clips ship packed (tools/pack-clips.mjs, 8x smaller than the JSON)
+    const gfP = fetchGameFreakClips(`${BASE}models/${sp.dex}${sp.home ? '_home_gf.bin' : '_gf.json'}`).catch(() => null);
+    const gltf = await gltfP;
     if (!gltf.userData.prepared) {
       gltf.userData.prepared = true;
+      // a preparation that fails halfway must not stay cached as prepared: the next try parses the file afresh
+      try { await prepare(sp); } catch (e) { gltfCache.delete(glbUrl); throw e; }
+    }
+    async function prepare(sp: Species) {
       weldSeams(gltf.scene);
       if (sp.hide?.length) {
         const drop: Object3D[] = [];
@@ -205,7 +232,7 @@ export function loadSpecies(id: string): Promise<SpeciesAsset> {
         for (const o of drop) o.removeFromParent();
       }
       if (sp.home) {
-        await applyHomeBinding(gltf.scene, await (await fetch(`${BASE}models/${sp.dex}_home.json`)).json(), glowFor(sp));
+        await applyHomeBinding(gltf.scene, await bindP!, glowFor(sp));
         // CusAnimVis_ meshes are alternates Game Freak's clips switch on and off (no visibility tracks come through): left
         // all visible, aura shells, offset shells, closed eyes and second faces cover the body (Spiritomb, Magcargo,
         // Cofagrigus read as dark blobs). Keep the default variant.
@@ -227,11 +254,9 @@ export function loadSpecies(id: string): Promise<SpeciesAsset> {
       }
       else if (sp.textures) await applyHomeMaps(gltf.scene, sp.textures, false);
     }
-    const custom = sp.home
-      ? HOME_CUSTOM.has(sp.dex) ? await loadGameFreakClips(`${BASE}models/${sp.dex}_home_custom.json`, gltf.scene).catch(() => [] as AnimationClip[]) : []
-      : await loadGltf(`${BASE}models/${sp.dex}_custom.glb`).then((g) => g.animations, () => [] as AnimationClip[]);
-    // HOME clips ship packed (tools/pack-clips.mjs, 8x smaller than the JSON)
-    const gf = await loadGameFreakClips(`${BASE}models/${sp.dex}${sp.home ? '_home_gf.bin' : '_gf.json'}`, gltf.scene).catch(() => [] as AnimationClip[]);
+    const [customData, customGlb, gfData] = await Promise.all([customP, customGlbP, gfP]);
+    const custom = sp.home ? bindGameFreakClips(customData, gltf.scene) : customGlb;
+    const gf = bindGameFreakClips(gfData, gltf.scene);
     const far = farBones(gltf.scene);
     const extra = custom.map((c) => {
       const k = c.clone();

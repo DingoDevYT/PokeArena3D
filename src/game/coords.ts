@@ -5,7 +5,15 @@ import { Vector3 } from 'three/webgpu';
    px (hover, hop and dodge arcs: e.z) map the same way onto +Y. */
 export const PX = 40;
 let cx = 0, cy = 0;
-export function setArenaOrigin(ar: { w: number; h: number }) { cx = ar.w / 2; cy = ar.h / 2; }
+/** The origin the module-level wx / wz / sx / sy use: the arena of the battle on screen. Battle3D.attach() sets it from B.arena
+ *  (and the team builder's Stage from its own); an arena build never does, since one builds in the background while another
+ *  battle runs (bug-audit B20). */
+export function setArenaOrigin(ar: { w: number; h: number }) { if (ar && ar.w > 0 && ar.h > 0) { cx = ar.w / 2; cy = ar.h / 2; } }
+/** One arena's own sim px -> world m, whatever arena is on screen: what an arena build places its scenery with. */
+export function arenaCoords(ar: { w: number; h: number }) {
+  const ox = ar.w / 2, oy = ar.h / 2;
+  return { wx: (x: number) => (x - ox) / PX, wz: (y: number) => (y - oy) / PX };
+}
 export const wx = (x: number) => (x - cx) / PX;
 export const wz = (y: number) => (y - cy) / PX;
 export const sx = (x: number) => x * PX + cx;

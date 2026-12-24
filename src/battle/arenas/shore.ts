@@ -1,7 +1,8 @@
-import { Mesh, MeshStandardNodeMaterial, PlaneGeometry, SphereGeometry, type Node, type Scene } from 'three/webgpu';
+import { Mesh, MeshStandardNodeMaterial, PlaneGeometry, SphereGeometry, type Node } from 'three/webgpu';
 import { float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionWorld, sin, smoothstep, time, vec2, vec3 } from 'three/tsl';
 import { instanceProps, loadProps, type Placement } from '../../world/props';
 import { loadAssets } from '../../world/assets';
+import { quiet } from '../../engine/timeout';
 import { fbm } from '../../world/noise';
 import { chainModels, done, fog, hex, lift, lights, ownCopy, particles, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
 
@@ -10,8 +11,15 @@ import { chainModels, done, fog, hex, lift, lights, ownCopy, particles, pools, s
    Headlands of warm rock close the east, west and south; the fence is bleached boardwalk rail on the sim's wall line. */
 const SHORE = (x: number, hz: number) => -hz - 3.6 + 1.2 * Math.sin(x * 0.21) + 0.7 * Math.sin(x * 0.53 + 1.3); // shoreline z at x (metres)
 
-export async function buildShore(scene: Scene, ar: any): Promise<ArenaView> {
-  const w = world(scene, ar, 7311);
+export async function buildShore(ar: any): Promise<ArenaView> {
+  // every download starts now, before the terrain bake (perf-audit P5), and is awaited where it is used
+  const BASE = import.meta.env.BASE_URL;
+  const propsP = quiet(Promise.all([loadProps(`${BASE}world/props.glb`, 'shore'), loadProps(`${BASE}world/props-extra.glb`, 'shore')]));
+  const apP = quiet(loadAssets(`${BASE}world/arena-props.glb`, (m, _src, asset) => {
+    if (asset === 'stack_a' || asset === 'stack_b' || asset === 'stack_c') { m.color.setRGB(1.25, 1.05, 0.85); m.roughness = 0.95; }
+  }));
+  const campP = quiet(loadAssets(`${BASE}world/camp.glb`, (m, src) => { if (/sauce/.test(src.name)) m.emissiveNode = hex('#ff8a2a').mul(0.4); }));
+  const w = world(ar, 7311);
   const { HX, HZ, ponds, grassP, solid, root, R } = w;
 
   const heightAt = w.heightAt = (x: number, z: number) => {
@@ -22,7 +30,7 @@ export async function buildShore(scene: Scene, ar: any): Promise<ArenaView> {
     for (const p of ponds) h -= 0.3 * smooth(p.r + 0.5, p.r - 0.9, Math.hypot(x - p.x, z - p.z) + fbm(x * 0.6, z * 0.6) * 0.25);
     return h + lift(w, x, z);   // the sim's dunes and sandstone shelves (tools/make-arena.mjs)
   };
-  const sdBank = (x: number, z: number) => Math.min(...ponds.map((p) => Math.hypot(x - p.x, z - p.z) - p.r - 1.2), 99) + fbm(x * 0.8, z * 0.8) * 0.35;
+  const sdBank = (x: number, z: number) => { let d = 99; for (const p of ponds) d = Math.min(d, Math.hypot(x - p.x, z - p.z) - p.r - 1.2); return d + fbm(x * 0.8, z * 0.8) * 0.35; };
   const sdDune = (x: number, z: number) => HZ - 2 - z + fbm(x * 0.2, z * 0.2) * 2.4;   // beach grass creeps in along the south edge
 
   // ---------- light + sky: low warm sun over the water ----------
@@ -50,7 +58,7 @@ export async function buildShore(scene: Scene, ar: any): Promise<ArenaView> {
   const zShoreNode = (x: Node<'float'>) => x.mul(0.21).sin().mul(1.2).add(x.mul(0.53).add(1.3).sin().mul(0.7)).sub(HZ + 3.6);
   terrain(w, {
     height: heightAt, range: 4,
-    masks: (x, z) => [sdBank(x, z), sdDune(x, z), sdBox(x, z, HX, HZ)],
+    masks: [sdBank, sdDune, (x, z) => sdBox(x, z, HX, HZ)],
     shade: ({ xz, a, b, c, fine, soak }) => {
       const bank = a.add(fine);
       const low = mx_fractal_noise_float(vec3(xz.mul(0.15), 2), 3, 2, 0.5).mul(0.5).add(0.5);
@@ -114,7 +122,7 @@ export async function buildShore(scene: Scene, ar: any): Promise<ArenaView> {
   }, { rough: 0.12, y: -0.06 });
 
   // ---------- props: warm headland rock, twisted trees, driftwood, dune grass ----------
-  const props = new Map([...await loadProps(`${import.meta.env.BASE_URL}world/props.glb`, 'shore'), ...await loadProps(`${import.meta.env.BASE_URL}world/props-extra.glb`, 'shore')]);
+  const [propsA, propsB] = await propsP, props = new Map([...propsA, ...propsB]);
   const place: Placement[] = [], far: Placement[] = [];
   const P = (to: Placement[], name: string, x: number, z: number, s = 1, rot = R() * Math.PI * 2, tint?: number) => to.push({ name, x, z, rot, scale: sc(name, s), tint });
   const clearOf = (x: number, z: number, pad: number) => !solid.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + pad) && !ponds.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + pad + 0.6);
@@ -158,10 +166,7 @@ export async function buildShore(scene: Scene, ar: any): Promise<ArenaView> {
   { const g = instanceProps(props, far, heightAt); g.traverse((o) => { o.castShadow = false; }); root.add(g); }
 
   // ---------- palms, beach dressing, a campsite on the west headland ----------
-  const ap = await loadAssets(`${import.meta.env.BASE_URL}world/arena-props.glb`, (m, _src, asset) => {
-    if (asset === 'stack_a' || asset === 'stack_b' || asset === 'stack_c') { m.color.setRGB(1.25, 1.05, 0.85); m.roughness = 0.95; }
-  });
-  const camp = await loadAssets(`${import.meta.env.BASE_URL}world/camp.glb`, (m, src) => { if (/sauce/.test(src.name)) m.emissiveNode = hex('#ff8a2a').mul(0.4); });
+  const ap = await apP, camp = await campP;
   {
     const palms: Placement[] = [];
     for (let i = 0; i < 70; i++) {

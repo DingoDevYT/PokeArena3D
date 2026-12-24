@@ -1,7 +1,8 @@
-import { Group, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry, type Scene } from 'three/webgpu';
+import { Group, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry } from 'three/webgpu';
 import { float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionLocal, positionWorld, sin, smoothstep, time, vec2, vec3 } from 'three/tsl';
 import { instanceProps, loadProps, type Placement } from '../../world/props';
 import { loadAssets } from '../../world/assets';
+import { quiet } from '../../engine/timeout';
 import { fbm } from '../../world/noise';
 import { courtCorner, done, fog, hex, lift, lights, ownCopy, particles, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
 
@@ -9,8 +10,15 @@ import { courtCorner, done, fog, hex, lift, lights, ownCopy, particles, pools, s
    smoky red sky; basalt columns and black boulders are the cover, magma rocks break, hot springs are the puddles and dry
    scrub hides. Cracks in the floor glow faintly; embers rise and ash falls. Same fighting-floor rules as the Grove:
    the platform is dark but evenly lit and the lava stays outside the wall. */
-export async function buildCrater(scene: Scene, ar: any): Promise<ArenaView> {
-  const w = world(scene, ar, 4408);
+export async function buildCrater(ar: any): Promise<ArenaView> {
+  // every download starts now, before the terrain bake (perf-audit P5), and is awaited where it is used
+  const BASE = import.meta.env.BASE_URL;
+  const propsP = quiet(Promise.all([loadProps(`${BASE}world/props.glb`, 'ember'), loadProps(`${BASE}world/props-extra.glb`, 'ember')]));
+  const apP = quiet(loadAssets(`${BASE}world/arena-props.glb`, (m, _src, asset) => {
+    if (asset === 'basalt_column') { m.color.setRGB(0.07, 0.062, 0.09); m.roughness = 0.5; m.emissiveNode = hex('#ff5a14').mul(smoothstep(1.0, 0.0, positionLocal.y).mul(0.35)); }
+    else if (asset === 'obsidian_spikes') { m.color.setRGB(0.03, 0.028, 0.04); m.roughness = 0.3; m.metalness = 0.15; m.emissiveNode = hex('#ff6a1c').mul(smoothstep(0.8, 0.0, positionLocal.y).mul(0.6)); }
+  }));
+  const w = world(ar, 4408);
   const { HX, HZ, ponds, grassP, solid, root, R } = w;
   const LAVA_Y = -0.42;
 
@@ -24,7 +32,7 @@ export async function buildCrater(scene: Scene, ar: any): Promise<ArenaView> {
     for (const p of ponds) h -= 0.28 * smooth(p.r + 0.5, p.r - 0.9, Math.hypot(x - p.x, z - p.z) + fbm(x * 0.6, z * 0.6) * 0.25);
     return h + lift(w, x, z);   // the sim's raised basalt rim and its ramps (tools/make-arena.mjs)
   };
-  const sdBank = (x: number, z: number) => Math.min(...ponds.map((p) => Math.hypot(x - p.x, z - p.z) - p.r - 1.2), 99) + fbm(x * 0.8, z * 0.8) * 0.3;
+  const sdBank = (x: number, z: number) => { let d = 99; for (const p of ponds) d = Math.min(d, Math.hypot(x - p.x, z - p.z) - p.r - 1.2); return d + fbm(x * 0.8, z * 0.8) * 0.3; };
 
   // ---------- smoky red dusk ----------
   const haze = fog(w, '#7a3a2c', 45, 210);
@@ -42,7 +50,7 @@ export async function buildCrater(scene: Scene, ar: any): Promise<ArenaView> {
   // ---------- terrain: basalt, glowing fissures, ash ----------
   terrain(w, {
     height: heightAt, range: 4,
-    masks: (x, z) => [sdBank(x, z), 0, sdBox(x, z, HX, HZ)],
+    masks: [sdBank, null, (x, z) => sdBox(x, z, HX, HZ)],
     shade: ({ xz, a, c, fine, soak }) => {
       const bank = a.add(fine);
       const low = mx_fractal_noise_float(vec3(xz.mul(0.14), 2), 3, 2, 0.5).mul(0.5).add(0.5);
@@ -99,7 +107,7 @@ export async function buildCrater(scene: Scene, ar: any): Promise<ArenaView> {
   for (const p of ponds) particles(w, { count: 16, area: [p.r * 0.6, p.r * 0.6, 4.5], mode: 'rise', speed: 0.12, size: [1.2, 2.6], color: '#ffffff', opacity: 0.16, sway: 0.5, y0: 0.2, origin: [p.x, p.z] });
 
   // ---------- props ----------
-  const props = new Map([...await loadProps(`${import.meta.env.BASE_URL}world/props.glb`, 'ember'), ...await loadProps(`${import.meta.env.BASE_URL}world/props-extra.glb`, 'ember')]);
+  const [propsA, propsB] = await propsP, props = new Map([...propsA, ...propsB]);
   const place: Placement[] = [], far: Placement[] = [];
   const P = (to: Placement[], name: string, x: number, z: number, s = 1, rot = R() * Math.PI * 2, tint?: number) => to.push({ name, x, z, rot, scale: sc(name, s), tint });
   const clearOf = (x: number, z: number, pad: number) => !solid.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + pad) && !ponds.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + pad + 0.6);
@@ -134,10 +142,7 @@ export async function buildCrater(scene: Scene, ar: any): Promise<ArenaView> {
   { const g = instanceProps(props, far, heightAt); g.traverse((o) => { o.castShadow = false; }); root.add(g); }
 
   // ---------- gameplay cover ----------
-  const ap = await loadAssets(`${import.meta.env.BASE_URL}world/arena-props.glb`, (m, _src, asset) => {
-    if (asset === 'basalt_column') { m.color.setRGB(0.07, 0.062, 0.09); m.roughness = 0.5; m.emissiveNode = hex('#ff5a14').mul(smoothstep(1.0, 0.0, positionLocal.y).mul(0.35)); }
-    else if (asset === 'obsidian_spikes') { m.color.setRGB(0.03, 0.028, 0.04); m.roughness = 0.3; m.metalness = 0.15; m.emissiveNode = hex('#ff6a1c').mul(smoothstep(0.8, 0.0, positionLocal.y).mul(0.6)); }
-  });
+  const ap = await apP;
   solids(w, (o, _x, _z, r) => {
     if (o.prop === 'pillar') { // a cluster of basalt columns ringed with obsidian shards
       const g = new Group(), hs = [3.4, 2.4, 2.9, 1.9, 2.2];

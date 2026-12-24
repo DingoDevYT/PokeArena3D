@@ -1,13 +1,13 @@
 import { mix, mx_fractal_noise_float, mx_worley_noise_float, sin, smoothstep, time, vec3 } from 'three/tsl';
-import { Group, type Scene } from 'three/webgpu';
+import { Group } from 'three/webgpu';
 import { courtCorner, hex, particles, type ArenaView } from './kit';
 import { buildLgpe } from './lgpe';
 
 /* Power Plant: the generator hall of Let's Go's Power Plant (public/world/maps/plant.glb), partitions stripped so the whole
    floor is one fighting hall inside the original shell. Cold blue-white work lights, a dark control-room haze outside,
    sparks drifting off the machines. Generators are the cover, oil drums break, coolant spills soak, cable weeds hide. */
-export function buildPlant(scene: Scene, ar: any): Promise<ArenaView> {
-  return buildLgpe(scene, ar, {
+export function buildPlant(ar: any): Promise<ArenaView> {
+  return buildLgpe(ar, {
     id: 'plant', seed: 9102,
     fog: { color: '#0b1520', near: 70, far: 170 },
     light: { sky: '#c4dcff', ground: '#6f7f94', hemi: 1.5, sun: '#eaf3ff', sunI: 2.1, dir: [-0.35, 0.95, 0.4], ambient: 0.12 },

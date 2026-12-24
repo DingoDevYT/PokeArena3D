@@ -10,26 +10,53 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 export interface Placement { name: string; x: number; z: number; rot: number; scale: number; tint?: number }
 import { swayNode, withWind } from './wind';
+import { withTimeout } from '../engine/timeout';
 
 const hex = (h: string) => color(new Color(h));
 
 export interface Part { geometry: BufferGeometry; material: Material }
 export interface Prop { name: string; parts: Part[]; box: Box3 }
 
+/* Pack files (props.glb here, assets.ts' packs) are downloaded and parsed once a session (perf-audit P12: every arena build
+   fetched and re-parsed 3.7 + 1.9 MB, 100-250 ms of main thread, at each title-demo swap). Their geometries and textures are
+   shared by every arena built from them; each build makes its own materials (each arena grades them, and the near-lens mask
+   and the hit flash change them). kit.ts done().dispose leaves what is shared. */
+const SHARED = new WeakSet<object>();
+/** a cached pack's geometry, one of its buffers or textures: shared by arenas, never disposed with one */
+export const isShared = (o: object | null | undefined) => !!o && SHARED.has(o);
+export function markShared(g: BufferGeometry, ...textures: (Texture | null | undefined)[]) {
+  g.userData.shared = true; SHARED.add(g);
+  for (const a of Object.values(g.attributes)) SHARED.add(a);
+  if (g.index) SHARED.add(g.index);
+  for (const t of textures) if (t) SHARED.add(t);
+}
+const packLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);   // tools/slim-models.mjs: meshopt, lossless
+/** A pack's glTF, parsed by `parse` once per url and kept for the session. A stall rejects (each chunk that arrives restarts the
+ *  clock) into the arena's fallback floor (bug-audit B06); a failed pack is asked again next time. */
+export function loadPack<T>(cache: Map<string, Promise<T>>, url: string, parse: (scene: Group) => T): Promise<T> {
+  let p = cache.get(url);
+  if (!p) {
+    p = withTimeout((kick) => packLoader.loadAsync(url, kick), 30000, url).then((g) => parse(g.scene));
+    p.catch(() => cache.delete(url));
+    cache.set(url, p);
+  }
+  return p;
+}
+
 /* props.glb (art/quaternius/bake-world.mjs): one root node per prop, named after its source file.
    Each prop is flattened to (geometry baked in prop space, art-directed material) parts, ready to instance. */
 /** Art-direction variants of the same kit: each arena grades the shared materials toward its own palette. */
 export type Variant = 'grove' | 'shore' | 'ember' | 'snow' | 'plaza';
 
-export async function loadProps(url: string, variant: Variant = 'grove') {
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);   // tools/slim-models.mjs: meshopt, lossless
-  const shared = new Map<Material, Material>();
-  const props = new Map<string, Prop>();
-  for (const root of [...gltf.scene.children]) {
+type PackProp = { name: string; parts: { geometry: BufferGeometry; src: MeshStandardMaterial }[]; box: Box3 };
+const propPacks = new Map<string, Promise<PackProp[]>>();
+function parseProps(scene: Group): PackProp[] {
+  const out: PackProp[] = [];
+  for (const root of [...scene.children]) {
     root.updateMatrixWorld(true);
     const inv = new Matrix4().copy(root.matrixWorld).invert();
     const name = root.name.replace(/^prop_/, '');
-    const parts: Part[] = [];
+    const parts: PackProp['parts'] = [];
     root.traverse((o) => {
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
@@ -37,11 +64,7 @@ export async function loadProps(url: string, variant: Variant = 'grove') {
       const src = mesh.material as MeshStandardMaterial;
       if (isFoliage(src.name)) sphericalNormals(geometry);
       heightAttribute(geometry);
-      // Flat-coloured building materials are re-art-directed per prop; textured nature materials are shared.
-      const key = src.map ? src : undefined;
-      const material = (key && shared.get(key)) ?? artMaterial(src, name, variant);
-      if (key) shared.set(key, material);
-      parts.push({ geometry, material });
+      parts.push({ geometry, src });
     });
     // Pivot = footprint centre at the base, so instances rotate in place and sit on the ground.
     const box = new Box3();
@@ -49,8 +72,27 @@ export async function loadProps(url: string, variant: Variant = 'grove') {
     const c = box.getCenter(new Vector3());
     for (const p of parts) { p.geometry.translate(-c.x, -box.min.y, -c.z); p.geometry.computeBoundingBox(); }
     box.translate(new Vector3(-c.x, -box.min.y, -c.z));
-    if (name.startsWith('House')) for (const p of parts) if (p.material.name === 'Grey@art') classifyIslands(p.geometry, box.max.y);
-    props.set(name, { name, parts, box });
+    // the house's Grey (artMaterial names it Grey@art) is split into roof, trim, deck and footing
+    if (name.startsWith('House')) for (const p of parts) if (p.src.name === 'Grey') classifyIslands(p.geometry, box.max.y);
+    for (const p of parts) markShared(p.geometry, p.src.map, p.src.normalMap);
+    out.push({ name, parts, box });
+  }
+  return out;
+}
+
+export async function loadProps(url: string, variant: Variant = 'grove') {
+  const pack = await loadPack(propPacks, url, parseProps);
+  const shared = new Map<Material, Material>();
+  const props = new Map<string, Prop>();
+  for (const pp of pack) {
+    const parts = pp.parts.map(({ geometry, src }) => {
+      // Flat-coloured building materials are re-art-directed per prop; textured nature materials are shared.
+      const key = src.map ? src : undefined;
+      const material = (key && shared.get(key)) ?? artMaterial(src, pp.name, variant);
+      if (key) shared.set(key, material);
+      return { geometry, material };
+    });
+    props.set(pp.name, { name: pp.name, parts, box: pp.box.clone() });
   }
   return props;
 }

@@ -1,5 +1,5 @@
 import { Box3, Color, Group, LoopOnce, LoopRepeat, Vector3, type AnimationAction, type Bone, type Object3D, type SkinnedMesh } from 'three/webgpu';
-import { disposeModel, spawnModel, type Model } from '../engine/models';
+import { disposeModel, spawnModel, speciesById, type Model } from '../engine/models';
 import { setFade } from '../engine/toon';
 import { PX, hex, sx as simX, sy as simY, wx, wz } from '../game/coords';
 import { findBack, findHead, findMouth, type Anchor } from './anchor';
@@ -120,7 +120,10 @@ export class MonView {
   private async modelFor(i: number, m: Mon): Promise<Model> {
     let mod = this.models.get(i);
     if (!mod) {
-      mod = this.own(await spawnModel(m.sp.isMega ? m.sp.baseSpecies : m.sp.id));
+      // a model that won't load (missing from the deploy, a stalled request) fights as the doll stand-in, never as nothing:
+      // one failed body left the whole fight unready, so invisible (bug-audit B07)
+      const id = m.sp.isMega ? m.sp.baseSpecies : m.sp.id;
+      mod = this.own(await spawnModel(id).catch((e) => { console.warn('model', id, e); return spawnModel('missing:' + id, speciesById(id)?.height); }));
       mod.root.visible = false;
       this.root.add(mod.root);
       this.models.set(i, mod);

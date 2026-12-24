@@ -5,7 +5,9 @@ import { Portrait } from './portrait';
 /* The battle setup's team tiles: each Pokemon of both teams as a live head-cam (portrait.ts's shot, idling and blinking on
    its type's pastel), drawn straight onto the 3D canvas under tiles the overlay leaves clear. Models load on first ask and
    stay cached while the menu shows them; ones not drawn for a while are let go. */
-type Slot = { m?: Model; p: Promise<Model>; t: number; used: number };
+type Slot = { m?: Model; p: Promise<Model>; t: number; used: number; failed?: number };
+/** a model that failed to load is asked again after this long, not on the next frame (bug-audit B18: one request a frame) */
+const RETRY_MS = 15000;
 
 export class Lineup {
   private cam = new Portrait();
@@ -17,9 +19,10 @@ export class Lineup {
   draw(id: string, type: string, x: number, y: number, w: number, h: number, radius: number, mirror = false): boolean {
     const now = performance.now();
     let s = this.slots.get(id);
+    if (s?.failed !== undefined && now - s.failed > RETRY_MS) { this.slots.delete(id); s = undefined; }
     if (!s) {
       const ns: Slot = { p: spawnModel(id), t: now, used: now };
-      ns.p.then((m) => { ns.m = m; m.root.position.set(0, 0, 0); m.root.rotation.set(0, 0, 0); }, () => this.slots.delete(id));
+      ns.p.then((m) => { ns.m = m; m.root.position.set(0, 0, 0); m.root.rotation.set(0, 0, 0); }, (e) => { if (ns.failed === undefined) console.warn('model', id, e); ns.failed = performance.now(); });
       this.slots.set(id, (s = ns));
       this.evict(now);
     }
@@ -35,6 +38,6 @@ export class Lineup {
   /** forget models no tile has asked for in 20 s, so a long menu session doesn't hold every species ever shown (freed with
    *  their materials and textures: stopping the animation alone left the GPU textures of every team browsed past) */
   private evict(now: number) {
-    for (const [id, s] of this.slots) if (now - s.used > 20000 && s.m) { disposeModel(s.m); this.slots.delete(id); }
+    for (const [id, s] of this.slots) if (now - s.used > 20000 && (s.m || s.failed !== undefined)) { if (s.m) disposeModel(s.m); this.slots.delete(id); }
   }
 }

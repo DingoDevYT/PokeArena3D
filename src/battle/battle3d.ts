@@ -2,8 +2,8 @@ import { Group, Scene, Vector3, type Mesh, type MeshStandardMaterial, type NodeM
 import { vec3, vec4 } from 'three/tsl';
 import type { Renderer, View } from '../engine/renderer';
 import { Input, opts, pollLook, rawSticks } from '../game/input';
-import { PX, sx, sy, wx, wz } from '../game/coords';
-import { buildArena, type ArenaView } from './arena';
+import { PX, setArenaOrigin, sx, sy, wx, wz } from '../game/coords';
+import { buildArena, buildFallbackArena, type ArenaView } from './arena';
 import { TPSCamera } from './camera';
 import { MonView } from './mon';
 import { TrainerView, preloadTrainer, spawnTrainer, trainerFor } from './trainer';
@@ -13,6 +13,7 @@ import { Juice } from './juice';
 import { quadMaterial } from './fx/quads';
 import { groundY } from './terrain';
 import { loadSpecies, spawnModel } from '../engine/models';
+import { withTimeout } from '../engine/timeout';
 import { prepFade, setFade } from '../engine/toon';
 import { PERF, perf, perfSwitch, type PerfSwitch } from '../engine/perf';
 import { LENS } from '../world/lens';
@@ -21,10 +22,13 @@ import hurt from '../data/hurt.json';
 
 const touchOn = () => !!(window as unknown as { TOUCH?: { on: boolean } }).TOUCH?.on;
 
+/** One arena build in the registry: its sim arena id, the build (never rejects: a failure resolves to the fallback floor) */
+type ArenaSlot = { id: string; p: Promise<ArenaView>; failed: boolean };
+
 /* The 3D view of PokeArena's battle. The original game still runs everything else: its scenes call updateBattle and
    draw the HUD on the overlay canvas; this draws B underneath (src/r3d.ts wires the two together).
-   load(cfg)  - the arena cfg.arena names (rebuilt when it changes) + every model both teams can field, before the fight starts
-   attach()   - after startBattle: one view per side
+   load(cfg)  - builds the arena cfg.arena names (detached, kept by id) + every model both teams can field, before the fight starts
+   attach()   - after startBattle: shows the battle's own arena (B.arena), one view per side
    preUpdate  - before the sim reads INPUT: camera, and the player's input made camera-relative
    draw       - views follow B, then render */
 export class Battle3D {
@@ -45,8 +49,19 @@ export class Battle3D {
   ready = false;
   /** frames since the battle was last drawn: the battle is on screen only while a scene draws it */
   idle = 99;
-  private arenaP?: Promise<ArenaView>;
-  private arenaId = '';
+  /* The arena registry (bug-audit B02). Arenas build detached, so the next bout's can build while this one is fought (the title
+     demo loads the next pair during the current one): load() builds, attach() shows the arena its battle is fought in. It holds
+     the arena on screen, the one an attach() is waiting on and the last two load() asked for; the rest are disposed. */
+  private slots: ArenaSlot[] = [];
+  private wants: ArenaSlot[] = [];
+  private shownSlot?: ArenaSlot;
+  private attaching?: ArenaSlot;
+  /** arenas drawn from all round once (their shadow, outline and post variants compiled) */
+  private shot = new WeakSet<ArenaView>();
+  /** each load() takes a number: a newer load makes it stale, and after every await a stale one stops (bug-audit B03) */
+  private loadGen = 0;
+  /** species and trainers a load is warming right now: a parallel load leaves them to it */
+  private warming = new Set<string>();
   private gen = 0;
   private camRight = new Vector3();
   private tmp = new Vector3();
@@ -72,61 +87,168 @@ export class Battle3D {
   }
 
   async load(cfg: any, onProgress?: (f: number) => void) {
-    Battle3D.bodies();
-    const ids = [...new Set([...cfg.player.team, ...cfg.cpu.team].map((s: { species: string }) => toId(s.species)))];
-    // a held Mega Stone (or Rayquaza's Dragon Ascent): its Mega model loads and warms with the rest, so the evolution swap has no hitch
-    for (const t of [...cfg.player.team, ...cfg.cpu.team] as { species: string; item?: string; moves?: string[] }[]) {
-      const base = DEX.species[toId(t.species)], ms = DEX.items[toId(t.item ?? '')]?.megaStone;
-      for (const id of (base?.megas ?? []) as string[]) if (window.MEGA_MODELS?.has(id) && (ms === id || (DEX.species[id].requiredMove && (t.moves ?? []).map(toId).includes(toId(DEX.species[id].requiredMove))))) ids.push(id);
-    }
-    // the two trainers (the same pick attach() makes from the sides)
-    const tp = trainerFor({ ...cfg.player }), tids = [tp, trainerFor({ ...cfg.cpu }, tp)];
-    let done = 0;
-    // files fill the bar to 75%, the shader warm-up below the rest (it sat at 100% for seconds while that ran)
-    const tick = () => onProgress?.((++done / (ids.length + tids.length + 1)) * 0.75);
-    // a different arena replaces the old scenery once the new one is built (the title demo keeps drawing meanwhile)
-    const arenaId = cfg.arena?.id ?? 'grove', arenaChanged = arenaId !== this.arenaId;
-    if (arenaChanged) {
-      const old = this.arenaP; this.arenaId = arenaId;
-      this.arenaP = buildArena(this.scene, cfg.arena);
-      void Promise.all([old, this.arenaP]).then(([o, n]) => { if (o && o !== n) o.dispose(); }, () => {});
-    }
-    const mine = this.arenaP!;
-    await Promise.all([mine.then((a) => { if (mine === this.arenaP) this.arena = a; tick(); }), ...ids.map((id) => loadSpecies(id).catch(() => null).then(tick)), ...tids.map((id) => preloadTrainer(id).catch(() => null).then(tick))]);
-    this.vfx ??= new Vfx(this.scene, this.mons, this.view);
-    // warm the shader pipelines for the arena, the effects and one body of every species now, behind the loading bar
-    // (each copy's materials compile to the same pipelines), so attach() and the first frames have nothing left to build
-    const fresh = ids.filter((id) => !this.warmed.has(id)), freshT = [...new Set(tids)].filter((id) => !this.warmed.has('trainer:' + id));
-    if (fresh.length || freshT.length || !this.warmed.size || arenaChanged) {
-      const tmp = new Group(); this.scene.add(tmp);
+    const my = ++this.loadGen, stale = () => my !== this.loadGen, mine: string[] = [];
+    try {
+      Battle3D.bodies();
+      const ids = [...new Set([...cfg.player.team, ...cfg.cpu.team].map((s: { species: string }) => toId(s.species)))];
+      // a held Mega Stone (or Rayquaza's Dragon Ascent): its Mega model loads and warms with the rest, so the evolution swap has no hitch
+      for (const t of [...cfg.player.team, ...cfg.cpu.team] as { species: string; item?: string; moves?: string[] }[]) {
+        const base = DEX.species[toId(t.species)], ms = DEX.items[toId(t.item ?? '')]?.megaStone;
+        for (const id of (base?.megas ?? []) as string[]) if (window.MEGA_MODELS?.has(id) && (ms === id || (DEX.species[id].requiredMove && (t.moves ?? []).map(toId).includes(toId(DEX.species[id].requiredMove))))) ids.push(id);
+      }
+      // the two trainers (the same pick attach() makes from the sides)
+      const tp = trainerFor({ ...cfg.player }), tids = [tp, trainerFor({ ...cfg.cpu }, tp)];
+      let done = 0;
+      // files fill the bar to 75%, the shader warm-up below the rest (it sat at 100% for seconds while that ran)
+      const tick = () => onProgress?.((++done / (ids.length + tids.length + 1)) * 0.75);
+      // this battle's arena builds detached: whatever is on screen keeps drawing its own (the title demo, mid-bout)
+      const slot = this.arenaFor(cfg.arena, true);
+      this.wants = [...this.wants.filter((s) => s !== slot), slot].slice(-2);
+      this.prune([this.shownSlot, this.attaching, ...this.wants]);
+      const arenaP = slot.p.catch((e) => { console.error('[3D] arena', e); return null; });
+      await Promise.all([arenaP.then(tick), ...ids.map((id) => loadSpecies(id).catch(() => null).then(tick)), ...tids.map((id) => withTimeout(preloadTrainer(id), 30000, `trainer ${id}`).catch(() => null).then(tick))]);
+      const arena = await arenaP;
+      if (stale() || !arena) return;
+      this.vfx ??= new Vfx(this.scene, this.mons, this.view);
+      // warm the shader pipelines for the arena, the effects and one body of every species now, behind the loading bar
+      // (each copy's materials compile to the same pipelines), so attach() and the first frames have nothing left to build
+      const fresh = ids.filter((id) => !this.warmed.has(id) && !this.warming.has(id));
+      const freshT = [...new Set(tids)].filter((id) => !this.warmed.has('trainer:' + id) && !this.warming.has('trainer:' + id));
+      const newArena = !this.shot.has(arena);
+      if (!fresh.length && !freshT.length && !newArena) return;
+      for (const k of [...fresh, ...freshT.map((id) => 'trainer:' + id)]) { this.warming.add(k); mine.push(k); }
       const models = await Promise.all(fresh.map((id) => spawnModel(id).catch(() => null)));
-      models.forEach((m, i) => { if (m) { m.root.position.set(i * 3, 0, 0); tmp.add(m.root); } });
       const tms = await Promise.all(freshT.map((id) => spawnTrainer(id).catch(() => null)));
+      if (stale()) return;
+      const tmp = new Group();
+      models.forEach((m, i) => { if (m) { m.root.position.set(i * 3, 0, 0); tmp.add(m.root); } });
       tms.forEach((m, i) => { if (m) { m.root.position.set(-2 - i * 1.5, 0, 0); tmp.add(m.root); } });
-      try { await this.R.renderer.compileAsync(this.scene, this.camera.cam); } catch { /* compiles on first draw instead */ }
+      // compiled against the arena's own lights and fog. With no battle on screen the arena borrows the battle's scene, where it
+      // is drawn later (a compile in a scene of its own left the first frame twice the shader work); with one on screen, a
+      // scene of its own, so the fight draws on undisturbed. The bodies never stand in the battle's scene for it (bug-audit B03)
+      // One compile at a time: three's compileAsync keeps its state on the renderer, so two in flight (an overlapping load)
+      // broke each other
+      const cam = this.camera.cam, R = this.R.renderer;
+      await this.serial(async () => {
+        if (stale()) return;
+        let ws: Scene | null = null;
+        if (arena.root.parent !== this.scene) {
+          if (this.onScreen()) { ws = new Scene(); arena.show(ws); ws.add(tmp); }
+          else this.borrow(arena);
+        }
+        try {
+          if (ws) await R.compileAsync(ws, cam);
+          else {
+            if (arena !== this.arena) await R.compileAsync(this.scene, cam);
+            if (tmp.children.length) await R.compileAsync(tmp, cam, this.scene);
+          }
+        } catch { /* compiles on first draw instead */ }
+        finally { tmp.removeFromParent(); if (ws) { if (arena.root.parent === ws) arena.hide(); } else this.giveBack(arena); }
+      });
       // real frames for what compileAsync can't see: shadow-depth and ink-outline variants, the post chain. One at the
       // bodies, then the arena all round from its centre (scenery behind the first view compiled on the countdown: a
-      // 3 s freeze on a new arena); a yield between shots lets the loading bar move
-      const cam = this.camera.cam, keep = cam.position.clone(), q = cam.quaternion.clone();
-      const shots: number[][] = [[fresh.length * 1.5, 3, 12, fresh.length * 1.5, 1, 0]];
-      if (arenaChanged || !this.warmed.size) for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; shots.push([0, 4, 0, Math.sin(a) * 10, 1.5, Math.cos(a) * 10]); }
+      // 3 s freeze on a new arena); a yield between shots lets the loading bar move. Only while no battle is on screen: each
+      // shot borrows the scene for one render and puts it back; attach() draws the arena's shots this one couldn't
+      const shots: number[][] = [];
+      if (tmp.children.length) shots.push([fresh.length * 1.5, 3, 12, fresh.length * 1.5, 1, 0]);
+      if (newArena) for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; shots.push([0, 4, 0, Math.sin(a) * 10, 1.5, Math.cos(a) * 10]); }
+      let all = true;
       for (const [i, s] of shots.entries()) {
-        cam.position.set(s[0], s[1], s[2]); cam.lookAt(s[3], s[4], s[5]); cam.updateMatrixWorld();
-        this.frame(); this.view.render();
+        if (stale()) return;
+        if (this.onScreen()) { all = false; break; }
+        this.shoot(arena, s, tmp);
         await this.gpuIdle();
         onProgress?.(0.75 + 0.25 * (i + 1) / shots.length);
       }
-      cam.position.copy(keep); cam.quaternion.copy(q);
-      tmp.removeFromParent();
+      if (newArena && all && !stale()) this.shot.add(arena);
       // the warm-up copies stay allocated (one per species per session): their render objects keep the compiled pipelines
       // in three's cache for every later copy, where disposing them would release the pipelines and compile them again
       for (const m of models) m?.anim.dispose();
       for (const id of fresh) this.warmed.add(id);
       for (const id of freshT) this.warmed.add('trainer:' + id);
+    } finally {
+      for (const k of mine) this.warming.delete(k);
+      onProgress?.(1);
     }
-    onProgress?.(1);
   }
   private warmed = new Set<string>();
+
+  /** a battle is on screen: one was drawn within the last two frames (and while attach() readies one, it is about to be) */
+  private onScreen() { return (this.ready && this.idle <= 2) || !!this.attaching; }
+
+  /** The registry's build of sim arena `ar`: the newest one of its id, or a new one. A build that fails falls back to the plain
+   *  floor (bug-audit B06), so a slot never rejects; `retry` (a load) builds a failed arena afresh, so a failure doesn't stick. */
+  private arenaFor(ar: any, retry: boolean): ArenaSlot {
+    const id = ar?.id ?? 'grove';
+    for (let i = this.slots.length - 1; i >= 0; i--) { const s = this.slots[i]; if (s.id === id && !(retry && s.failed)) return s; }
+    const slot: ArenaSlot = { id, failed: false, p: Promise.resolve(null as unknown as ArenaView) };
+    slot.p = buildArena(ar).catch((e) => {
+      console.error(`[3D] arena ${id} failed to build: the fight goes on the plain floor`, e);
+      slot.failed = true;
+      return buildFallbackArena(ar);
+    });
+    this.slots.push(slot);
+    return slot;
+  }
+
+  /** Dispose every arena but `keep`'s (once built; one still building goes when it lands). */
+  private prune(keep: (ArenaSlot | undefined)[]) {
+    this.slots = this.slots.filter((s) => {
+      if (keep.includes(s)) return true;
+      void s.p.then((a) => { if (a !== this.arena) a.dispose(); }, () => {});
+      return false;
+    });
+  }
+
+  private queue: Promise<unknown> = Promise.resolve();
+  /** runs `job` after every job queued before it has settled */
+  private serial(job: () => Promise<void>) {
+    const p = this.queue.then(job);
+    this.queue = p.catch(() => {});
+    return p;
+  }
+
+  /** an arena load() has put on the battle's scene for its compile, while no battle is on screen */
+  private borrowed?: ArenaView;
+  private borrow(a: ArenaView) {
+    if (this.borrowed && this.borrowed !== a) this.borrowed.hide();
+    this.arena?.hide(); a.show(this.scene); this.borrowed = a;
+  }
+  /** ... and back: the arena on screen is there again (unless attach() has shown this one meanwhile) */
+  private giveBack(a: ArenaView) {
+    if (this.borrowed !== a) return;
+    this.borrowed = undefined;
+    if (this.arena !== a) { a.hide(); this.arena?.show(this.scene); }
+  }
+
+  /** Put `a` (slot's build) on the battle's scene in place of the arena there; the registry keeps it and the newest load's. */
+  private showArena(slot: ArenaSlot, a: ArenaView) {
+    if (this.borrowed && this.borrowed !== a) this.borrowed.hide();
+    this.borrowed = undefined;
+    if (this.arena && this.arena !== a) this.arena.hide();
+    a.show(this.scene);
+    this.arena = a; this.shownSlot = slot;
+    if (!this.slots.includes(slot)) this.slots.push(slot);
+    this.prune([slot, this.attaching, this.wants[this.wants.length - 1]]);
+  }
+
+  /** One warm-up frame of `arena` (put on the scene for this one render when another is shown) with `tmp`'s bodies in it, from
+   *  camera pose s (position, look-at point). Synchronous: the scene and the camera are as they were before any frame can draw. */
+  private shoot(arena: ArenaView, s: number[], tmp?: Group) {
+    const cam = this.camera.cam, keep = cam.position.clone(), q = cam.quaternion.clone(), swap = arena.root.parent !== this.scene;
+    const cur = [this.arena, this.borrowed].find((x) => x && x !== arena && x.root.parent === this.scene);
+    try {
+      if (swap) { cur?.hide(); arena.show(this.scene); }
+      if (tmp) this.scene.add(tmp);
+      cam.position.set(s[0], s[1], s[2]); cam.lookAt(s[3], s[4], s[5]); cam.updateMatrixWorld();
+      this.frame(); this.view.render();
+    } catch { /* it compiles on first draw instead */ }
+    finally {
+      tmp?.removeFromParent();
+      if (swap) { arena.hide(); cur?.show(this.scene); }
+      cam.position.copy(keep); cam.quaternion.copy(q); cam.updateMatrixWorld();
+    }
+  }
 
   /* The GPU process compiles the pipelines a draw asks for in order, behind the page; the next call that has to wait on it
      (any of them, mid-countdown) froze the page until the whole backlog was through: 3-6 s on a fresh load. Awaiting the
@@ -175,6 +297,12 @@ export class Battle3D {
 
   attach() {
     const b = B!, gen = ++this.gen;
+    // the sim's 3D hit tests read each side's body here: none left over from the last fight or the team builder's preview
+    // until this fight's bodies write theirs (bug-audit B07)
+    (window as unknown as { BODYV3D?: object[] }).BODYV3D = [];
+    // the world origin is this battle's arena's, never a build's (bug-audit B20)
+    setArenaOrigin(b.arena);
+    this.faulted.clear();
     Battle3D.bodies();
     for (const m of this.mons) m.dispose();
     this.mons.length = 0;
@@ -187,17 +315,26 @@ export class Battle3D {
     for (const s of order) picks.set(s, trainerFor({ ...s, trainerSprite: (s as Side & { trainerSprite?: string }).trainerSprite }, [...picks.values()][0]));
     for (const s of b.sides) this.trainers.push(new TrainerView(s, this.world, picks.get(s)!));
     this.ready = false;
-    Promise.all([...this.mons.map((m) => m.preload()), ...this.trainers.map((t) => t.load().catch(() => null))]).then(async () => {
+    // the arena this battle is fought in (B.arena): its build from load(), or one now (a fight that skipped load)
+    const slot = this.attaching = this.arenaFor(b.arena, false);
+    Promise.all([...this.mons.map((m) => m.preload()), ...this.trainers.map((t) => t.load().catch(() => null))]).then(() => slot.p).then(async (a) => {
       if (gen !== this.gen) return;
-      if (!this.arena) this.arena = await this.arenaP;
+      this.showArena(slot, a);
       for (const m of this.mons) m.update(0, b);
       this.camera.locked = false;
       this.camera.reset(this.mons[this.me], this.mons[1 - this.me]);
+      // an arena load() couldn't draw all round (a fight was on screen then) is drawn now, behind the loading screen or the
+      // title's white flash; warmBodies' frame from the battle camera is the last one, so it is the one that shows
+      if (!this.shot.has(a)) { for (let k = 0; k < 4; k++) { const t = k * Math.PI / 2; this.shoot(a, [0, 4, 0, Math.sin(t) * 10, 1.5, Math.cos(t) * 10]); } this.shot.add(a); }
       this.warmBodies();
       await this.gpuIdle();
       if (gen !== this.gen) return;
       this.ready = true; // shaders were warmed by load()
-    });
+    }).catch((e) => {
+      // whatever failed, the fight goes on: ready always lands, and draw() skips what it can't draw (bug-audit B07)
+      console.error('[3D] attach', e);
+      if (gen === this.gen) this.ready = true;
+    }).finally(() => { if (gen === this.gen && this.attaching === slot) this.attaching = undefined; });
   }
 
   /** The human player's side, or null (CPU vs CPU, the title demo). */
@@ -207,13 +344,26 @@ export class Battle3D {
     return !b.demo && s && (b.me !== undefined || (!s.cpu && !s.remote)) ? s : null;
   }
 
+  /* A fault in the 3D side stays there (bug-audit B01, the 3D half): it is logged once and that 3D frame is skipped, so the
+     game loop, the 2D menus and the HUD carry on (one throw used to end the requestAnimationFrame chain for good). */
+  private faulted = new Set<string>();
+  private fault(where: string, e: unknown) {
+    if (this.faulted.has(where)) return;
+    this.faulted.add(where);
+    console.error(`[3D] ${where} threw: skipping the 3D frame (logged once a battle)`, e);
+  }
+
   preUpdate(dt: number) {
+    try { this.preUpdate3D(dt); } catch (e) { this.fault('preUpdate', e); }
+  }
+
+  private preUpdate3D(dt: number) {
     perf.frameStart();
     const b = B, onScreen = ++this.idle <= 2;
     pollLook();
     // a cursor lost while no fight is live (Alt+Tab pauses first, then the browser drops the lock) is dropped with it:
     // left set, the first live frame after Resume read it as Esc and paused again (bug-audit B05)
-    if (!b || !this.ready || !onScreen) { Input.wantPointerLock = false; Input.releaseLock(); Input.takeLostLock(); if (!onScreen) LENS.on.value = 0; return; }
+    if (!b || !this.ready || !onScreen || !this.arena) { Input.wantPointerLock = false; Input.releaseLock(); Input.takeLostLock(); if (!onScreen) LENS.on.value = 0; return; }
     const human = this.human(b), live = !!human && !b.paused && !b.over && !b.choose;
     // capture the cursor for mouse-look only while you are actually fighting; menus over the fight free it
     if (live && !Input.wantPointerLock && (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive) Input.requestLock();
@@ -270,6 +420,10 @@ export class Battle3D {
 
   /** drawBattle(dt): dt is 0 while paused. */
   draw(dtIn: number) {
+    try { this.draw3D(dtIn); } catch (e) { this.fault('draw', e); }
+  }
+
+  private draw3D(dtIn: number) {
     const resumed = this.idle > 1;   // another scene drew in between (pause -> Controls -> back): render afresh before holding
     this.idle = 0;
     const b = B, hudK = window.ZA_HUDK;

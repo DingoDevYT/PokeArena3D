@@ -1,4 +1,5 @@
 import { AnimationClip, NormalAnimationBlendMode, type Object3D } from 'three/webgpu';
+import { withTimeout } from '../timeout';
 
 /* Load Game Freak clips converted from the HOME rip (tools/unity-anim.mjs) and bind them to a model by bone LEAF
    name (HOME says "Waist"; some exports say "Waist_6"). Verified on Bulbasaur: at frame 0 the converted idle matches
@@ -24,10 +25,29 @@ function unpack(buf: ArrayBuffer): ClipJSON[] {
   }));
 }
 
+/** A clip file's data, not yet bound to a model: models.ts downloads it alongside the model (perf-audit P5). A file that isn't
+ *  there is no clips (null); a stall rejects after 30 s (bug-audit B06). */
+export async function fetchGameFreakClips(url: string): Promise<GameFreakClips | null> {
+  return withTimeout(async (kick) => {
+    const res = await fetch(url);
+    kick();
+    if (!res.ok) return null;
+    return url.endsWith('.bin') ? unpack(await res.arrayBuffer()) : ((await res.json()) as ClipJSON[]);
+  }, 30000, url);
+}
+export type GameFreakClips = ClipJSON[];
+
 export async function loadGameFreakClips(url: string, model: Object3D): Promise<AnimationClip[]> {
-  const res = await fetch(url);
-  if (!res.ok) return [];
-  const clips: ClipJSON[] = url.endsWith('.bin') ? unpack(await res.arrayBuffer()) : await res.json();
+  return bindGameFreakClips(await fetchGameFreakClips(url), model);
+}
+
+/** Bind clip data to the model's bones (none for no data, or data that doesn't fit). */
+export function bindGameFreakClips(clips: GameFreakClips | null, model: Object3D): AnimationClip[] {
+  if (!clips) return [];
+  try { return bind(clips, model); } catch (e) { console.warn('clips', e); return []; }
+}
+
+function bind(clips: ClipJSON[], model: Object3D): AnimationClip[] {
   const exact = new Map<string, Object3D>(), leaves = new Map<string, Object3D>();
   model.traverse((o) => { exact.set(o.name, o); const leaf = o.name.replace(/_\d+$/, ''); if (o.name && !leaves.has(leaf)) leaves.set(leaf, o); });
   // Retargeted clips name tracks by our full node name ("Spine1_40"), raw HOME clips by leaf ("Spine1"): try both.

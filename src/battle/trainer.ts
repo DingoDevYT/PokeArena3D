@@ -9,6 +9,7 @@ import { loadAvatarIndex } from '../avatar/index';
 import { cleanLook } from '../avatar/look';
 import type { Look } from '../avatar/types';
 import { groundY } from './terrain';
+import { withTimeout } from '../engine/timeout';
 
 type XZ = { x: number; z: number };
 /** Where a trainer stands: the arena's court half-size, its drawn ground and its override (arenas/kit.ts ArenaView). */
@@ -224,7 +225,13 @@ export class TrainerView {
   }
 
   async load() {
-    const m = await spawnTrainer(this.id);
+    // a stalled download gives up (attach() goes on without a trainer, bug-audit B06); one that lands after this view was
+    // torn down (Restart, Rematch on a cold cache) is freed at once, not left in the world (bug-audit B19)
+    const p = spawnTrainer(this.id);
+    let gaveUp = false;
+    p.then((late) => { if (gaveUp) late.dispose(); }, () => {});
+    const m = await withTimeout(p, 30000, `trainer ${this.id}`).catch((e) => { gaveUp = true; throw e; });
+    if (this.dead) { m.dispose(); return m; }
     this.model = m;
     this.world.add(m.root);
     m.root.visible = false;
@@ -306,5 +313,6 @@ export class TrainerView {
     m.update(dt);
   }
 
-  dispose() { this.model?.dispose(); this.model = undefined; }
+  private dead = false;
+  dispose() { this.dead = true; this.model?.dispose(); this.model = undefined; }
 }

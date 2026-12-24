@@ -1,13 +1,12 @@
 import { mix, mx_fractal_noise_float, mx_worley_noise_float, smoothstep, time, vec3 } from 'three/tsl';
-import type { Scene } from 'three/webgpu';
 import { hex, particles, type ArenaView } from './kit';
 import { buildLgpe } from './lgpe';
 
 /* Victory Road: the sandy chamber of Let's Go's Victory Road (public/world/maps/victory.glb, cut from the user's map rip by
    tools/build-maps.mjs), lit like a torch-lit cave: warm light from above, cold dark rock all round, dust in the air.
    The carved stone pillars of the rip are the cover (tall ones unbreakable, short blocks break); cave water soaks; moss hides. */
-export function buildVictory(scene: Scene, ar: any): Promise<ArenaView> {
-  return buildLgpe(scene, ar, {
+export function buildVictory(ar: any): Promise<ArenaView> {
+  return buildLgpe(ar, {
     id: 'victory', seed: 7731,
     fog: { color: '#22160f', near: 60, far: 150 },
     light: { sky: '#f1e6d6', ground: '#8c7b66', hemi: 1.35, sun: '#fff0da', sunI: 1.7, dir: [-0.45, 0.9, 0.3], ambient: 0.1 },

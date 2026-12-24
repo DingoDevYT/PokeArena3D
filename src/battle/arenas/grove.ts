@@ -1,10 +1,8 @@
-import { Scene } from 'three/webgpu';
 import { atan, clamp, float, positionLocal, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, smoothstep, texture, time, vec2, vec3 } from 'three/tsl';
 import { tex } from '../../engine/tex';
-import { Color, Vector3 } from 'three/webgpu';
-import { wx, wz } from '../../game/coords';
 import { instanceProps, loadProps, type Placement } from '../../world/props';
 import { loadAssets } from '../../world/assets';
+import { quiet } from '../../engine/timeout';
 import { fbm } from '../../world/noise';
 import { chainModels, done, fog, hex, lights, ownCopy, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
 
@@ -13,8 +11,15 @@ import { chainModels, done, fog, hex, lights, ownCopy, pools, sc, sdBox, skyDome
    round whoever walks through it, painted terrain). Gameplay pieces come from the sim's arena (src/data/arenas.json,
    tools/make-arena.mjs): trunks, boulders and logs are unbreakable cover, rocks break, ponds soak, tall grass hides.
    The fence stands on the sim's wall line; the forest climbs into hills beyond it. */
-export async function buildGrove(scene: Scene, ar: any): Promise<ArenaView> {
-  const w = world(scene, ar, 2026);
+export async function buildGrove(ar: any): Promise<ArenaView> {
+  // every download starts now, before the terrain bake (perf-audit P5), and is awaited where it is used
+  const BASE = import.meta.env.BASE_URL;
+  const propsP = quiet(loadProps(`${BASE}world/props.glb`));
+  const apP = quiet(loadAssets(`${BASE}world/arena-props.glb`, (m, _src, asset) => { if (asset === 'log') m.color.setRGB(1.25, 1.1, 0.95); }));
+  const campP = quiet(loadAssets(`${BASE}world/camp.glb`, (m, _src, asset) => {
+    if (asset === 'den') { m.color.setRGB(0.75, 0.5, 0.55); m.emissiveNode = vec3(1.0, 0.18, 0.25).mul(smoothstep(0.0, 3.2, positionLocal.y).mul(0.22).add(0.04)); }
+  }));
+  const w = world(ar, 2026);
   const { HX, HZ, ponds, grassP, solid, root, R } = w;
 
   // ---------- ground shape: flat fighting floor, a dip under each pond, hills rising beyond the fence ----------
@@ -31,7 +36,7 @@ export async function buildGrove(scene: Scene, ar: any): Promise<ArenaView> {
     for (const s of solid) if (s.r > 1) d = Math.min(d, Math.hypot(x - s.x, z - s.z) - s.r - 1.1 + fbm(x, z) * 0.4);
     return d;
   };
-  const sdBank = (x: number, z: number) => Math.min(...ponds.map((p) => Math.hypot(x - p.x, z - p.z) - p.r - 1.4), 99) + fbm(x * 0.8, z * 0.8) * 0.35;
+  const sdBank = (x: number, z: number) => { let d = 99; for (const p of ponds) d = Math.min(d, Math.hypot(x - p.x, z - p.z) - p.r - 1.4); return d + fbm(x * 0.8, z * 0.8) * 0.35; };
 
   // ---------- light + atmosphere (Ultimate Pokemon's late-morning grade, sky from LGPE) ----------
   const haze = fog(w, '#cfe4f2', 70, 190);
@@ -48,7 +53,7 @@ export async function buildGrove(scene: Scene, ar: any): Promise<ArenaView> {
   // ---------- terrain (Ultimate Pokemon's painted grass / dirt shading, distances baked into a mask) ----------
   terrain(w, {
     height: heightAt,
-    masks: (x, z) => [sdDirt(x, z), sdBank(x, z), sdBox(x, z, HX, HZ)],
+    masks: [sdDirt, sdBank, (x, z) => sdBox(x, z, HX, HZ)],
     shade: ({ xz, a, b, c, fine, soak }) => {
       const edge = a.add(fine), bank = b.add(fine);
       const low = mx_fractal_noise_float(vec3(xz.mul(0.13), 2), 3, 2, 0.5).mul(0.5).add(0.5);
@@ -83,7 +88,7 @@ export async function buildGrove(scene: Scene, ar: any): Promise<ArenaView> {
   });
 
   // ---------- the world kit ----------
-  const props = await loadProps(`${import.meta.env.BASE_URL}world/props.glb`);
+  const props = await propsP;
   const place: Placement[] = [];
   const P = (name: string, x: number, z: number, s = 1, rot = R() * Math.PI * 2, tint?: number) => place.push({ name, x, z, rot, scale: sc(name, s), tint });
   const clearOf = (x: number, z: number, pad: number) =>
@@ -153,17 +158,14 @@ export async function buildGrove(scene: Scene, ar: any): Promise<ArenaView> {
     return { obj };
   });
   // fallen logs: one per chain of colliders, stretched to its length: it is cover
-  const ap = await loadAssets(`${import.meta.env.BASE_URL}world/arena-props.glb`, (m, _src, asset) => { if (asset === 'log') m.color.setRGB(1.25, 1.1, 0.95); });
+  const ap = await apP;
   chainModels(w, 'log', ap.get('log')!, 3.0, () => 0, { thick: 1.25 });
   // a Wild Area den just beyond the east wall: its beam glows red
   {
-    const camp = await loadAssets(`${import.meta.env.BASE_URL}world/camp.glb`, (m, _src, asset) => {
-      if (asset === 'den') { m.color.setRGB(0.75, 0.5, 0.55); m.emissiveNode = vec3(1.0, 0.18, 0.25).mul(smoothstep(0.0, 3.2, positionLocal.y).mul(0.22).add(0.04)); }
-    });
+    const camp = await campP;
     const dx = HX + 7, dz = -10;
     root.add(instanceProps(camp, [{ name: 'den', x: dx, z: dz, rot: 0.6, scale: 1.4 }], heightAt));
   }
   tallGrass(w);
-  void wx; void wz; void Color; void Vector3;
   return done(w, sun);
 }

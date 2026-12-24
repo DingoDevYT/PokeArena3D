@@ -1,7 +1,8 @@
-import { Box3, Color, Group, Mesh, MeshStandardMaterial, MeshStandardNodeMaterial, Object3D, PlaneGeometry, Vector3, type Material, type Scene } from 'three/webgpu';
+import { Box3, Color, Group, Mesh, MeshStandardMaterial, MeshStandardNodeMaterial, Object3D, PlaneGeometry, Vector3, type Material } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { toonifyProp } from '../../engine/toon';
+import { quiet, withTimeout } from '../../engine/timeout';
 import { done, fog, hex, lights, ownCopy, particles, pools, skyDome, solids, tallGrass, world, type ArenaOpts, type ArenaView, type Made, type World } from './kit';
 import type { Node } from 'three/webgpu';
 import type { Prop } from '../../world/props';
@@ -38,7 +39,9 @@ export interface LgpeOpts {
 const BASE = import.meta.env.BASE_URL;
 
 export async function loadMap(id: string) {
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${BASE}world/maps/${id}.glb`);
+  // a stall rejects (each chunk that arrives restarts the clock) into the plain fallback floor (bug-audit B06)
+  const url = `${BASE}world/maps/${id}.glb`;
+  const gltf = await withTimeout((kick) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url, kick), 30000, url);
   const map = gltf.scene.children.find((c) => c.name === 'map')!;
   const tpls = new Map<string, Tpl>();
   for (const c of [...gltf.scene.children]) {
@@ -52,15 +55,16 @@ export async function loadMap(id: string) {
   return { map, tpls };
 }
 
-export async function buildLgpe(scene: Scene, ar: any, o: LgpeOpts): Promise<ArenaView> {
-  const w = world(scene, ar, o.seed);
+export async function buildLgpe(ar: any, o: LgpeOpts): Promise<ArenaView> {
+  const mapP = quiet(loadMap(o.id));   // the download starts first (perf-audit P5)
+  const w = world(ar, o.seed);
   const { root } = w;
   const haze = fog(w, o.fog.color, o.fog.near, o.fog.far);
   const sun = lights(w, o.light);
   skyDome(w, (dir, elev) => o.sky(dir, elev, hex(o.fog.color) as unknown as Node<'vec3'>));
   void haze;
 
-  const { map, tpls } = await loadMap(o.id);
+  const { map, tpls } = await mapP;
   // the map keeps the glTF materials (lit like the terrain); grade them, never share a tint between materials
   map.traverse((c) => {
     const m = c as Mesh; if (!m.isMesh) return;

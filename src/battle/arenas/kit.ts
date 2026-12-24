@@ -1,15 +1,15 @@
 import {
-  AdditiveBlending, AmbientLight, BackSide, Box3, BufferAttribute, BufferGeometry, CircleGeometry, Color, DataTexture, DirectionalLight, DoubleSide, Euler, Float32BufferAttribute,
-  Fog, Group, HemisphereLight, InstancedMesh, LinearFilter, Matrix4, Mesh, MeshBasicNodeMaterial, MeshLambertNodeMaterial, MeshPhongNodeMaterial, MeshPhysicalNodeMaterial,
-  MeshStandardNodeMaterial, Object3D, PlaneGeometry, Quaternion, RGBAFormat, Scene, Sphere, SphereGeometry, SpriteNodeMaterial, UnsignedByteType, Vector3,
-  type Material, type Node, type Texture,
+  AdditiveBlending, AmbientLight, BackSide, Box3, BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DataTexture, DirectionalLight, DoubleSide, Euler,
+  Float32BufferAttribute, Fog, Group, HemisphereLight, InstancedMesh, LinearFilter, Matrix4, Mesh, MeshBasicNodeMaterial, MeshLambertNodeMaterial, MeshPhongNodeMaterial,
+  MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, Object3D, PlaneGeometry, Quaternion, RGBAFormat, Sphere, SphereGeometry, SpriteNodeMaterial, UnsignedByteType, Vector3,
+  type Material, type Node, type Scene, type Texture,
 } from 'three/webgpu';
 import {
-  attribute, color, float, fract, mix, mx_noise_float, normalWorld, positionGeometry, positionLocal, positionWorld, sin, smoothstep,
+  attribute, color, float, fract, max, mix, mx_noise_float, normalWorld, positionGeometry, positionLocal, positionWorld, sin, smoothstep,
   texture, time, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
-import { PX, setArenaOrigin, wx, wz } from '../../game/coords';
-import { propObject, type Prop } from '../../world/props';
+import { PX, arenaCoords } from '../../game/coords';
+import { isShared, propObject, type Prop } from '../../world/props';
 import { instanceMatrices } from '../../world/assets';
 import { setPushers, swayNode, withWind } from '../../world/wind';
 import { fbm, rng, type Rng } from '../../world/noise';
@@ -52,7 +52,14 @@ export interface ArenaView {
    *  line (trainer.ts place) */
   trainerSpot?(side: number, def: XZ, half: XZ): XZ | null;
   update(dt: number, b: Battle, camPos: Vector3, focus: Vector3): void;
-  /** removes the arena from its scene and frees its GPU resources */
+  /** Arenas build detached (bug-audit B02: the next bout's arena builds while this one is fought): this puts its scenery, lights,
+   *  fog and background into `scene` */
+  show(scene: Scene): void;
+  /** takes it out of the scene it was shown in, fog and background too; it stays built */
+  hide(): void;
+  /** the plain floor a failed build fell back to (buildFallbackArena) */
+  fallback?: boolean;
+  /** removes the arena from its scene and frees its GPU resources (not the pack data other arenas share) */
   dispose(): void;
 }
 /** Overrides an arena builder may pass to done(). lensShell: the lines (|x|, |z|) where the map's walls stand, on the
@@ -77,7 +84,11 @@ export function segDist3(px: number, py: number, pz: number, a: Vector3, bx: num
 
 export interface Circle { x: number; z: number; r: number }
 export interface World {
-  scene: Scene; root: Group; ar: any;
+  root: Group; ar: any;
+  /** this arena's own sim px -> world m (coords.ts arenaCoords): a build never reads or moves the global origin (bug-audit B20) */
+  wx: (x: number) => number; wz: (y: number) => number;
+  /** what fog() set: the view puts them on the scene it is shown in */
+  fog?: Fog; bg?: Color;
   HX: number; HZ: number;
   obs: any[];
   ponds: Circle[]; grassP: (Circle & { src: any })[]; solid: Circle[];
@@ -92,13 +103,12 @@ export interface World {
   tick: ((dt: number, b: Battle, camPos: Vector3, focus: Vector3) => void)[];
 }
 
-export function world(scene: Scene, ar: any, seed: number): World {
-  setArenaOrigin(ar);
+/** A new arena build's shared state. Its root stays detached until the view is shown (ArenaView.show). */
+export function world(ar: any, seed: number): World {
   const root = new Group(); root.name = `arena-${ar.id}`;
-  scene.add(root);
-  const obs = ar.obstacles as any[];
+  const obs = ar.obstacles as any[], { wx, wz } = arenaCoords(ar);
   return {
-    scene, root, ar, obs,
+    root, ar, obs, wx, wz,
     HX: (ar.w / 2 - ar.wall) / PX, HZ: (ar.h / 2 - ar.wall) / PX,
     ponds: obs.filter((o) => o.kind === 'puddle').map((o) => ({ x: wx(o.x), z: wz(o.y), r: o.r / PX })),
     grassP: obs.filter((o) => o.kind === 'grass').map((o) => ({ x: wx(o.x), z: wz(o.y), r: o.r / PX, src: o })),
@@ -127,10 +137,11 @@ export function lights(w: World, o: { sky: string; ground: string; hemi: number;
   return sun;
 }
 
+/** The arena's haze and the background colour behind everything: kept on the build, put on the scene by ArenaView.show. */
 export function fog(w: World, c: string, near: number, far: number) {
   const col = new Color(c);
-  w.scene.fog = new Fog(col, near, far);
-  w.scene.background = col;
+  w.fog = new Fog(col, near, far);
+  w.bg = col;
   return col;
 }
 
@@ -140,17 +151,27 @@ export function skyDome(w: World, shade: (dir: Node<'vec3'>, elev: Node<'float'>
   const m = new MeshBasicNodeMaterial({ side: BackSide, depthWrite: false, fog: false });
   m.colorNode = vec4(shade(dir, dir.y), 1);
   const sky = new Mesh(new SphereGeometry(500, 48, 24), m);
-  sky.renderOrder = -10; sky.frustumCulled = false; sky.name = 'sky';
+  // drawn after every opaque thing (perf-audit P2): it writes no depth and tests against the scene's, so the cloud noise runs
+  // only on the pixels where the sky shows, not over the whole frame before the scene covers most of it
+  sky.renderOrder = 1000; sky.frustumCulled = false; sky.name = 'sky';
   w.root.add(sky);
   return sky;
 }
 
 export interface TerrainShade { xz: Node<'vec2'>; a: Node<'float'>; b: Node<'float'>; c: Node<'float'>; fine: Node<'float'>; soak: Node<'float'> }
+type Sd = (x: number, z: number) => number;
+/** The three baked masks per arena layout (perf-audit P4: 280-520 ms of main thread per bake): an arena built again (the title
+ *  demo cycling, a rematch) reuses its bytes. Keyed by the layout, so an arena whose obstacles differ bakes its own. */
+const MASKS = new Map<string, Uint8Array>();
+const GROUNDS = new Map<string, BufferGeometry>();
+const maskKey = (w: World, size: number, res: number, range: number) =>
+  `${w.ar.id}|${size}|${res}|${range}|${w.ar.w}x${w.ar.h}|${w.obs.map((o) => `${o.kind}${o.x},${o.y},${o.r}`).join(';')}`;
 /** Warped grid (fine in the court, coarse on the hills) shaded from three baked signed-distance masks (metres, +-range). */
 export function terrain(w: World, o: {
   size?: number; res?: number; grid?: number; range?: number;
   height: (x: number, z: number) => number;
-  masks: (x: number, z: number) => [number, number, number];
+  /** the three signed distances (m) the shader reads as a, b and c; null for a channel the arena doesn't use */
+  masks: [Sd | null, Sd | null, Sd | null];
   shade: (t: TerrainShade) => Node<'vec3'>;
   roughness?: (soak: Node<'float'>) => Node<'float'>;
   emissive?: (t: TerrainShade) => Node<'vec3'>;
@@ -159,18 +180,41 @@ export function terrain(w: World, o: {
   cliff?: (t: TerrainShade) => Node<'vec3'>;
 }) {
   // terrain arenas: a finer grid, so ledges and the sim's 0.5 m cliff cells read as steps, not banks
-  const SIZE = o.size ?? 260, RES = o.res ?? 512, RANGE = o.range ?? 3, GRID = o.grid ?? (w.ground ? 360 : 200), data = new Uint8Array(RES * RES * 4);
-  const enc = (d: number) => Math.round(Math.min(1, Math.max(0, (d + RANGE) / (RANGE * 2))) * 255);
-  for (let j = 0; j < RES; j++) for (let i = 0; i < RES; i++) {
-    const x = ((i + 0.5) / RES - 0.5) * SIZE, z = ((j + 0.5) / RES - 0.5) * SIZE, k = (j * RES + i) * 4, [a, b, c] = o.masks(x, z);
-    data[k] = enc(a); data[k + 1] = enc(b); data[k + 2] = enc(c); data[k + 3] = 255;
+  const SIZE = o.size ?? 260, RES = o.res ?? 512, RANGE = o.range ?? 3, GRID = o.grid ?? (w.ground ? 360 : 200);
+  const key = maskKey(w, SIZE, RES, RANGE);
+  let data = MASKS.get(key);
+  if (!data) {
+    // each channel written straight into the bytes: no array per texel (the bake's other cost)
+    data = new Uint8Array(RES * RES * 4);
+    const lo = -RANGE, k255 = 255 / (RANGE * 2), zero = Math.round(-lo * k255);
+    for (let ch = 0; ch < 3; ch++) {
+      const f = o.masks[ch];
+      if (!f) { for (let k = ch; k < data.length; k += 4) data[k] = zero; continue; }
+      for (let j = 0; j < RES; j++) {
+        const z = ((j + 0.5) / RES - 0.5) * SIZE;
+        for (let i = 0, k = j * RES * 4 + ch; i < RES; i++, k += 4) {
+          const d = f(((i + 0.5) / RES - 0.5) * SIZE, z);
+          data[k] = d <= lo ? 0 : d >= RANGE ? 255 : Math.round((d - lo) * k255);
+        }
+      }
+    }
+    for (let k = 3; k < data.length; k += 4) data[k] = 255;
+    MASKS.set(key, data);
   }
   const mask = new DataTexture(data, RES, RES, RGBAFormat, UnsignedByteType);
   mask.magFilter = mask.minFilter = LinearFilter; mask.flipY = false; mask.needsUpdate = true;
-  const geo = new PlaneGeometry(2, 2, GRID, GRID); geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position, warp = (u: number) => (SIZE / 2) * (0.3 * u + 0.7 * u * u * u);
-  for (let i = 0; i < pos.count; i++) { const x = warp(pos.getX(i)), z = warp(pos.getZ(i)); pos.setXYZ(i, x, o.height(x, z), z); }
-  geo.computeBoundingSphere(); geo.computeVertexNormals();
+  // the ground's shape is the layout's too (130k vertices on the terrain arenas, each through the theme's hills): kept as a
+  // template, never drawn, that each build copies
+  const gkey = `${key}|${GRID}`;
+  let tpl = GROUNDS.get(gkey);
+  if (!tpl) {
+    tpl = new PlaneGeometry(2, 2, GRID, GRID); tpl.rotateX(-Math.PI / 2);
+    const pos = tpl.attributes.position, warp = (u: number) => (SIZE / 2) * (0.3 * u + 0.7 * u * u * u);
+    for (let i = 0; i < pos.count; i++) { const x = warp(pos.getX(i)), z = warp(pos.getZ(i)); pos.setXYZ(i, x, o.height(x, z), z); }
+    tpl.computeBoundingSphere(); tpl.computeVertexNormals();
+    GROUNDS.set(gkey, tpl);
+  }
+  const geo = tpl.clone();
   const mat = new MeshStandardNodeMaterial({ roughness: 1, metalness: o.metalness ?? 0 });
   const xz = positionWorld.xz, m = texture(mask, xz.div(SIZE).add(0.5));
   const dec = (c: Node<'float'>) => c.mul(RANGE * 2).sub(RANGE);
@@ -203,17 +247,27 @@ export function pools(w: World, shade: (q: Node<'vec2'>, d: Node<'float'>, p: Ci
 // ------------------------------------------------------------------------------------------------
 export interface Made { obj: Object3D; /** trees: canopy radius + height so the crown dissolves when it hides the fighter */ fade?: { r: number; top: number } }
 
+/** m.clone() with its userData copied shallow. clone() deep-copies userData through JSON, and the bark materials keep their
+ *  textures there (props.ts): serialising those drew each texture to a canvas, ~35 ms per tree copied, most of a Grove build's
+ *  main-thread time at every title-demo swap. */
+export function cloneMaterial<T extends Material>(m: T): T {
+  const ud = m.userData; m.userData = {};
+  const c = m.clone() as T;
+  m.userData = ud; c.userData = { ...ud };
+  return c;
+}
+
 /** A prop copy with its own materials (fades and hit flashes stay per object). */
 export function ownCopy(prop: Prop, s: number) {
   const o = propObject(prop);
   const phase = Math.random() * 40;
   o.traverse((c) => {
     const m = c as Mesh; if (!m.isMesh) return;
-    m.material = (m.material as Material).clone(); m.castShadow = m.receiveShadow = true;
+    m.material = cloneMaterial(m.material as Material); m.castShadow = m.receiveShadow = true;
     // swaying foliage reads a per-root 'wind' (x, base y, z, height); instanced props get it per instance, a lone copy per vertex
     if (m.material.userData.wind) {
       const g = m.geometry.clone(), n = g.attributes.position.count, wd = new Float32Array(n * 4);
-      for (let i = 0; i < n; i++) wd.set([phase, 0, phase * 0.7, prop.box.max.y], i * 4);
+      for (let i = 0; i < n * 4; i += 4) { wd[i] = phase; wd[i + 2] = phase * 0.7; wd[i + 3] = prop.box.max.y; }
       g.setAttribute('wind', new BufferAttribute(wd, 4)); m.geometry = g;
     }
   });
@@ -228,7 +282,7 @@ export function solids(w: World, make: (o: any, x: number, z: number, r: number,
   const rocks: { src: any; o: Object3D; mats: MeshStandardNodeMaterial[]; dead?: number }[] = [];
   for (const o of w.obs) {
     if (o.kind !== 'rock' || o.log) continue;
-    const x = wx(o.x), z = wz(o.y), r = o.r / PX, made = make(o, x, z, r, w.R);
+    const x = w.wx(o.x), z = w.wz(o.y), r = o.r / PX, made = make(o, x, z, r, w.R);
     if (!made) continue;
     const { obj, fade } = made;
     obj.position.set(x, w.heightAt(x, z), z);
@@ -236,7 +290,7 @@ export function solids(w: World, make: (o: any, x: number, z: number, r: number,
     obj.traverse((c) => {
       const mesh = c as Mesh; if (!mesh.isMesh) return;
       mesh.castShadow = mesh.receiveShadow = true;
-      if (!fade && (mesh.material as Material).userData.own !== true) { mesh.material = (mesh.material as Material).clone(); (mesh.material as Material).userData.own = true; }
+      if (!fade && (mesh.material as Material).userData.own !== true) { mesh.material = cloneMaterial(mesh.material as Material); (mesh.material as Material).userData.own = true; }
       if (!fade) mats.push(mesh.material as MeshStandardNodeMaterial);
     });
     if (fade) {
@@ -269,7 +323,7 @@ export function chainSpots(w: World, prop: string) {
   const byLog = new Map<string, any[]>();
   for (const o of w.obs) if (o.prop === prop) (byLog.get(o.log) ?? byLog.set(o.log, []).get(o.log)!).push(o);
   return [...byLog.values()].map((c) => {
-    const x = c.reduce((s, o) => s + wx(o.x), 0) / c.length, z = c.reduce((s, o) => s + wz(o.y), 0) / c.length;
+    const x = c.reduce((s, o) => s + w.wx(o.x), 0) / c.length, z = c.reduce((s, o) => s + w.wz(o.y), 0) / c.length;
     return { x, z, rot: -c[0].ang, len: c[0].len + 0.4 };
   });
 }
@@ -286,12 +340,7 @@ export function chainModels(w: World, name: string, prop: Prop, baseLen: number,
 }
 
 export function chains(w: World, prop: string, geo: BufferGeometry, mat: Material | Material[], y: (x: number, z: number) => number, lift = 0.4) {
-  const byLog = new Map<string, any[]>();
-  for (const o of w.obs) if (o.prop === prop) (byLog.get(o.log) ?? byLog.set(o.log, []).get(o.log)!).push(o);
-  const list = [...byLog.values()].map((c) => {
-    const x = c.reduce((s, o) => s + wx(o.x), 0) / c.length, z = c.reduce((s, o) => s + wz(o.y), 0) / c.length;
-    return { x, z, rot: -c[0].ang, len: c[0].len + 0.4 };
-  });
+  const list = chainSpots(w, prop);
   if (!list.length) return null;
   const im = new InstancedMesh(geo, mat, list.length), m4 = new Matrix4(), q4 = new Quaternion(), e4 = new Euler();
   list.forEach((l, i) => im.setMatrixAt(i, m4.compose(new Vector3(l.x, y(l.x, l.z) + lift, l.z), q4.setFromEuler(e4.set(0, l.rot, 0.03)), new Vector3(l.len, 1, 1))));
@@ -334,7 +383,7 @@ export function tallGrass(w: World, o: { lo: string; mid: string; hi: string; he
   spots.forEach(([x, z], i) => mesh.setMatrixAt(i, m.compose(new Vector3(x, ys[i], z), q.setFromEuler(e.set(0, R() * 6.28, 0)), new Vector3(sizes[i], sizes[i], sizes[i]))));
   mesh.receiveShadow = true; mesh.castShadow = false; mesh.computeBoundingSphere(); mesh.name = 'tall-grass'; // too many clumps for the shadow pass
   w.root.add(mesh);
-  w.tick.push((_dt, b) => setPushers(b.sides.filter((s: any) => !activeMon(s).fainted).map((s: any) => ({ x: wx(s.ent.x), z: wz(s.ent.y), radius: 1.3 }))));
+  w.tick.push((_dt, b) => setPushers(b.sides.filter((s: any) => !activeMon(s).fainted).map((s: any) => ({ x: w.wx(s.ent.x), z: w.wz(s.ent.y), radius: 1.3 }))));
   return mesh;
 }
 
@@ -468,24 +517,73 @@ export function done(w: World, sun: DirectionalLight, o: ArenaOpts = {}): ArenaV
     };
     walk(mat);
   };
-  const dispose = () => {
+  // detached until shown: the scene it is in takes its fog and background, which it hands back on hide()
+  let shownIn: Scene | null = null;
+  const hide = () => {
     w.root.removeFromParent();
+    if (shownIn) { if (shownIn.fog === w.fog) shownIn.fog = null; if (shownIn.background === w.bg) shownIn.background = null; }
+    shownIn = null;
+  };
+  const show = (scene: Scene) => {
+    if (shownIn && shownIn !== scene) hide();
+    scene.add(w.root); scene.fog = w.fog ?? null; scene.background = w.bg ?? null; shownIn = scene;
+  };
+  const dispose = () => {
+    hide();
     const seen = new Set<unknown>(), texs = new Set<Texture>();
     w.root.traverse((o) => {
       const m = o as Mesh;
       (m.userData?.mask as { dispose(): void } | undefined)?.dispose();
-      if (m.geometry && !seen.has(m.geometry)) { seen.add(m.geometry); m.geometry.dispose(); }
+      const g = m.geometry;
+      // a cached pack's geometry is every arena's (perf-audit P12); a wrapper round it (wind.ts withWind) frees only its own
+      // attributes, never the buffers it borrows
+      if (g && !seen.has(g) && !g.userData.shared) {
+        seen.add(g);
+        for (const k of Object.keys(g.attributes)) if (isShared(g.attributes[k])) g.deleteAttribute(k);
+        if (g.index && isShared(g.index)) g.setIndex(null);
+        g.dispose();
+      }
       const mats = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : [];
       for (const x of mats) if (!seen.has(x)) { seen.add(x); texturesOf(x as Material, texs); (x as Material).dispose(); }
     });
-    for (const t of texs) t.dispose();
+    for (const t of texs) if (!isShared(t)) t.dispose();
     sun.shadow.dispose();
   };
   return {
-    root: w.root, sun, half, soak: w.soak, dispose, heightAt: w.heightAt, lensPad, lensPadIn: o.lensPadIn ?? lensPad, lensShell: o.lensShell, trainerSpot: o.trainerSpot,
+    root: w.root, sun, half, soak: w.soak, dispose, show, hide, heightAt: w.heightAt, lensPad, lensPadIn: o.lensPadIn ?? lensPad, lensShell: o.lensShell, trainerSpot: o.trainerSpot,
     update(dt, b, camPos, focus) {
       w.soak.value += ((b.soakT > 0 ? Math.min(1, b.soakT / 1.5) : 0) - w.soak.value) * Math.min(1, dt * 3);
       for (const f of w.tick) f(dt, b, camPos, focus);
     },
   };
+}
+
+/** What a failed arena build falls back to (bug-audit B06): the sim's floor in plain colours, following its ground on the
+ *  terrain arenas, its rocks as stone drums, its logs as beams, its puddles and tall grass, under a light grey haze. Nothing
+ *  to download, so it can't fail the same way, and what you see is still what collides. */
+export function buildFallbackArena(ar: any): ArenaView {
+  const w = world(ar, 1);
+  fog(w, '#b9c6d3', 80, 260);
+  const sun = lights(w, { sky: '#c9d8ee', ground: '#9a8f7c', hemi: 1.5, sun: '#fff4e2', sunI: 2.2, dir: [-0.6, 0.9, 0.4] });
+  const geo = new PlaneGeometry(160, 160, 160, 160); geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, w.heightAt(pos.getX(i), pos.getZ(i)));
+  geo.computeVertexNormals();
+  const floor = new MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
+  const q = positionWorld.xz.abs().sub(vec2(w.HX, w.HZ));
+  floor.colorNode = mix(hex('#a39b86'), hex('#7f8a6c'), smoothstep(-0.05, 0.05, max(q.x, q.y)));
+  const ground = new Mesh(geo, floor); ground.receiveShadow = true; ground.name = 'terrain';
+  w.root.add(ground);
+  const stone = new MeshStandardNodeMaterial({ color: '#8d8a92', roughness: 0.9, metalness: 0 });
+  solids(w, (_o, _x, _z, r) => {
+    const g = new CylinderGeometry(r, r * 1.08, 1.6, 20); g.translate(0, 0.8, 0);
+    return { obj: new Mesh(g, stone) };
+  });
+  const beam = new BoxGeometry(1, 0.7, 0.7), wood = new MeshStandardNodeMaterial({ color: '#7a5a40', roughness: 0.9, metalness: 0 });
+  for (const prop of new Set<string>(w.obs.filter((o) => o.log).map((o) => o.prop))) chains(w, prop, beam, wood, w.heightAt);
+  pools(w, (_q, d) => mix(hex('#3d7186'), hex('#78aebf'), d));
+  tallGrass(w);
+  const v = done(w, sun);
+  v.fallback = true;
+  return v;
 }

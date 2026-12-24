@@ -1,13 +1,12 @@
 import { mix, mx_fractal_noise_float, smoothstep, time, vec3 } from 'three/tsl';
-import type { Scene } from 'three/webgpu';
 import { hex, particles, type ArenaView } from './kit';
 import { buildLgpe } from './lgpe';
 
 /* Pokémon Tower: the green-tiled graveyard floor of Let's Go's Pokémon Tower (public/world/maps/tower.glb) with its arched
    stained-glass wall. A violet haze, cold moonlight and wisps floating up from the stones. The rip's gravestones are the
    cover (the large ones unbreakable, the little ones break), spirit pools soak, pale dead grass hides. */
-export function buildTower(scene: Scene, ar: any): Promise<ArenaView> {
-  return buildLgpe(scene, ar, {
+export function buildTower(ar: any): Promise<ArenaView> {
+  return buildLgpe(ar, {
     id: 'tower', seed: 6613,
     fog: { color: '#1b1230', near: 45, far: 130 },
     light: { sky: '#b8a6ee', ground: '#5d4a82', hemi: 1.45, sun: '#d6c8ff', sunI: 1.7, dir: [-0.4, 0.9, 0.35], ambient: 0.12 },

@@ -1,15 +1,25 @@
-import { Group, type Scene } from 'three/webgpu';
+import { Group } from 'three/webgpu';
 import { atan, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionLocal, positionWorld, sin, smoothstep, time, vec2, vec3 } from 'three/tsl';
 import { instanceProps, loadProps, type Placement } from '../../world/props';
 import { loadAssets } from '../../world/assets';
+import { quiet } from '../../engine/timeout';
 import { fbm } from '../../world/noise';
 import { done, fog, hex, lights, ownCopy, particles, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
 
 /* Frostpeak Pass: a snowbound mountain pass at dusk. The court is packed snow between steep valley walls; frosted pines
    (the grove's pine, graded cold and white), snow-capped boulders and ice crystals are the cover, meltwater pools are the
    puddles, frosted tussock hides. Aurora over the ridge, snow drifting down. The pass opens east and west onto far peaks. */
-export async function buildPass(scene: Scene, ar: any): Promise<ArenaView> {
-  const w = world(scene, ar, 9120);
+export async function buildPass(ar: any): Promise<ArenaView> {
+  // every download starts now, before the terrain bake (perf-audit P5), and is awaited where it is used
+  const BASE = import.meta.env.BASE_URL;
+  const propsP = quiet(Promise.all([loadProps(`${BASE}world/props.glb`, 'snow'), loadProps(`${BASE}world/props-extra.glb`, 'snow')]));
+  // ice: the pack's blue crystals regraded to pale glacial ice
+  const apP = quiet(loadAssets(`${BASE}world/arena-props.glb`, (m, _src, asset) => {
+    if (!asset.startsWith('crystal')) return;
+    m.colorNode = mix(hex('#8fd8f0'), hex('#f2fdff'), smoothstep(0.0, 2.0, positionLocal.y).add(mx_noise_float(vec3(positionWorld.mul(3))).mul(0.12)));
+    m.roughness = 0.1; m.metalness = 0.05; m.emissiveNode = hex('#2a7fb0').mul(0.22);
+  }));
+  const w = world(ar, 9120);
   const { HX, HZ, ponds, grassP, solid, root, R } = w;
 
   const heightAt = w.heightAt = (x: number, z: number) => {
@@ -22,7 +32,7 @@ export async function buildPass(scene: Scene, ar: any): Promise<ArenaView> {
     for (const p of ponds) h -= 0.3 * smooth(p.r + 0.5, p.r - 0.9, Math.hypot(x - p.x, z - p.z) + fbm(x * 0.6, z * 0.6) * 0.25);
     return h;
   };
-  const sdBank = (x: number, z: number) => Math.min(...ponds.map((p) => Math.hypot(x - p.x, z - p.z) - p.r - 1.3), 99) + fbm(x * 0.8, z * 0.8) * 0.3;
+  const sdBank = (x: number, z: number) => { let d = 99; for (const p of ponds) d = Math.min(d, Math.hypot(x - p.x, z - p.z) - p.r - 1.3); return d + fbm(x * 0.8, z * 0.8) * 0.3; };
   const sdLane = (x: number, z: number) => Math.abs(z + Math.sin(x * 0.2) * 1.1) - 1.8 + fbm(x * 0.5, z * 0.5) * 0.5;      // trampled snow between the spawns
 
   // ---------- dusk, aurora ----------
@@ -45,7 +55,7 @@ export async function buildPass(scene: Scene, ar: any): Promise<ArenaView> {
   // ---------- terrain: packed snow, drifts, bare rock high on the walls ----------
   terrain(w, {
     height: heightAt, range: 4,
-    masks: (x, z) => [sdBank(x, z), sdLane(x, z), sdBox(x, z, HX, HZ)],
+    masks: [sdBank, sdLane, (x, z) => sdBox(x, z, HX, HZ)],
     shade: ({ xz, a, b, c, fine, soak }) => {
       const bank = a.add(fine);
       const low = mx_fractal_noise_float(vec3(xz.mul(0.12), 2), 3, 2, 0.5).mul(0.5).add(0.5);
@@ -82,7 +92,7 @@ export async function buildPass(scene: Scene, ar: any): Promise<ArenaView> {
   }, { rough: 0.1, y: -0.05 });
 
   // ---------- props: frosted pines, bare trunks, capped boulders, far peaks ----------
-  const props = new Map([...await loadProps(`${import.meta.env.BASE_URL}world/props.glb`, 'snow'), ...await loadProps(`${import.meta.env.BASE_URL}world/props-extra.glb`, 'snow')]);
+  const [propsA, propsB] = await propsP, props = new Map([...propsA, ...propsB]);
   const place: Placement[] = [], far: Placement[] = [];
   const P = (to: Placement[], name: string, x: number, z: number, s = 1, rot = R() * Math.PI * 2, tint?: number) => to.push({ name, x, z, rot, scale: sc(name, s), tint });
   const clearOf = (x: number, z: number, pad: number) => !solid.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + pad) && !ponds.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + pad + 0.6);
@@ -122,12 +132,7 @@ export async function buildPass(scene: Scene, ar: any): Promise<ArenaView> {
   { const g = instanceProps(props, far, heightAt); g.traverse((o) => { o.castShadow = false; }); root.add(g); }
 
   // ---------- gameplay cover ----------
-  // ice: the pack's blue crystals regraded to pale glacial ice
-  const ap = await loadAssets(`${import.meta.env.BASE_URL}world/arena-props.glb`, (m, _src, asset) => {
-    if (!asset.startsWith('crystal')) return;
-    m.colorNode = mix(hex('#8fd8f0'), hex('#f2fdff'), smoothstep(0.0, 2.0, positionLocal.y).add(mx_noise_float(vec3(positionWorld.mul(3))).mul(0.12)));
-    m.roughness = 0.1; m.metalness = 0.05; m.emissiveNode = hex('#2a7fb0').mul(0.22);
-  });
+  const ap = await apP;
   const crystal = (name: string, h: number) => { const c = ownCopy(ap.get(name)!, h / 2.0); return c; };
   solids(w, (o, _x, _z, r) => {
     if (/^Pine_/.test(o.prop)) {

@@ -1,13 +1,13 @@
 import {
-  AdditiveBlending, Euler, Group, InstancedMesh, Matrix4, PlaneGeometry, Quaternion, SpriteNodeMaterial, Vector3, type Scene,
+  AdditiveBlending, Euler, Group, InstancedMesh, Matrix4, PlaneGeometry, Quaternion, SpriteNodeMaterial, Vector3,
 } from 'three/webgpu';
 import {
   abs, atan, dot, float, floor, fract, mix, mod, mx_fractal_noise_float, mx_noise_float, luminance, positionGeometry, positionLocal, positionWorld, sin, smoothstep,
   step, texture, time, vec2, vec3, vec4,
 } from 'three/tsl';
-import { wx, wz } from '../../game/coords';
 import { instanceProps, loadProps, propObject, type Placement } from '../../world/props';
-import { instanceMatrices, loadAssets } from '../../world/assets';
+import { instanceMatrices, loadAssets, type AssetTune } from '../../world/assets';
+import { quiet } from '../../engine/timeout';
 import { done, fog, hex, lights, ownCopy, particles, pools, sc, sdBox, skyDome, solids, tallGrass, terrain, world, type ArenaView } from './kit';
 
 /* Lumiose Plaza: an evening city square in the spirit of Legends Z-A's Lumiose City. The court is the sim's 60 x 44 m box laid with
@@ -18,8 +18,32 @@ import { done, fog, hex, lights, ownCopy, particles, pools, sc, sdBox, skyDome, 
 const hash2 = (p: any) => fract(sin(dot(p, vec2(12.9898, 78.233))).mul(43758.5453));
 const rngSeed = (n: number) => fract(Math.sin(n * 12.9898) * 43758.5453);
 
-export async function buildPlaza(scene: Scene, ar: any): Promise<ArenaView> {
-  const w = world(scene, ar, 5150);
+/** the city kit's grade: evening-lit stone, warm windows, the glowing tower */
+const cityTune: AssetTune = (m, src, asset) => {
+  if (src.name === 'MI_Glass') {            // dark panes; a scatter of them lit warm for the evening
+    m.transparent = false; m.opacity = 1; m.depthWrite = true; m.roughness = 0.22; m.metalness = 0.25;
+    m.colorNode = hex('#2a4560');
+    const cell = vec2(floor(positionWorld.x.add(positionWorld.z).mul(0.5)), floor(positionWorld.y.div(3)));
+    m.emissiveNode = vec3(1.0, 0.7, 0.36).mul(step(0.55, hash2(cell.add(floor(positionWorld.z.mul(0.5)).mul(3.7)))).mul(0.85));
+  } else if (src.name === 'MI_Trim' && src.map) {  // the kit's stone is a dark saturated tan: wash it out toward evening-lit cream
+    const t = texture(src.map).rgb;
+    m.colorNode = vec4(mix(vec3(luminance(t)), t, 0.4).mul(vec3(3.4, 3.05, 2.6)), 1);
+  }
+  else if (src.name === 'MI_Trim_Green') m.color.setRGB(1.0, 1.3, 1.2);
+  else if (src.name === 'MI_Roof_Slate' && src.map) { const t = texture(src.map).rgb; m.colorNode = vec4(mix(vec3(luminance(t)), t, 0.4).mul(vec3(1.5, 1.75, 2.3)), 1); }
+  else if (asset === 'tower') {              // the lattice glows from the foot to the beacon
+    m.color.setRGB(0.8, 0.95, 1.2);
+    m.emissiveNode = vec3(0.2, 0.75, 1.0).mul(smoothstep(0.0, 1.0, positionLocal.y.div(100)).mul(0.9).add(0.12));
+    m.metalness = 0.3;
+  } else if (asset === 'lamp') m.color.setRGB(1.1, 1.05, 1.0);
+};
+
+export async function buildPlaza(ar: any): Promise<ArenaView> {
+  // every download starts now (perf-audit P5), and is awaited where it is used
+  const BASE = import.meta.env.BASE_URL;
+  const cityP = quiet(loadAssets(`${BASE}world/city.glb`, cityTune)), propsP = quiet(loadProps(`${BASE}world/props.glb`, 'plaza'));
+  const w = world(ar, 5150);
+  const { wx, wz } = w;
   const { HX, HZ, ponds, grassP, solid, root, R } = w;
   w.heightAt = () => 0;
   const heightAt = w.heightAt;
@@ -41,7 +65,7 @@ export async function buildPlaza(scene: Scene, ar: any): Promise<ArenaView> {
   // ---------- paving ----------
   terrain(w, {
     size: 260, res: 64, grid: 32, height: () => 0,
-    masks: () => [0, 0, 0],
+    masks: [null, null, null],
     shade: ({ xz, soak }) => {
       const row = floor(xz.y.mul(2.2)), px = xz.x.add(mod(row, 2).mul(0.5)), cell = vec2(floor(px.mul(1.1)), row);
       const f = vec2(fract(px.mul(1.1)), fract(xz.y.mul(2.2)));
@@ -85,24 +109,7 @@ export async function buildPlaza(scene: Scene, ar: any): Promise<ArenaView> {
   }, { rough: 0.08, y: 0.012, extra: 0.15 });
 
   // ---------- the city kit: terraces assembled from instanced stone modules, street furniture, the tower ----------
-  const city = await loadAssets(`${import.meta.env.BASE_URL}world/city.glb`, (m, src, asset) => {
-    if (src.name === 'MI_Glass') {            // dark panes; a scatter of them lit warm for the evening
-      m.transparent = false; m.opacity = 1; m.depthWrite = true; m.roughness = 0.22; m.metalness = 0.25;
-      m.colorNode = hex('#2a4560');
-      const cell = vec2(floor(positionWorld.x.add(positionWorld.z).mul(0.5)), floor(positionWorld.y.div(3)));
-      m.emissiveNode = vec3(1.0, 0.7, 0.36).mul(step(0.55, hash2(cell.add(floor(positionWorld.z.mul(0.5)).mul(3.7)))).mul(0.85));
-    } else if (src.name === 'MI_Trim' && src.map) {  // the kit's stone is a dark saturated tan: wash it out toward evening-lit cream
-      const t = texture(src.map).rgb;
-      m.colorNode = vec4(mix(vec3(luminance(t)), t, 0.4).mul(vec3(3.4, 3.05, 2.6)), 1);
-    }
-    else if (src.name === 'MI_Trim_Green') m.color.setRGB(1.0, 1.3, 1.2);
-    else if (src.name === 'MI_Roof_Slate' && src.map) { const t = texture(src.map).rgb; m.colorNode = vec4(mix(vec3(luminance(t)), t, 0.4).mul(vec3(1.5, 1.75, 2.3)), 1); }
-    else if (asset === 'tower') {              // the lattice glows from the foot to the beacon
-      m.color.setRGB(0.8, 0.95, 1.2);
-      m.emissiveNode = vec3(0.2, 0.75, 1.0).mul(smoothstep(0.0, 1.0, positionLocal.y.div(100)).mul(0.9).add(0.12));
-      m.metalness = 0.3;
-    } else if (asset === 'lamp') m.color.setRGB(1.1, 1.05, 1.0);
-  });
+  const city = await cityP;
   const kit = (n: string) => city.get('kit_' + n)!;
   const lists = new Map<string, Matrix4[]>();
   const q = new Quaternion(), e = new Euler(), one = new Vector3(1, 1, 1), tv = new Vector3();
@@ -213,7 +220,7 @@ export async function buildPlaza(scene: Scene, ar: any): Promise<ArenaView> {
   // ---------- kit pieces: street trees and the planters' shrubs ----------
   // the trees line the street 5.5 m out from the wall: the chase lens stays within 1.2 m of the court (camera.ts clampBoom),
   // so it never ends up inside a canopy, and the terraces start at +10 m
-  const props = await loadProps(`${import.meta.env.BASE_URL}world/props.glb`, 'plaza');
+  const props = await propsP;
   const place: Placement[] = [];
   for (const sgn of [-1, 1]) for (let x = -HX + 5; x <= HX - 4; x += 12.5) place.push({ name: R.pick(['Tree_2', 'Tree_3', 'Tree_5']), x: x + R.range(-1, 1), z: sgn * (HZ + 5.5), rot: R() * 6.28, scale: sc('Tree_3', R.range(0.8, 1), ), tint: Math.floor(R() * 5) });
   for (const sgn of [-1, 1]) for (let z = -HZ + 6; z <= HZ - 5; z += 15) place.push({ name: R.pick(['Tree_2', 'Tree_3', 'Tree_5']), x: sgn * (HX + 5.5), z, rot: R() * 6.28, scale: sc('Tree_3', R.range(0.8, 1)), tint: Math.floor(R() * 5) });

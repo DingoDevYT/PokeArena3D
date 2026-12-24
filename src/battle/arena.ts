@@ -1,12 +1,15 @@
-import type { Scene } from 'three/webgpu';
 import type { ArenaView } from './arenas/kit';
+import { withTimeout } from '../engine/timeout';
 
 export type { ArenaView } from './arenas/kit';
+/** the no-network floor a failed build falls back to: in the main bundle, so it never waits on a download itself */
+export { buildFallbackArena } from './arenas/kit';
 
 /* Arena selection: the sim's arena (cfg.arena, one of ARENAS in public/ui/world3d.js, generated from src/data/arenas.json by
    tools/make-arena.mjs) names its theme in `id`. Each theme is a module in ./arenas that builds the scenery for that layout:
-   it draws the sim's obstacles where they are and keeps the fighting floor readable. Unknown ids fall back to the Grove. */
-const THEMES: Record<string, () => Promise<(scene: Scene, ar: any) => Promise<ArenaView>>> = {
+   it draws the sim's obstacles where they are and keeps the fighting floor readable. Unknown ids fall back to the Grove.
+   Every build is detached: Battle3D's arena registry shows one with ArenaView.show (bug-audit B02). */
+const THEMES: Record<string, () => Promise<(ar: any) => Promise<ArenaView>>> = {
   grove: () => import('./arenas/grove').then((m) => m.buildGrove),
   shore: () => import('./arenas/shore').then((m) => m.buildShore),
   crater: () => import('./arenas/crater').then((m) => m.buildCrater),
@@ -17,7 +20,8 @@ const THEMES: Record<string, () => Promise<(scene: Scene, ar: any) => Promise<Ar
   tower: () => import('./arenas/tower').then((m) => m.buildTower),
 };
 
-export async function buildArena(scene: Scene, ar: any): Promise<ArenaView> {
-  const build = await (THEMES[ar?.id] ?? THEMES.grove)();
-  return build(scene, ar);
+export async function buildArena(ar: any): Promise<ArenaView> {
+  // the theme's code is a chunk of its own: a stalled chunk request must not hang the load either
+  const build = await withTimeout((THEMES[ar?.id] ?? THEMES.grove)(), 30000, `arena module ${ar?.id}`);
+  return build(ar);
 }

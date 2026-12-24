@@ -144,27 +144,29 @@ export class Battle3D {
       const tmp = new Group();
       models.forEach((m, i) => { if (m) { m.root.position.set(i * 3, 0, 0); tmp.add(m.root); } });
       tms.forEach((m, i) => { if (m) { m.root.position.set(-2 - i * 1.5, 0, 0); tmp.add(m.root); } });
-      // compiled against the arena's own lights and fog. With no battle on screen the arena borrows the battle's scene, where it
-      // is drawn later (a compile in a scene of its own left the first frame twice the shader work); with one on screen, a
-      // scene of its own, so the fight draws on undisturbed. The bodies never stand in the battle's scene for it (bug-audit B03)
+      // compiled against the battle scene's lights and fog: every arena lights with the same rig and fogs with the same Fog
+      // (arenas/kit.ts rig()), which is what three keys a shader by, not their values. With no battle on screen the arena
+      // borrows the battle's scene, where it is drawn later (a compile in a scene of its own left the first frame twice the
+      // shader work); with one on screen, it is compiled detached, beside the scene (the rig stays with the arena on screen, so
+      // the fight draws on undisturbed). The bodies never stand in the battle's scene for it (bug-audit B03)
       // One compile at a time: three's compileAsync keeps its state on the renderer, so two in flight (an overlapping load)
       // broke each other
       const cam = this.camera.cam, R = this.R.renderer;
       await this.serial(async () => {
         if (stale()) return;
-        let ws: Scene | null = null;
+        let ws: Group | null = null;
         if (arena.root.parent !== this.scene) {
-          if (this.onScreen()) { ws = new Scene(); arena.show(ws); ws.add(tmp); }
+          if (this.onScreen()) { ws = new Group(); ws.add(arena.root, tmp); }
           else this.borrow(arena);
         }
         try {
-          if (ws) await R.compileAsync(ws, cam);
+          if (ws) await R.compileAsync(ws, cam, this.scene);
           else {
             if (arena !== this.arena) await R.compileAsync(this.scene, cam);
             if (tmp.children.length) await R.compileAsync(tmp, cam, this.scene);
           }
         } catch { /* compiles on first draw instead */ }
-        finally { tmp.removeFromParent(); if (ws) { if (arena.root.parent === ws) arena.hide(); } else this.giveBack(arena); }
+        finally { tmp.removeFromParent(); if (ws) { if (arena.root.parent === ws) ws.remove(arena.root); } else this.giveBack(arena); }
       });
       // real frames for what compileAsync can't see: shadow-depth and ink-outline variants, the post chain. One at the
       // bodies, then the arena all round from its centre (scenery behind the first view compiled on the countdown: a

@@ -106,8 +106,9 @@ export interface World {
   root: Group; ar: any;
   /** this arena's own sim px -> world m (coords.ts arenaCoords): a build never reads or moves the global origin (bug-audit B20) */
   wx: (x: number) => number; wz: (y: number) => number;
-  /** what fog() set: the view puts them on the scene it is shown in */
-  fog?: Fog; bg?: Color;
+  /** what fog() set: the haze the shared Fog takes while the view is shown (rig()), and the background colour it puts on the
+   *  scene it is shown in */
+  fog?: { color: Color; near: number; far: number }; bg?: Color;
   HX: number; HZ: number;
   obs: any[];
   ponds: Circle[]; grassP: (Circle & { src: any })[]; solid: Circle[];
@@ -120,8 +121,8 @@ export interface World {
   ground: ((x: number, z: number) => number) | null;
   /** called by the host every frame; themes push their animation hooks here */
   tick: ((dt: number, b: Battle, camPos: Vector3, focus: Vector3) => void)[];
-  /** lights() keeps the sky light here (the weather eases it from its base values) */
-  hemi?: HemisphereLight;
+  /** what lights() set: the values the shared rig takes while the view is shown (the weather eases it from them) */
+  light?: Look;
   /** G3's weather in the shaders, uniforms only (no new permutation ever): the sky's overcast colour and how far it covers
    *  the sky, and the snow lying on the terrain's tops (0..1) */
   sky: { col: { value: Color }; amt: { value: number }; snow: { value: number } };
@@ -154,25 +155,56 @@ export function lift(w: World, x: number, z: number) {
   return out > 0 ? w.ground(x, z) * smooth(1.5, 0, out) : w.ground(x, z);
 }
 
-export function lights(w: World, o: { sky: string; ground: string; hemi: number; sun: string; sunI: number; dir: [number, number, number]; ambient?: number; shadowFar?: number; mapSize?: number }) {
-  const sun = new DirectionalLight(o.sun, o.sunI);
-  const dir = new Vector3(...o.dir).normalize();
-  sun.position.copy(dir).multiplyScalar(80); sun.target.position.set(0, 0, 0);
-  sun.castShadow = true; sun.shadow.mapSize.set(o.mapSize ?? 2048, o.mapSize ?? 2048);
-  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035;
-  // (perf-audit P8 step 3, the court + 8 m, was measured and left out: no shadow caster fell outside it, so no draw was saved,
-  // while the plaza's facades lost the shadows the buildings cast on each other)
-  Object.assign(sun.shadow.camera, { left: -w.HX - 10, right: w.HX + 10, top: w.HZ + 14, bottom: -w.HZ - 14, near: 1, far: o.shadowFar ?? 180 });
-  sun.shadow.camera.updateProjectionMatrix();
-  w.hemi = new HemisphereLight(o.sky, o.ground, o.hemi);
-  w.root.add(w.hemi, new AmbientLight('#ffffff', o.ambient ?? 0.08), sun, sun.target);
-  return sun;
+/* One light rig and one Fog for every arena. three keys each shader by the ids of the lights in its scene (and the version of
+   a shadow-casting one's light node) and by the scene's fog node, so an arena with lights and a fog of its own had every
+   body, trainer and effect build all its shaders again at each change of arena (~200 builds, seconds behind the loading
+   screen), though nothing in them had changed. An arena build keeps only the values (lights(), fog()); the one shown puts
+   its own on these (ArenaView.show), so the same lights, in the same order, light every arena. */
+export interface Look {
+  sky: Color; ground: Color; hemi: number; amb: number; sun: Color; sunI: number; pos: Vector3; mapSize: number;
+  cam: { left: number; right: number; top: number; bottom: number; near: number; far: number };
+}
+interface Rig { hemi: HemisphereLight; amb: AmbientLight; sun: DirectionalLight; fog: Fog; owner: object | null }
+let RIG: Rig | null = null;
+function rig(): Rig {
+  if (!RIG) {
+    const sun = new DirectionalLight();
+    sun.castShadow = true; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035; sun.target.position.set(0, 0, 0);
+    RIG = { hemi: new HemisphereLight(), amb: new AmbientLight('#ffffff', 0.08), sun, fog: new Fog(0xffffff, 1, 1000), owner: null };
+  }
+  return RIG;
+}
+/** the rig takes `w`'s base values (the weather eases on from them) */
+function wear(w: World, r: Rig) {
+  const L = w.light, F = w.fog;
+  if (L) {
+    r.hemi.color.copy(L.sky); r.hemi.groundColor.copy(L.ground); r.hemi.intensity = L.hemi;
+    r.amb.intensity = L.amb;
+    r.sun.color.copy(L.sun); r.sun.intensity = L.sunI; r.sun.position.copy(L.pos);
+    r.sun.shadow.mapSize.set(L.mapSize, L.mapSize);
+    Object.assign(r.sun.shadow.camera, L.cam); r.sun.shadow.camera.updateProjectionMatrix();
+  }
+  if (F) { r.fog.color.copy(F.color); r.fog.near = F.near; r.fog.far = F.far; }
 }
 
-/** The arena's haze and the background colour behind everything: kept on the build, put on the scene by ArenaView.show. */
+/** The arena's sun (shadow-casting), sky light and ambient: their values, which the shared rig takes while it is shown. Returns
+ *  the rig's sun (ArenaView.sun). */
+export function lights(w: World, o: { sky: string; ground: string; hemi: number; sun: string; sunI: number; dir: [number, number, number]; ambient?: number; shadowFar?: number; mapSize?: number }) {
+  w.light = {
+    sky: new Color(o.sky), ground: new Color(o.ground), hemi: o.hemi, amb: o.ambient ?? 0.08,
+    sun: new Color(o.sun), sunI: o.sunI, pos: new Vector3(...o.dir).normalize().multiplyScalar(80), mapSize: o.mapSize ?? 2048,
+    // (perf-audit P8 step 3, the court + 8 m, was measured and left out: no shadow caster fell outside it, so no draw was saved,
+    // while the plaza's facades lost the shadows the buildings cast on each other)
+    cam: { left: -w.HX - 10, right: w.HX + 10, top: w.HZ + 14, bottom: -w.HZ - 14, near: 1, far: o.shadowFar ?? 180 },
+  };
+  return rig().sun;
+}
+
+/** The arena's haze and the background colour behind everything: kept on the build; ArenaView.show puts the haze on the
+ *  shared Fog and the colour on the scene. */
 export function fog(w: World, c: string, near: number, far: number) {
   const col = new Color(c);
-  w.fog = new Fog(col, near, far);
+  w.fog = { color: col.clone(), near, far };
   w.bg = col;
   return col;
 }
@@ -572,8 +604,8 @@ export function done(w: World, sun: DirectionalLight, o: ArenaOpts = {}): ArenaV
   const half = { x: w.HX, z: w.HZ }, lensPad = o.lensPad ?? LENS_PAD;
   maskNearProps(w.root, half, lensPad, !!o.lensShell);
   // an arena swap freed geometry and materials but not their textures (props, terrain, sky: in material fields and inside
-  // the TSL graphs) nor the sun's 2048^2 shadow map, so every change of arena left ~15 GPU textures behind. A texture an
-  // other scene still uses (the shared toon ramp) is simply uploaded again on its next draw.
+  // the TSL graphs), so every change of arena left ~15 GPU textures behind. A texture an other scene still uses (the shared
+  // toon ramp) is simply uploaded again on its next draw. (The sun and its shadow map are the shared rig's, kept.)
   const texturesOf = (mat: Material, out: Set<Texture>) => {
     const seenN = new Set<object>();
     const walk = (n: any) => {   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -584,16 +616,25 @@ export function done(w: World, sun: DirectionalLight, o: ArenaOpts = {}): ArenaV
     };
     walk(mat);
   };
-  // detached until shown: the scene it is in takes its fog and background, which it hands back on hide()
+  // detached until shown: then the shared rig's lights stand in its root with its values, and the scene it is in takes the
+  // shared fog and its background, all handed back on hide()
   let shownIn: Scene | null = null;
+  const me = {};
   const hide = () => {
     w.root.removeFromParent();
-    if (shownIn) { if (shownIn.fog === w.fog) shownIn.fog = null; if (shownIn.background === w.bg) shownIn.background = null; }
+    const r = RIG;
+    if (r && r.owner === me) { r.owner = null; for (const o of [r.hemi, r.amb, r.sun, r.sun.target]) if (o.parent === w.root) w.root.remove(o); }
+    if (shownIn) { if (r && shownIn.fog === r.fog) shownIn.fog = null; if (shownIn.background === w.bg) shownIn.background = null; }
     shownIn = null;
   };
   const show = (scene: Scene) => {
     if (shownIn && shownIn !== scene) hide();
-    scene.add(w.root); scene.fog = w.fog ?? null; scene.background = w.bg ?? null; shownIn = scene;
+    scene.add(w.root);
+    const r = rig();
+    wear(w, r);
+    if (w.light) w.root.add(r.hemi, r.amb, r.sun, r.sun.target);
+    r.owner = me;
+    scene.fog = w.fog ? r.fog : null; scene.background = w.bg ?? null; shownIn = scene;
   };
   const dispose = () => {
     hide();
@@ -615,9 +656,9 @@ export function done(w: World, sun: DirectionalLight, o: ArenaOpts = {}): ArenaV
       for (const x of mats) if (!seen.has(x)) { seen.add(x); texturesOf(x as Material, texs); (x as Material).dispose(); }
     });
     for (const t of texs) if (!isShared(t)) t.dispose();
-    sun.shadow.dispose();
+    // the sun, its shadow map and the fog are the shared rig's: they stay
   };
-  const weather = weatherOf(w, sun);
+  const weather = weatherOf(w, me);
   // the react recipe (G3, game-feel 4.16): at most one every 0.5 s, round the hit, with the nearest standing cover in 6 m
   let reactT = 0, lastReact = -9;
   const react = (K: Kit, x: number, z: number, s: number) => {
@@ -657,14 +698,10 @@ const C_FLASH = new Color('#dfe8ff');
    and grey, a cooler sky light at 70%, the haze half as far and slate, the ground soaked, lightning every 6-14 s. Sun: the sun
    35% stronger and warmer (Battle3D lowers the bloom threshold). Sand: an ochre haze from 8 m to 45 m, an orange sun at 60%,
    the wind three times as strong. Snow: a pale haze, the sky light 10% up, and snow settling on the ground over 20 s. */
-function weatherOf(w: World, sun: DirectionalLight) {
+function weatherOf(w: World, me: object) {
   const state: Weather = { rain: 0, sun: 0, sand: 0, snow: 0, settled: 0, flash: 0 };
-  const hemi = w.hemi, fogO = w.fog;
-  const base = {
-    sunI: sun.intensity, sunC: sun.color.clone(),
-    hemiI: hemi?.intensity ?? 0, hemiC: hemi?.color.clone() ?? new Color(), hemiG: hemi?.groundColor.clone() ?? new Color(),
-    near: fogO?.near ?? 0, far: fogO?.far ?? 0, fogC: fogO?.color.clone() ?? new Color(), bg: w.bg?.clone() ?? new Color(),
-  };
+  // eased from the arena's own values (lights(), fog()), on the shared rig while this arena holds it (ArenaView.show)
+  const L = w.light, F = w.fog;
   let bolt = rnd(2, 5), thunder = -1, idle = true;
   const tmp = new Color();
   return {
@@ -691,19 +728,22 @@ function weatherOf(w: World, sun: DirectionalLight) {
       const any = R + S + D + N + state.settled + state.flash > 0.001;
       if (!any && idle) return;
       idle = !any;
-      sun.intensity = base.sunI * (1 - 0.65 * R) * (1 + 0.35 * S) * (1 - 0.4 * D) * (1 - 0.15 * N) * (1 + 0.6 * state.flash);
-      sun.color.copy(base.sunC).lerp(C_SLATE_SUN, R * 0.6).lerp(C_WARM, S * 0.45).lerp(C_ORANGE, D * 0.65);
-      if (hemi) {
-        hemi.intensity = base.hemiI * (1 - 0.3 * R) * (1 + 0.1 * N) * (1 + 0.8 * state.flash);
-        hemi.color.copy(base.hemiC).lerp(C_SLATE_SKY, R * 0.5).lerp(C_OCHRE, D * 0.4).lerp(C_SNOWSKY, N * 0.4).lerp(C_FLASH, state.flash * 0.6);
-        hemi.groundColor.copy(base.hemiG).lerp(C_SLATE, R * 0.35).lerp(C_PALE, state.settled * 0.5);
+      const rg = RIG && RIG.owner === me ? RIG : null;
+      if (rg && L) {
+        const { sun, hemi } = rg;
+        sun.intensity = L.sunI * (1 - 0.65 * R) * (1 + 0.35 * S) * (1 - 0.4 * D) * (1 - 0.15 * N) * (1 + 0.6 * state.flash);
+        sun.color.copy(L.sun).lerp(C_SLATE_SUN, R * 0.6).lerp(C_WARM, S * 0.45).lerp(C_ORANGE, D * 0.65);
+        hemi.intensity = L.hemi * (1 - 0.3 * R) * (1 + 0.1 * N) * (1 + 0.8 * state.flash);
+        hemi.color.copy(L.sky).lerp(C_SLATE_SKY, R * 0.5).lerp(C_OCHRE, D * 0.4).lerp(C_SNOWSKY, N * 0.4).lerp(C_FLASH, state.flash * 0.6);
+        hemi.groundColor.copy(L.ground).lerp(C_SLATE, R * 0.35).lerp(C_PALE, state.settled * 0.5);
       }
-      if (fogO) {
-        let near = base.near * (1 - 0.5 * R), far = base.far * (1 - 0.5 * R);
+      if (rg && F) {
+        const fogO = rg.fog;
+        let near = F.near * (1 - 0.5 * R), far = F.far * (1 - 0.5 * R);
         near += (8 - near) * D; far += (45 - far) * D;
         near *= 1 - 0.4 * N; far *= 1 - 0.45 * N;
         fogO.near = near; fogO.far = Math.max(near + 5, far);
-        fogO.color.copy(base.fogC).lerp(C_SLATE, R * 0.85).lerp(C_OCHRE, D * 0.9).lerp(C_PALE, N * 0.8);
+        fogO.color.copy(F.color).lerp(C_SLATE, R * 0.85).lerp(C_OCHRE, D * 0.9).lerp(C_PALE, N * 0.8);
         if (w.bg) w.bg.copy(fogO.color);
       }
       // the sky dome's overcast: slate, ochre, pale, or a faint warm glare for sun

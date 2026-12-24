@@ -74,6 +74,7 @@ export class TPSCamera {
    *  padIn: how far while the boom runs along that edge rather than out through it (the arena's lensPadIn: a wall there). */
   update(dt: number, me: MonView, foe: MonView, b: Battle, half: { x: number; z: number }, freeLook: boolean, pad = { x: 1.2, z: 1.2 }, padIn = pad) {
     const L = Input.look;
+    this.cineW = 0;
     this.zoomStep(dt);
     const foeAlive = !activeMon(foe.side).fainted && foe.side.ent.hidden <= 0;
     if (this.locked && !foeAlive) this.locked = false;
@@ -126,12 +127,27 @@ export class TPSCamera {
     this.hasAimPoint = !this.locked;
   }
 
-  /** A cinematic shot blended over the gameplay camera (Mega Evolution, fx/mega.ts): w 0 = gameplay, 1 = the shot. */
-  cine(w: number, pos: Vector3, look: Vector3) {
+  /** A cinematic shot blended over the gameplay camera (Mega Evolution, fx/mega.ts; G2's director): w 0 = gameplay, 1 = the
+   *  shot. fov (degrees) blends from the gameplay FOV the same way (shake() keeps it, with its punch on top); roll (radians)
+   *  turns the view about its axis. update() / orbit() drop the blend each frame, so a shot holds only while it is asked. */
+  cine(w: number, pos: Vector3, look: Vector3, fov?: number, roll = 0) {
     if (w <= 0.001) return;
     this.cam.position.lerp(pos, w);
     this.cam.lookAt(this.tmp.copy(this.look).lerp(look, w));
+    if (roll) this.cam.rotateZ(roll * w);
+    this.cineW = fov === undefined ? 0 : Math.min(1, w); this.cineFov = fov ?? this.fov0;
+    this.setFov((this.fov0 + (this.cineFov - this.fov0) * this.cineW) * this.fovMul);
     this.cam.updateMatrixWorld();
+  }
+  private cineW = 0;
+  private cineFov = 62;
+
+  /** Put a shot's subject at screen NDC (nx, ny) instead of the centre (docs/ui/visual-endcaps.md §4d.9): the results keep their
+   *  columns left and right and leave the middle for the winner. Returns the look point to pass to cine(). fov: the shot's. */
+  offsetLook(pos: Vector3, subject: Vector3, nx: number, ny: number, fov: number, out = new Vector3()) {
+    const fwd = OL.a.copy(subject).sub(pos), d = fwd.length() || 1; fwd.divideScalar(d);
+    const right = OL.b.crossVectors(fwd, OL.up).normalize(), up = OL.c.crossVectors(right, fwd), t = Math.tan((fov * Math.PI) / 360);
+    return out.copy(subject).addScaledVector(right, -nx * t * this.cam.aspect * d).addScaledVector(up, -ny * t * d);
   }
 
   /* The hit feel on top of the pose update() / orbit() / cine() left (docs/improve/game-feel.md §4.6), last before the render:
@@ -152,7 +168,7 @@ export class TPSCamera {
     if (r.roll) this.cam.rotateZ(r.roll);
     this.shookQ.copy(q); this.shook = true;
     this.fovMul = j.fovMul;
-    this.setFov(this.fov0 * this.fovMul);
+    this.setFov((this.fov0 + (this.cineFov - this.fov0) * this.cineW) * this.fovMul);
     this.cam.updateMatrixWorld();
   }
 
@@ -195,21 +211,12 @@ export class TPSCamera {
   /** Title-screen demo: a slow side-on orbit framing both fighters. */
   orbit(dt: number, a: MonView, b: MonView) {
     this.orbitT = (this.orbitT ?? 0) + dt;
+    this.cineW = 0;
     const pa = a.root.position, pb = b.root.position, mid = this.tmp.copy(pa).add(pb).multiplyScalar(0.5);
     const d = Math.hypot(pb.x - pa.x, pb.z - pa.z), r = Math.min(15, 4.5 + d * 0.75), g0 = (a.gy + b.gy) / 2, h = g0 + 1.4 + d * 0.12 + Math.max(a.height, b.height) * 0.3;
     // film from whichever side of the pair has the clearer view (rocks and trees between the lens and the fight)
     const at = (flip: number) => { const s = Math.atan2(pb.x - pa.x, pb.z - pa.z) + flip * Math.PI / 2 + Math.sin(this.orbitT! * 0.12) * 0.5; const x = mid.x + Math.sin(s) * r, z = mid.z + Math.cos(s) * r; return new Vector3(x, Math.max(h, groundY(x, z) + 0.8), z); };
-    const blocked = (p: Vector3) => {
-      let worst = 0;
-      for (const k of B?.rocks ?? []) {
-        if (k.hp !== undefined && k.hp <= 0) continue;
-        const kx = (k.x - sx(0)) / PX, kz = (k.y - sy(0)) / PX, rr = k.r / PX + 0.6;
-        const ax = p.x - mid.x, az = p.z - mid.z, l2 = ax * ax + az * az, t = Math.max(0, Math.min(1, ((kx - mid.x) * ax + (kz - mid.z) * az) / l2));
-        const dd = Math.hypot(mid.x + ax * t - kx, mid.z + az * t - kz);
-        if (dd < rr) worst = Math.max(worst, rr - dd + (t > 0.85 ? 2 : 0));
-      }
-      return worst;
-    };
+    const blocked = (p: Vector3) => rocksBlock(mid, p);
     const cur = at(this.orbitSide), other = at(-this.orbitSide);
     if (blocked(cur) > 0.3 && blocked(other) < blocked(cur) * 0.5) { this.orbitSide = -this.orbitSide; this.orbitInit = false; }
     const want = at(this.orbitSide);
@@ -321,9 +328,40 @@ function rayGround(o: Vector3, d: Vector3, max: number) {
   return -1;
 }
 
+/** scratch for offsetLook */
+const OL = { a: new Vector3(), b: new Vector3(), c: new Vector3(), up: new Vector3(0, 1, 0) };
+
+/** How deep the sim's standing rocks (B.rocks, cover) cut the line from `from` to `to` on the floor plan, metres past their
+ *  edge (0: clear). The title orbit's test (orbit() above), shared with G2's cinematic shots (director.ts): a rock near the lens
+ *  end counts 2 m extra, since it would fill the frame. */
+export function rocksBlock(from: Vector3, to: Vector3) {
+  let worst = 0;
+  const ax = to.x - from.x, az = to.z - from.z, l2 = ax * ax + az * az || 1;
+  for (const k of B?.rocks ?? []) {
+    if (k.hp !== undefined && k.hp <= 0) continue;
+    const kx = (k.x - sx(0)) / PX, kz = (k.y - sy(0)) / PX, rr = k.r / PX + 0.6;
+    const t = Math.max(0, Math.min(1, ((kx - from.x) * ax + (kz - from.z) * az) / l2));
+    const dd = Math.hypot(from.x + ax * t - kx, from.z + az * t - kz);
+    if (dd < rr) worst = Math.max(worst, rr - dd + (t > 0.85 ? 2 : 0));
+  }
+  return worst;
+}
+
+/** How far (m) the nearest standing rock of the sim's cover comes inside `room` of a lens at p (0: none that near): a shot
+ *  whose lens stands against a rock has it fill a third of the frame. */
+export function rockNear(p: Vector3, room = 2.5) {
+  let worst = 0;
+  for (const k of B?.rocks ?? []) {
+    if (k.hp !== undefined && k.hp <= 0) continue;
+    const d = Math.hypot((k.x - sx(0)) / PX - p.x, (k.y - sy(0)) / PX - p.z) - k.r / PX;
+    worst = Math.max(worst, room - d);
+  }
+  return worst;
+}
+
 /** Keep the camera out of the terrain: walk the boom out from the target and stop short of the first ground above it (a
  *  cliff behind the mon pulls the camera in), then stay at least 0.35 m over the ground under the lens. */
-function keepClear(tgt: Vector3, want: Vector3) {
+export function keepClear(tgt: Vector3, want: Vector3) {
   if (hasTerrain()) {
     const n = 16, dx = want.x - tgt.x, dy = want.y - tgt.y, dz = want.z - tgt.z;
     for (let i = 1; i <= n; i++) {

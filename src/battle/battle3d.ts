@@ -10,6 +10,9 @@ import { TrainerView, preloadTrainer, spawnTrainer, trainerFor } from './trainer
 import { Portrait } from './portrait';
 import { Vfx, moveColor } from './vfx';
 import { Juice } from './juice';
+import { Director } from './director';
+import { BALL_SFX, INTRO_ADD, IntroCine, sendOuts, type CineCtx } from './fx/intro';
+import { KoCine } from './fx/ko';
 import { quadMaterial } from './fx/quads';
 import { groundY } from './terrain';
 import { loadSpecies, spawnModel } from '../engine/models';
@@ -44,6 +47,20 @@ export class Battle3D {
   readonly portrait = new Portrait();
   /** hit feel: reads the sim's juice log, keeps trauma, kicks, the FOV punch, hit markers, damage arcs (juice.ts) */
   readonly juice = new Juice();
+  /** the big moments (G2): the Director owns the camera while a cinematic has it; the intro (a fresh fight's fly-over and
+   *  Poke Ball throws) and the final KO with the outro feed it their shots */
+  readonly dir = new Director();
+  readonly introCine = new IntroCine();
+  readonly koCine = new KoCine();
+  /** for P.P3's intro overlay (PLAN contract R3D.battle.intro): its phase, seconds in and length while it runs, else null */
+  get intro() { const s = this.introCine.state; return s === 'run' || s === 'armed' ? this.introCine.info : null; }
+  /** load() ran for a fight since the last attach(): the next attach() is a fight from the loading screen (the intro's) */
+  private fresh = false;
+  /** this battle's intro added its 1.2 s to the countdown */
+  private introAdded = false;
+  /** first cries (game-feel F9): a fresh fight's send-out cries, fired under the loading screen, wait for the intro's reveals */
+  private cries = { on: false, q: [] as unknown[][] };
+  private cx?: CineCtx;
   vfx?: Vfx;
   me = 0;
   ready = false;
@@ -88,6 +105,8 @@ export class Battle3D {
 
   async load(cfg: any, onProgress?: (f: number) => void) {
     const my = ++this.loadGen, stale = () => my !== this.loadGen, mine: string[] = [];
+    // a fight (not the title's CPU pair): its attach() opens on the intro, and its send-out cries wait for it
+    if (!(cfg?.player?.cpu && cfg?.cpu?.cpu)) { this.fresh = true; this.holdCries(true); try { AUDIO?.preload?.(BALL_SFX); } catch { /* no audio */ } }
     try {
       Battle3D.bodies();
       const ids = [...new Set([...cfg.player.team, ...cfg.cpu.team].map((s: { species: string }) => toId(s.species)))];
@@ -263,6 +282,35 @@ export class Battle3D {
     return d ? Promise.race([d.queue.onSubmittedWorkDone(), new Promise((r) => setTimeout(r, 10000))]) : Promise.resolve();
   }
 
+  /* First cries (game-feel F9, PLAN C13: this is the only queue). The sim cries on every send-out, and a fresh fight's first
+     ones fire at startBattle, under the loading screen. While held, AUDIO.cry calls wait here; the intro plays each side's at
+     its reveal (playCry), and whatever is left plays at GO (release(true)), or is dropped (a title bout, release(false)). */
+  private holdCries(on: boolean) {
+    const A = (globalThis as unknown as { AUDIO?: { cry?: ((...a: unknown[]) => unknown) & { g2?: boolean } } }).AUDIO;
+    if (on && A?.cry && !A.cry.g2) {
+      const c0 = A.cry, hold = this.cries;
+      const w = function (this: unknown, ...a: unknown[]) { if (hold.on) { hold.q.push(a); return; } return c0.apply(this, a); };
+      (w as typeof w & { g2?: boolean }).g2 = true;
+      A.cry = w;
+    }
+    this.cries.on = on;
+  }
+  private releaseCries(play: boolean) {
+    const q = this.cries.q.splice(0);
+    this.cries.on = false;
+    if (play) for (const a of q) try { (AUDIO as { cry(...a: unknown[]): void }).cry(...a); } catch { /* no audio */ }
+  }
+  /** a side's Pokemon came out of its ball: its cry (the one the sim queued, else a fresh one) */
+  private playCry(side: number) {
+    const b = B, s = b?.sides[side], m = s && activeMon(s);
+    if (!m) return;
+    const id = m.sp.isMega ? toId(m.sp.baseSpecies) : m.sp.id, q = this.cries.q, i = q.findIndex((a) => a[0] === id);
+    const args = i >= 0 ? q.splice(i, 1)[0] : [id, 0.55, s.ent.x];
+    const on = this.cries.on; this.cries.on = false;
+    try { (AUDIO as { cry(...a: unknown[]): void }).cry(...args); } catch { /* no audio */ }
+    this.cries.on = on;
+  }
+
   /* This battle's own copies of the bodies carry their own uniforms, so each builds its node shaders on first draw
      (~45 per body, ~100 ms a frame at the countdown), and the swap-in blink builds the faded twins. Draw them all once,
      solid and faded, while the loading screen still covers the canvas. */
@@ -282,17 +330,24 @@ export class Battle3D {
     for (const r of people) r.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
     // the HUD head-cam draws each body again into its own multisampled tile: its first frame of a body stalled up to 2 s
     const cams = () => { for (const m of bodies) this.portrait.still(this.R, m, { x: 0, y: 0, w: 64, h: 64 }, 'Normal', 0, 0); };
+    // a Poke Ball (pokeball.ts) in the shot too, its lid open: the first throw compiles nothing
+    const me = this.mons[this.me];
+    this.vfx?.balls.warm(true, me ? this.tmp.copy(me.root.position).setY(me.root.position.y + 1) : undefined);
     try {
       this.frame(); this.view.render(); cams();
       for (const m of bodies) setFade(m.fx, 0.5);
       for (const t of folk) setFade(t.fx, 0.5);
       this.frame(); this.view.render(); cams();
     } catch { /* they compile on first draw instead */ }
+    this.vfx?.balls.warm(false);
     bodies.forEach((m, i) => { setFade(m.fx, 1); m.root.visible = seen[i]; });
     for (const t of folk) setFade(t.fx, 1);
     for (const r of people) r.visible = false; // shown from their first update, in place
     for (const o of culled) o.frustumCulled = true;
     for (const o of hidden) o.visible = false;
+    // with no loading screen over it (a Rematch, a Restart) the last warm-up frame stays on the canvas until the fight draws: one
+    // clean frame from the battle camera last, so no half-faded bodies or head-cam tiles show meanwhile
+    try { this.frame(); this.view.render(); } catch { /* the fight draws over it */ }
   }
 
   attach() {
@@ -314,6 +369,13 @@ export class Battle3D {
     const order = [...b.sides].sort((p, q) => Number(p.cpu || p.remote) - Number(q.cpu || q.remote)), picks = new Map<Side, string>();
     for (const s of order) picks.set(s, trainerFor({ ...s, trainerSprite: (s as Side & { trainerSprite?: string }).trainerSprite }, [...picks.values()][0]));
     for (const s of b.sides) this.trainers.push(new TrainerView(s, this.world, picks.get(s)!));
+    // G2: a fight from the loading screen opens on the intro (OPTS.intro, default Full); a Rematch or a Restart doesn't. Its first
+    // cries wait for the reveals; anything else lets them go (a title bout's are dropped)
+    const fresh = this.fresh && !b.demo && !b.sides.some((s) => s.script);
+    this.fresh = false; this.introAdded = false;
+    this.dir.stop(); this.vfx?.resetBalls();
+    if (fresh && opts().intro !== 'off') this.introCine.arm(this.mons, this.trainers);
+    else { this.introCine.off(this.mons, this.trainers); if (!fresh) this.releaseCries(!b.demo); }   // a fresh fight's wait for GO
     this.ready = false;
     // the arena this battle is fought in (B.arena): its build from load(), or one now (a fight that skipped load)
     const slot = this.attaching = this.arenaFor(b.arena, false);
@@ -443,7 +505,11 @@ export class Battle3D {
     // fight clock runs the two fighters and stops for hitstop: only the bodies hold the blow (the victim vibrating on top,
     // mon.ts), so the freeze reads as weight, not as a stalled renderer. A Mega Evolving body keeps wall time for its show.
     const wall = dtIn > 0 ? dtS : 0, J = this.juice, me = this.mons[this.me], mine = this.human(b) ? this.me : -1;
-    const fight = b.hitstop > 0 ? wall * J.cinema * ((b as Battle & { ko?: unknown }).ko ? 1 : 0) : wall;
+    // G2's big moments first: they ask the Director for this frame's shot and set the KO's cinema clock (fx/intro.ts, fx/ko.ts)
+    perf.begin('juice');
+    this.cinematics(b, wall);
+    perf.end('juice');
+    const fight = b.ko || b.hitstop > 0 ? wall * (J.cinema = this.koCine.scale(b)) : wall;
     const mg = b.mega as { side: { idx: number } } | null;
     perf.begin('mons');
     for (const m of this.mons) { m.mine = m.side.idx === mine; m.update(mg && m.side.idx === mg.side.idx ? wall : fight, b, wall, this.camRight); }
@@ -451,11 +517,19 @@ export class Battle3D {
     this.arena.update(wall, b, this.camera.cam.position, me.root.position);
     perf.end('arena'); perf.begin('trainers');
     for (const t of this.trainers) { const mv = this.mons[t.side.idx]; t.update(wall, b, this.arena, mv.root.position, this.camera.cam, b.demo ? undefined : me, t.side.idx === this.me); }
+    // the send-outs the trainers just saw: a quick ball (and a swap's recall tether); the intro throws a fresh fight's first
+    if (this.cx && !b.demo) sendOuts(this.cx, this.introCine.state !== 'off');
+    else for (const t of this.trainers) t.sent = 0;
     perf.end('trainers');
-    // its camera shot (last frame's: the effects below face the camera they are drawn for) and the arena dim
-    const mc = this.vfx!.mega;
-    this.camera.cine(mc.w, mc.camPos, mc.camLook);
-    this.view.dim.value = mc.dim;
+    // the camera: the Mega's shot (last frame's: the effects below face the camera they are drawn for) over the Director's over
+    // gameplay; the arena dim, the letterbox, the HUD-hide weight for za-theme.js
+    const mc = this.vfx!.mega, D = this.dir;
+    mc.trainer = mg ? this.trainers[mg.side.idx]?.model ?? null : null;   // the Key Stone beat films the Mega Evolving side's trainer
+    if (mc.w > 0.001) this.camera.cine(mc.w, mc.camPos, mc.camLook, mc.fov);
+    else if (D.busy) this.camera.cine(D.w, D.pose.pos, D.pose.look, D.pose.fov, D.pose.roll);
+    this.view.dim.value = Math.max(mc.dim, this.koCine.dim);
+    this.view.bars.value = D.barsK;
+    window.ZA_CINE = b.demo ? 0 : D.hideK;
     perf.begin('vfx');
     this.vfx!.me = mine;
     this.vfx!.update(wall, b, this.camera.cam);
@@ -478,9 +552,11 @@ export class Battle3D {
     const cp = this.camera.cam.position;
     LENS.on.value = b.demo ? 0 : 1;
     LENS.cam.value.copy(cp);
-    LENS.focus.value.copy(me.centre);
-    LENS.rFocus.value = me.height * 0.5;
-    LENS.grass.value = Math.max(3.5, Math.hypot(me.centre.x - cp.x, me.centre.z - cp.z) - 0.6);
+    // (a cinematic's subject while it has the screen: props between the lens and it go see-through instead)
+    const cine = D.w > 0.5 && mc.w <= 0.001, fc = cine ? D.pose.look : me.centre;
+    LENS.focus.value.copy(fc);
+    LENS.rFocus.value = cine ? 0.8 : me.height * 0.5;
+    LENS.grass.value = Math.max(3.5, Math.hypot(fc.x - cp.x, fc.z - cp.z) - 0.6);
     LENS.foot.value = Math.max(0.6, me.radius);
     const sh = this.arena.lensShell;   // past a wall line (the Power Plant's end walls): the wall at the lens opens
     LENS.shell.value = sh && (Math.abs(cp.x) > sh.x || Math.abs(cp.z) > sh.z) ? 1 : 0;
@@ -490,6 +566,23 @@ export class Battle3D {
     this.portrait.draw(this.R, me, b, wall);
     perf.end('portrait');
     perf.drawEnd(this.R, b);
+  }
+
+  /* G2's big moments, each drawn frame before the bodies update: the intro's 1.2 s goes on the count of a fresh fight's first
+     frame (offline or the host: a guest gets the host's count), a press skips it offline, then the intro and the final KO ask
+     the Director for their shots, and the first cries that met no reveal go at GO. */
+  private cinematics(b: Battle, wall: number) {
+    const I = this.introCine, D = this.dir;
+    if (I.state === 'armed' && !this.introAdded && !b.guest && !b.demo && (b.countdown ?? 0) >= 2.9) { b.countdown = (b.countdown ?? 0) + INTRO_ADD; this.introAdded = true; }
+    const online = !!(globalThis as unknown as { NET?: { role?: string } }).NET?.role;
+    if (I.state === 'run' && D.skippable && !online && !b.paused && (INPUT.hit('OK') || INPUT.hit('A') || INPUT.hit('M1') || INPUT.hit('DODGE'))) D.skipAsked = true;
+    const cx = (this.cx ??= { b, mons: this.mons, trainers: this.trainers, me: this.me, dir: D, vfx: this.vfx!, arena: this.arena!, eye: new Vector3(), onReveal: (s) => this.playCry(s) });
+    cx.b = b; cx.me = this.me; cx.vfx = this.vfx!; cx.arena = this.arena!; cx.eye.copy(this.camera.cam.position);
+    const A = this.arena!; D.bounds.x = A.half.x + A.lensPad.x; D.bounds.z = A.half.z + A.lensPad.z;
+    if (b.paused) return;   // a paused cinematic holds its shot
+    if (!b.demo) { I.update(wall, cx); this.koCine.update(wall, cx, this.camera); }
+    if (this.cries.on && I.state !== 'armed' && I.state !== 'run' && !((b.countdown ?? 0) > 0)) this.releaseCries(true);
+    D.update(wall);
   }
 
   /** ?perf A/B switches (engine/perf.ts) on the arena on screen: a flat terrain or sky colour, no sun shadow, no props, hard
@@ -642,7 +735,8 @@ export class Battle3D {
   overlay() {
     const b = B;
     if (!b || !this.ready || b.demo) return;
-    const human = this.human(b), live = !!human && !b.over && !b.choose && !b.paused;
+    // (a cinematic's shot has no crosshair: the aim isn't the camera's then)
+    const human = this.human(b), live = !!human && !b.over && !b.choose && !b.paused && this.dir.w < 0.3 && (this.vfx?.mega.w ?? 0) < 0.3;
     const c = ctx, ZA = window.ZA, u = Math.min(VW / 1536, VH / 864), calm = !!ZA?.calm;
     if (live) this.damageArcs(c, u, calm);   // under the swap wheel and the reticle: they are only a cue
     if (human?.wheel) drawWheel3D(human);

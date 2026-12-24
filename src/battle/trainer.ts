@@ -59,18 +59,46 @@ export function trainerFor(p: { cpu?: boolean; remote?: boolean; name?: string; 
   return pool[h % pool.length];
 }
 
-/** What the battle, the turntable and the warm-up need of a trainer body (a Masters model or the creator's avatar). */
-export interface TrainerBody {
+/** What G2's cinematics need of a trainer (PLAN G2, the TrainerActor): where its hands are and when a throw lets go, so a
+ *  part-based trainer plugs in later with no change to the intro or the send-outs. */
+export interface TrainerActor {
   readonly root: Group;
+  /** play a clip; `at` starts it that far in (s) */
+  play(name: string, once?: boolean, fade?: number, at?: number): void;
+  /** world position of the throwing hand (R) or the other (L); the body's chest when it has no hand bones */
+  hand(out: Vector3, side?: 'R' | 'L'): Vector3;
+  /** seconds into `clip` when the ball leaves the hand: the hand's peak speed, measured once per model */
+  releaseAt(clip: string): number;
+}
+/** What the battle, the turntable and the warm-up need of a trainer body (a Masters model or the creator's avatar). */
+export interface TrainerBody extends TrainerActor {
   readonly height: number;
   readonly fx: ToonFx;
   rest: string;
   current: string;
-  play(name: string, once?: boolean, fade?: number): void;
   busy(k?: number): boolean;
   update(dt: number): void;
   dispose(): void;
 }
+
+/** seconds into a clip when its throw lets go, per model id and clip (the peak hand speed) */
+const RELEASE = new Map<string, number>();
+const HAND = /^(R|L)Hand$/;
+/** Sample a clip 48 times and return when `hand` moves fastest (the release of a throw), seconds in. The mixer is left stopped. */
+function measureRelease(mixer: AnimationMixer, a: AnimationAction, body: Object3D, hand: Object3D) {
+  const dur = a.getClip().duration, p = new Vector3(), q = new Vector3();
+  mixer.stopAllAction(); a.reset(); a.setLoop(LoopRepeat, Infinity); a.play();
+  let best = dur * 0.45, top = -1;
+  for (let s = 0; s <= 48; s++) {
+    a.time = Math.min(dur - 1e-3, (s / 48) * dur); mixer.update(0); body.updateMatrixWorld(true);
+    p.setFromMatrixPosition(hand.matrixWorld);
+    if (s > 0) { const v = p.distanceTo(q); if (v > top && s / 48 > 0.15 && s / 48 < 0.9) { top = v; best = a.time; } }
+    q.copy(p);
+  }
+  mixer.stopAllAction();
+  return best;
+}
+const handOf = (root: Object3D, side: 'R' | 'L') => { let h: Object3D | undefined; root.traverse((o) => { if (!h && HAND.test(o.name) && o.name[0] === side) h = o; }); return h; };
 
 /** the Let's Go teen rig stands 1.37 m: scaled to about the Masters trainers' height */
 const AVATAR_SCALE = 1.15;
@@ -90,7 +118,29 @@ export class AvatarTrainer implements TrainerBody {
   }
   static async spawn(look?: Look) { return new AvatarTrainer(await AvatarBody.create(look, { clips: true })); }
   /** the same clip names as the Masters trainers; AvatarBody.play holds the clips (or stands relaxed without them) */
-  play(name: string, once = false, fade = 0.2) { this.av.play(name, once, fade); }
+  play(name: string, once = false, fade = 0.2, at = 0) {
+    this.av.play(name, once, fade);
+    if (at > 0) { const a = this.inner().actions?.get(name); if (a) a.time = at; }
+  }
+  /** the avatar's clip mixer (AvatarBody keeps it to itself; read for the throw's release and a clip started part-way) */
+  private inner() { return this.av as unknown as { mixer?: AnimationMixer | null; actions?: Map<string, AnimationAction> }; }
+  private handB: Partial<Record<'R' | 'L', Object3D | null>> = {};
+  hand(out: Vector3, side: 'R' | 'L' = 'R') {
+    const h = this.handB[side] !== undefined ? this.handB[side] : (this.handB[side] = this.av.locator(`${side}Hand`) ?? handOf(this.av.root, side) ?? null);
+    if (h) { h.updateWorldMatrix(true, false); return out.setFromMatrixPosition(h.matrixWorld); }
+    return out.copy(this.root.position).setY(this.root.position.y + this.height * this.root.scale.y * 0.55);
+  }
+  releaseAt(clip: string) {
+    const key = 'custom:' + clip;
+    let v = RELEASE.get(key);
+    if (v === undefined) {
+      const I = this.inner(), a = I.actions?.get(clip), h = this.av.locator('RHand') ?? handOf(this.av.root, 'R');
+      v = I.mixer && a && h ? measureRelease(I.mixer, a, this.av.root, h) : 0.5;
+      RELEASE.set(key, v);
+      if (I.mixer) this.av.play(this.av.rest, false, 0);
+    }
+    return v;
+  }
   busy(k = 0.75) { return this.av.busy(k); }
   update(dt: number) { this.av.update(dt); }
   dispose() { this.av.dispose(); this.root.removeFromParent(); }
@@ -126,6 +176,10 @@ export class TrainerModel implements TrainerBody {
     });
     this.mixer = new AnimationMixer(body);
     for (const c of gltf.animations) this.actions.set(c.name, this.mixer.clipAction(c));
+    this.hands = { R: handOf(body, 'R'), L: handOf(body, 'L') };
+    // the throw's release, once per model (before the rest pose plays: the measure leaves the mixer stopped)
+    const thr = this.actions.get('throw');
+    if (thr && this.hands.R && !RELEASE.has(id + ':throw')) RELEASE.set(id + ':throw', measureRelease(this.mixer, thr, body, this.hands.R));
     this.rest = TRAINER_LIST.find((t) => t.id === id)?.idle ?? 'idle';
     this.mixer.addEventListener('finished', (e) => { if (e.action === this.cur && this.once) this.play(this.rest, false, 0.35); });
     this.play(this.rest, false, 0);
@@ -138,12 +192,22 @@ export class TrainerModel implements TrainerBody {
 
   static async spawn(id: string) { return new TrainerModel(id, await loadTrainer(id)); }
 
-  /** Play a clip: looping, or once and back to `rest`. A one-shot replays from the start if asked again. */
-  play(name: string, once = false, fade = 0.2) {
+  private hands: Partial<Record<'R' | 'L', Object3D>>;
+  hand(out: Vector3, side: 'R' | 'L' = 'R') {
+    const h = this.hands[side];
+    if (h) { h.updateWorldMatrix(true, false); return out.setFromMatrixPosition(h.matrixWorld); }
+    return out.copy(this.root.position).setY(this.root.position.y + this.height * this.root.scale.y * 0.55);
+  }
+  releaseAt(clip: string) { return RELEASE.get(this.id + ':' + clip) ?? (this.actions.get(clip)?.getClip().duration ?? 1) * 0.45; }
+
+  /** Play a clip: looping, or once and back to `rest`. A one-shot replays from the start if asked again; `at` starts it that
+   *  far in. */
+  play(name: string, once = false, fade = 0.2, at = 0) {
     const a = this.actions.get(name);
     if (!a) return;
     if (a === this.cur && !once) return;
     a.reset();
+    if (at > 0) a.time = Math.min(at, a.getClip().duration - 1e-3);
     a.setLoop(once ? LoopOnce : LoopRepeat, Infinity);
     a.clampWhenFinished = once;
     a.enabled = true; a.setEffectiveWeight(1); a.setEffectiveTimeScale(1);
@@ -187,6 +251,16 @@ export class TrainerView {
   private static readonly base = new Vector3();
   private static readonly A = { x0: 0, x1: 0, y0: 0, y1: 0, d: 0 };
   private static readonly S = { x0: 0, x1: 0, y0: 0, y1: 0, d: 0 };
+  /** the intro scripts this trainer's first throw (fx/intro.ts): its first send-out doesn't throw by itself */
+  scripted = false;
+  /** a cinematic frames this trainer: the near-lens and in-front-of-your-Pokemon fades are off (the intro's shot from behind) */
+  framed = false;
+  /** the send-out seen this frame: 0 none, 1 the first, 2 a later one (fx/intro.ts throws the ball); recalled: the Pokemon
+   *  that went back was still standing (a swap: the recall tether) */
+  sent = 0;
+  recalled = false;
+  /** facing (radians, as the root's rotation.y) */
+  get facing() { return this.yaw; }
 
   constructor(readonly side: Side, private world: Group, readonly id: string) {}
 
@@ -266,7 +340,7 @@ export class TrainerView {
     const m = this.model;
     if (!m) return;
     if (!this.placed) this.place(g);
-    const show = cam ? this.visibility(cam, subject, own) : 1;
+    const show = cam && !this.framed ? this.visibility(cam, subject, own) : 1;
     this.hidden = show === 0;
     // ~0.25 s from one end to the other, so a backstop fade never lingers as a ghost
     this.vis += (show - this.vis) * (1 - Math.exp(-Math.max(dt, 1 / 120) * 16));
@@ -287,9 +361,12 @@ export class TrainerView {
       m.play(m.rest, false, 0.4);
     } else if (!this.over) {
       if (s.cur !== this.cur) {
-        // a send-out: the first at the start, then every switch
+        // a send-out: the first at the start, then every switch. A later one starts the throw just before it lets go, so the
+        // ball (fx/intro.ts) leaves the hand at once and reaches the body while it grows; the intro throws the first itself
+        const first = this.cur === -2;
+        this.sent = first ? 1 : 2; this.recalled = !first && !this.fainted;
         this.cur = s.cur; this.fainted = false; this.hpRef = mon.hp; this.act = null;
-        m.play('throw', true, 0.15); this.cool = 1.4;
+        if (!(first && this.scripted)) { m.play('throw', true, 0.12, first ? 0 : Math.max(0, m.releaseAt('throw') - 0.06)); this.cool = 1.4; }
       } else if (mon.fainted && !this.fainted) {
         this.fainted = true; m.play('sad', true, 0.3); this.cool = 2.5;
       } else if (!mon.fainted) {

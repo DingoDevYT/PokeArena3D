@@ -37,6 +37,9 @@ declare global {
     jx?: { k: string; n: number; [field: string]: unknown }[]; jn?: number;
     /** the side whose big move set the screen flash, -1 for any other flash */
     flashBy?: number;
+    /** the KO that emptied a team (tools/sim-juice.mjs, synced to guests): side, seconds since (the sim holds 1.0 s, then B.over
+     *  comes 0.6 s later; it counts on through the results), both: the other side's last Pokemon fell in the same exchange */
+    ko?: { side: number; t: number; both?: number } | null;
   };
   let B: Battle | null;
   const DEX: any, SPRITES: any, VFX: any, MOVE_BEHAVIOUR: any, MOVE_SFX: any, NETSYNC: any;
@@ -71,6 +74,8 @@ declare global {
   function calcStats(sp: any, L: number, nat: string): any;
   function hpScale(L: number): number;
   function meIdx(): number;
+  /** battle.js: how many of a side's Pokemon are still standing */
+  function remaining(s: Side): number;
   function rayLen(x: number, y: number, ax: number, ay: number, max: number): number;
   /** battle.js 3D terrain (tools/sim-terrain.mjs): ground height (px) at a sim point, 0 on flat arenas; cliff face there? */
   function groundAt(x: number, y: number): number;
@@ -124,5 +129,10 @@ declare global {
     /** za-theme.js K2: read / write one option (zaSetOpt validates it, saves STORE 'opts' and announces the change) */
     zaOpt?: (k: string) => unknown;
     zaSetOpt?: (k: string, v: unknown) => void;
+    /** battle3d.ts (G2): how far a cinematic has the screen, 0..1 (the intro, the final KO): za-theme.js hides the HUD over 0.5 */
+    ZA_CINE?: number;
+    /** za-theme.js results (docs/ui/visual-endcaps.md §4d.9): where the winner shot should put the winner, screen NDC of its
+     *  box centre and its wanted height (a fraction of VH); null or unset keeps it centred */
+    ZA_FRAME_WIN?: { nx: number; ny: number; h: number } | null;
   }
 }

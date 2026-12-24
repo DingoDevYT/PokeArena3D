@@ -19,6 +19,8 @@ export interface View {
   vig: { color: { value: Color }; amount: { value: number } };
   /** cinematic dim (Mega Evolution): 0 off .. 1 the arena sinks to a dark violet round a lit centre */
   dim: { value: number };
+  /** letterbox (G2's cinematics): 0 off .. 1 a navy bar 9% of the screen's height over the top and the bottom */
+  bars: { value: number };
   render(): void;
 }
 
@@ -115,13 +117,16 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
       // white over the picture; over a black / white impact frame, the inverse of what is under them, so they cross both
       const ink = mix(vec3(1), vec3(1).sub(out), impact.abs());
       out = mix(out, ink, on.mul(thin).mul(smoothstep(r0, r0.add(0.08), r)).mul(smoothstep(r1, r1.sub(0.2), r)).mul(lines));
+      // letterbox: the bars slide in from the top and bottom edges (their height is the uniform), the ZA navy
+      const barsAmt = uniform(0), bh = barsAmt.mul(0.09), edge = float(1).sub(abs(screenUV.y.sub(0.5)).mul(2)).mul(0.5);
+      out = mix(out, vec3(0.008, 0.03, 0.09), step(edge, bh).mul(step(0.001, bh)));
       // FXAA on the finished (tone-mapped, sRGB) frame instead of 4x MSAA on the whole scene pass: far cheaper with this post chain
       const pipeline = new RenderPipeline(renderer);
       pipeline.outputColorTransform = false;
       pipeline.outputNode = fxaa(renderOutput(vec4(out, 1)));
       return {
         pipeline, flash: { color: flashColor, amount: flashAmt, impact, lite, lines, impUV, impSeed }, vig: { color: vigCol, amount: vigAmt },
-        dim: dimAmt, render: () => pipeline.render(),
+        dim: dimAmt, bars: barsAmt, render: () => pipeline.render(),
       };
     },
     resize,

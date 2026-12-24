@@ -90,6 +90,27 @@ export class MonView {
   /** world position of the body's centre, for projectiles, numbers, rings */
   readonly centre = new Vector3();
   readonly head = new Vector3();
+  /** G2's intro: the body stays out of sight (still placed and posed, so shots can frame its spot) until reveal() */
+  held = false;
+  /** reveal()'s grow-out-of-the-light, s left (0.3 s), and a one-shot clip held over the idle (reveal's roar, celebrate) */
+  private revealT = 0;
+  private revealK = 0;
+  private showClip = '';
+  private showT = 0;
+
+  /** Out of the ball (fx/intro.ts): the body grows out of the light over 0.3 s, white-hot, and roars once. */
+  reveal() {
+    if (!this.held) return;
+    this.held = false; this.revealT = 0.3;
+    this.showOnce(['Roar', CLIP.spec]);
+  }
+  /** The winner's moment (fx/ko.ts): Happy when the model has it, else Roar (or its special attack) once, held over the idle. */
+  celebrate() { this.showOnce(['Happy', 'Roar', CLIP.spec]); }
+  private showOnce(names: string[]) {
+    const A = this.model?.anim, n = names.find((x) => A?.actions.has(x));
+    if (!A || !n) return;
+    this.showClip = n; this.showT = A.actions.get(n)!.getClip().duration - 0.05;
+  }
 
   constructor(public side: Side, private scene: Group) {
     this.root.name = 'side' + side.idx;
@@ -232,7 +253,8 @@ export class MonView {
         hold = imp + 0.035 * (0.5 + 0.5 * Math.sin(this.holdT * 34));
       } else if (e.laser) speed = 2.4;
       else speed = clamp((dur - imp) / Math.max(0.15, act.recover + 0.25), 0.8, 2.2);
-    } else if (e.dash) { clip = has(CLIP.run) ? CLIP.run : has(CLIP.walk) ? CLIP.walk : clip; speed = 1.8; }
+    } else if (this.showT > 0 && has(this.showClip)) { clip = this.showClip; this.showT -= dt; }
+    else if (e.dash) { clip = has(CLIP.run) ? CLIP.run : has(CLIP.walk) ? CLIP.walk : clip; speed = 1.8; }
     else if (m.status === 'slp' && has(CLIP.sleep)) clip = CLIP.sleep;
     else if (b.over && b.winner === s.idx && has('Happy') && !moving) clip = 'Happy'; // SV / Trinity rigs celebrate the win
     else if (moving && !e.dodge) {
@@ -300,6 +322,8 @@ export class MonView {
     // send-out: grow out of the ball's light
     let scale = 1;
     if (e.enterT > 0) { const k = 1 - e.enterT / 0.35; scale = Math.max(0.05, ease.out(clamp(k, 0, 1))); mod.fx.flash.value = Math.max(mod.fx.flash.value, 1 - k); }
+    // ... or out of the intro's ball, on its own clock (the sim's enterT ran out under the countdown)
+    if (this.revealT > 0) { this.revealT = Math.max(0, this.revealT - wall); const k = 1 - this.revealT / 0.3; scale = Math.max(0.05, ease.out(k)); this.revealK = 1 - k; }
     // sleep: settle low, slow breath
     if (m.status === 'slp' && !this.actClip) { sy *= 0.9 + Math.sin(b.time * 2.2) * 0.03; rx += 0.08; }
     // fly / dig: vanish upward or into the ground; land with a drop and a squash
@@ -329,7 +353,9 @@ export class MonView {
 
     // ---- shading tells (render.js outlineTell): type colour while winding up / charging / channelling, white when hit, red under 25% HP
     const fx = mod.fx;
-    fx.flash.value = Math.max(this.flashK * 0.85, e.enterT > 0 ? fx.flash.value : 0) * (m.fainted ? 0 : 1);
+    fx.flash.value = Math.max(this.flashK * 0.85, e.enterT > 0 ? fx.flash.value : 0, this.revealK) * (m.fainted ? 0 : 1);
+    this.revealK = 0;
+    if (this.held) mod.root.visible = false;
     this.megaFx(mod, dt);
     const tellType = (act && (!act.fired || e.laser)) ? act.move.type : '';
     const low = m.hp / m.maxHp < 0.25 && !m.fainted && Math.floor(b.time * 4) % 2 === 0;

@@ -12,6 +12,7 @@ import { WeatherField } from './fx/weather';
 import { MegaCine } from './fx/mega';
 import { BLACK, PAL, WHITE, cssRGB, cueType, nearestType, palOf, rgb, type Pal, type RGB } from './fx/style';
 import { TIERS, latestHit, type JuiceEvent } from './juice';
+import { Pokeballs } from './pokeball';
 
 /* Every effect the sim spawns, in 3D. The sim keeps its effects as plain data on B (projectiles, beams and lasers,
    areas, telegraph marks, traps, hazards, waves, arena sweeps, decals, and one-shot cues in B.fx); each frame this
@@ -124,6 +125,8 @@ export class Vfx {
   private tq = new Quaternion();
   /** the Mega Evolution cinematic (fx/mega.ts): battle3d reads its camera shot and arena dim */
   readonly mega: MegaCine;
+  /** the Poke Balls (pokeball.ts): the intro's throws, the send-outs and recalls Battle3D directs */
+  readonly balls: Pokeballs;
   /** the juice log (B.jx) read so far, for the world's share of the hit feel in status(): its battle and newest record; this
    *  frame's beats per side (a charged shot's release: how charged, its move; a near miss); per side, dodging last frame and
    *  the key its afterimage ribbon's trail lives under (a fresh one each dodge: a guest's ent.dodge is a new object every
@@ -151,6 +154,7 @@ export class Vfx {
     for (let i = 0; i < 2; i++) this.sweepRigs.push(new SweepRig(this.root));
     this.weatherField = new WeatherField(this.root);
     this.mega = new MegaCine(this.root);
+    this.balls = new Pokeballs(this.root, this.K);
     this.terrain = this.buildTerrain();
   }
 
@@ -175,6 +179,7 @@ export class Vfx {
     this.readLog(b);
     this.status(fdt, b);
     this.mega.update(dt, b, this.mons, P, this.K, cam);
+    for (const r of this.balls.update(dt, cam.position)) r.busy = null;
     for (const [k, v] of this.views) if (v.f !== f) { this.ended(k, v, b); this.views.delete(k); }
     const mute = this.mute; mute.clear();
     for (const w of b.waves) { const a = w.move.fx?.anims?.[0]; if (a) mute.add(a); mute.add('Puff_' + simFxColor(w.move.type)); }
@@ -209,11 +214,19 @@ export class Vfx {
     const show = this.warm > 0;
     for (const r of this.lasers) if (!r.busy) r.mesh.visible = show;
     if (!this.mega.active) this.mega.warm(show);
+    this.balls.warm(show);
     for (const r of this.waves) if (!r.busy) r.mesh.visible = show;
     for (const r of this.sweepRigs) if (!r.busy) { r.band.visible = show; r.fronts[0].visible = show; if (show) r.fronts[0].position.y = -50; }
     this.weatherField.mesh.visible = show || this.weatherField.mesh.visible;
     this.terrain.visible = show || this.terrainU.amt.value > 0.005;
   }
+
+  /** A laser rig for a recall tether (pokeball.ts), from the beams' pool (no new shader); null when every rig is busy. */
+  tetherRig(owner: object) { return this.takeLaser(owner); }
+  /** The sim's cues on screen now are not drawn (the intro's first send-outs: the intro plays its own bursts as the balls open). */
+  muteNow(b: Battle) { for (const c of b.fx) this.seen.add(c); }
+  /** A new battle: the balls and tethers of the last one go. */
+  resetBalls() { for (const r of this.balls.clear()) r.busy = null; }
 
   // ================================================================ helpers
   private monOf(side: number) { return this.mons[side]; }

@@ -21,6 +21,8 @@ import type { MonView } from '../mon';
    its charge beats stretch to fit; the camera cut, the dim and the reveal keep their own pace. */
 const MEGA_SFX = 'assets/sfx/mega-evolve.mp3', MEGA_SFX_HIT = 3.64, DESIGN = 1.7;
 export const MEGA_CHARGE = MEGA_SFX_HIT, MEGA_END = MEGA_CHARGE + 0.95; // tools/sim-mega.mjs sets the sim to the same beats
+/** the Key Stone beat on the trainer (s of the charge), and where the strands then start on the design timeline */
+const KEY_END = 0.8, STRAND_T_KEY = 0.38;
 const RAINBOW: RGB[] = ['#ff4d6d', '#ffa53a', '#ffe45c', '#5cff8a', '#4dd2ff', '#a77bff'].map(rgb);
 const TAU = Math.PI * 2;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -85,9 +87,15 @@ export class MegaCine {
   readonly camPos = new Vector3();
   readonly camLook = new Vector3();
   get active() { return this.cur !== null; }
-  /** camera blend (0 = gameplay camera) and the arena dim, for battle3d this frame */
+  /** camera blend (0 = gameplay camera) and the arena dim, for battle3d this frame; fov: the shot's (the Key Stone beat's 40) */
   w = 0;
   dim = 0;
+  fov: number | undefined = undefined;
+  /** the Mega Evolving side's trainer (Battle3D sets it each frame): the Key Stone beat films it raising its wrist (G2 item 6) */
+  trainer?: { root: Object3D; hand(out: Vector3, side?: 'R' | 'L'): Vector3 } | null;
+  private wrist = new Vector3();
+  private hasWrist = false;
+  private flareT = 0;
   private tv = new Vector3();
   private strands: LaserRig[] = [];
   private sX = new Float32Array(SN); private sY = new Float32Array(SN); private sZ = new Float32Array(SN); private sR = new Float32Array(SN);
@@ -146,6 +154,24 @@ export class MegaCine {
     const az = yaw + 0.6 + t * 0.24, D = (H * 1.5 + 2.3) * (1.32 - 0.2 * sstep(0, MEGA_CHARGE, t)) * (1 + 0.28 * sstep(MEGA_CHARGE, MEGA_CHARGE + 0.25, t));
     this.camLook.set(F.x, F.y + H * 0.06, F.z);
     this.camPos.set(F.x + Math.sin(az) * D, F.y + H * 0.1 + 0.3 + D * 0.1, F.z + Math.cos(az) * D);
+    this.fov = undefined;
+    // the Key Stone (wow-features #5): the first ~0.8 s on the trainer, low 3/4 in front, wide enough that its arms read (FOV 40),
+    // the stone flaring at its wrist; the strands then shoot from that wrist to the Pokemon. The 3.64 s sync is untouched
+    const tr = this.trainer, root = tr?.root;
+    this.hasWrist = !!tr;
+    if (tr && root) {
+      tr.hand(this.wrist, 'L');
+      if (t < KEY_END) {
+        const ty = root.rotation.y, s = root.scale.y, tfx = Math.sin(ty), tfz = Math.cos(ty), Ht = 1.6 * s;
+        this.camLook.set(root.position.x, root.position.y + Ht * 0.62, root.position.z);
+        const dd = 2.6 + Ht * 0.9, side = 0.9;
+        this.camPos.set(root.position.x + tfx * dd + tfz * dd * 0.45 * side, root.position.y + Ht * 0.38, root.position.z + tfz * dd - tfx * dd * 0.45 * side);
+        this.fov = 40;
+        // the stone's flare: a pulse of rainbow light at the wrist, every 0.16 s
+        if ((this.flareT -= dt) <= 0) { this.flareT = 0.16; const w = this.wrist; K.flash(w.x, w.y, w.z, 0.16 + 0.14 * sstep(0.1, KEY_END, t), RAINBOW[(t * 12 | 0) % 6], 0.2, 2.4); }
+        P.bill(1, this.wrist.x, this.wrist.y, this.wrist.z, 0.22, 0.22, t * 3, SH.flare, 0, 0, WHITE, 2.2, 1, RAINBOW[(t * 9 | 0) % 6], 2, 0.7);
+      }
+    }
     const shake = t > MEGA_CHARGE ? 0.14 * (1 - sstep(MEGA_CHARGE, MEGA_CHARGE + 0.55, t)) : T > 1.3 ? 0.02 * sstep(1.3, DESIGN, T) : 0;
     if (shake) this.camPos.add(this.tv.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(shake));
 
@@ -172,8 +198,11 @@ export class MegaCine {
 
     // rainbow strands: six (three double helices) spiralling in from all round, then wrapping the shell; glowing tubes
     const arrive = 0.95, N = SN - 1, fade = 1 - sstep(1.45, DESIGN, t);
+    // with a trainer: they start once the Key Stone beat cuts to the Pokemon (T 0.38, not 0.14), streaming out of its wrist, their
+    // tails letting go of it as they wrap the shell
+    const st = this.hasWrist ? STRAND_T_KEY : 0.14, W = this.wrist;
     for (let i = 0; i < 6; i++) {
-      const rig = this.strands[i], c = RAINBOW[i], p0 = clamp((t - 0.14 - i * 0.035) / (arrive - 0.14), 0, 1);
+      const rig = this.strands[i], c = RAINBOW[i], p0 = clamp((t - st - i * 0.035) / (arrive - st), 0, 1);
       if (p0 <= 0 || fade <= 0) { rig.mesh.visible = false; continue; }
       const head = 1 - Math.pow(1 - p0, 2.2), a0 = (i / 6) * TAU + (i % 2 ? Math.PI * 0.5 : 0), y0 = ((i % 3) - 1) * H * 0.9 + H * 0.3;
       const far = H * 2.4 + 2.6, spin = t > arrive ? (t - arrive) * 7 : 0, X = this.sX, Y = this.sY, Z = this.sZ, Rr = this.sR;
@@ -184,6 +213,11 @@ export class MegaCine {
         const r = far + (R * 1.06 - far) * s, ang = a0 + s * 5.2 + spin + (k / N) * (t > arrive ? 2.2 : 0);
         X[k] = F.x + Math.cos(ang) * r; Z[k] = F.z + Math.sin(ang) * r;
         Y[k] = F.y + y0 * (1 - s) + Math.sin(ang * 2 + i) * R * 0.45 * s; // from high / level / low, weaving up and down the shell
+        if (this.hasWrist) {
+          // the part not yet arrived comes from the wrist (a hold that lets go as the strand closes in)
+          const wk = (1 - s) ** 2 * (1 - sstep(arrive - 0.1, arrive + 0.25, t));
+          X[k] += (W.x - X[k]) * wk; Y[k] += (W.y - Y[k]) * wk; Z[k] += (W.z - Z[k]) * wk;
+        }
         if (k) L += Math.hypot(X[k] - X[k - 1], Y[k] - Y[k - 1], Z[k] - Z[k - 1]);
         Rr[k] = (0.025 + 0.05 * (1 - k / N)) * Math.max(0.7, H * 0.45);
       }

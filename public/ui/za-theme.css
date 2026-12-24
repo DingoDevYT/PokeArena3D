@@ -1,15 +1,29 @@
-/* Legends Z-A theme: fonts + touch buttons. M PLUS Rounded 1c and Barlow Condensed (both OFL, Google Fonts), latin subsets, self-hosted.
-   The canvas code asks for "Bungee" / "Silkscreen"; those names are aliases for the rounded face (800 / 700), so every ctx.font and
-   measureText in the originals follows. "ZASplash" is the condensed italic used for splash and VS titles. */
+/* Legends Z-A theme: fonts, the first-paint ground, touch buttons. M PLUS Rounded 1c and Barlow Condensed (both OFL, Google Fonts),
+   latin subsets, self-hosted. The canvas asks for the three faces of docs/ui/VISUAL-PLAN.md §1.3 through ZA.fD / ZA.fB / ZA.fBR.
+   Until their files are approved (K1.2) these stopgap aliases stand in, so the originals' ctx.font and measureText follow too:
+   "Bungee" = the display face ZADisp (rounded 800), "Silkscreen" = the label face ZABody (rounded 700), "ZA Body" = the sentence
+   face ZABodyR (rounded 500). "ZASplash" is the condensed italic the old splash titles still use. */
 @font-face { font-family: Bungee; font-weight: 400; font-display: block; src: url(../assets/ui/fonts/mplus-800.woff2) format('woff2'); }
 @font-face { font-family: Silkscreen; font-weight: 400; font-display: block; src: url(../assets/ui/fonts/mplus-700.woff2) format('woff2'); }
 @font-face { font-family: Silkscreen; font-weight: 700; font-display: block; src: url(../assets/ui/fonts/mplus-700.woff2) format('woff2'); }
 @font-face { font-family: 'ZA Body'; font-weight: 500; font-display: swap; src: url(../assets/ui/fonts/mplus-500.woff2) format('woff2'); }
 @font-face { font-family: ZASplash; font-weight: 400; font-style: normal; font-display: block; src: url(../assets/ui/fonts/barlow-800i.woff2) format('woff2'); }
 @font-face { font-family: ZASplashMed; font-weight: 400; font-style: normal; font-display: block; src: url(../assets/ui/fonts/barlow-700i.woff2) format('woff2'); }
+/* the first paint is the Link Play ground the canvas draws (za-theme.js zaBuildBg 'link'), so boot -> title is a continuation, not a
+   flash of another colour. The colour may only sit in the last layer; "html body" outranks base.css's body rule whatever the order */
+html, html body { background: radial-gradient(circle 80vw at 88% -12%, rgba(31,159,195,.95), rgba(2,128,168,.5) 45%, rgba(2,128,168,0) 100%),
+  radial-gradient(circle 70vw at 10% 112%, rgba(28,158,194,.95), rgba(2,128,168,.5) 45%, rgba(2,128,168,0) 100%) #03183a; }
 /* touch controls: dark glass discs with a neon rim */
 html #touch .tb { background: rgba(8, 30, 70, .6); border-width: 2px; text-shadow: none; font-weight: 400;
   box-shadow: 0 0 14px -2px currentColor, inset 0 0 0 1px rgba(255,255,255,.2); opacity: .92; }
 html #touch .tb.dn { background: rgba(127, 246, 255, .85); color: #04202a; }
 html #touch .st { border: 2px solid rgba(180,240,255,.6); background: rgba(8,30,70,.35); }
 html #touch .kn { background: rgba(240,252,255,.85); border: 2px solid #7ff6ff; }
+/* K2 (VISUAL-PLAN §3.2; visual-endcaps §2.2.2): the 3D canvas under a menu. za-hold: the paused fight, frozen and blurred on the
+   compositor while the pause shows (za-theme.js zaHold; the 3% overscan hides the blur's soft edge); za-out: the fight fading to the
+   page ground as you leave it (zaLeave). Every scene change clears both at once, skipping the transition (the setScene wrapper,
+   zaV3Reset), so the next screen's head-cams never start blurred, scaled or hidden */
+#view3d { transition: filter 200ms cubic-bezier(0.215, 0.61, 0.355, 1), transform 200ms cubic-bezier(0.215, 0.61, 0.355, 1), opacity 160ms cubic-bezier(0.55, 0.055, 0.675, 0.19); }
+#view3d.za-hold { filter: blur(6px) saturate(0.6) brightness(0.72); transform: scale(1.03); }
+#view3d.za-out { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { #view3d { transition: filter 120ms linear, opacity 120ms linear; } #view3d.za-hold { transform: none; } }

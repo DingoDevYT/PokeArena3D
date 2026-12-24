@@ -173,8 +173,10 @@ export async function buildPlaza(scene: Scene, ar: any): Promise<ArenaView> {
   // ---------- street furniture ----------
   const lamps: Vector3[] = [];
   for (const o of w.obs) if (o.prop === 'lamp') lamps.push(new Vector3(wx(o.x), 0, wz(o.y)));
-  for (let x = -HX + 4; x <= HX - 3; x += 9.5) for (const z of [-HZ - 0.9, HZ + 0.9]) lamps.push(new Vector3(x, 0, z));
-  for (let z = -HZ + 6; z <= HZ - 5; z += 12) for (const x of [-HX - 0.9, HX + 0.9]) lamps.push(new Vector3(x, 0, z));
+  // the street lamps stand 4 m out, between the street trees (5.5 m out, every 12.5 m): their lanterns hang 1.1-1.5 m toward
+  // the court, still clear of the box the chase lens keeps to (1.2 m out, camera.ts), so none hangs over a lens at the edge
+  for (let x = -HX + 11.25; x <= HX - 11; x += 12.5) for (const z of [-HZ - 4, HZ + 4]) lamps.push(new Vector3(x, 0, z));
+  for (const z of [-HZ + 13.5, HZ - 15.5]) for (const x of [-HX - 4, HX + 4]) lamps.push(new Vector3(x, 0, z));
   {
     const mats = lamps.map((p) => { const ry = Math.atan2(-p.x, -p.z); return new Matrix4().compose(p, new Quaternion().setFromEuler(new Euler(0, ry, 0)), one); });
     root.add(instanceMatrices(city.get('lamp')!, mats, { shadow: true }));
@@ -209,10 +211,12 @@ export async function buildPlaza(scene: Scene, ar: any): Promise<ArenaView> {
   }
 
   // ---------- kit pieces: street trees and the planters' shrubs ----------
+  // the trees line the street 5.5 m out from the wall: the chase lens stays within 1.2 m of the court (camera.ts clampBoom),
+  // so it never ends up inside a canopy, and the terraces start at +10 m
   const props = await loadProps(`${import.meta.env.BASE_URL}world/props.glb`, 'plaza');
   const place: Placement[] = [];
-  for (const sgn of [-1, 1]) for (let x = -HX + 5; x <= HX - 4; x += 12.5) place.push({ name: R.pick(['Tree_2', 'Tree_3', 'Tree_5']), x: x + R.range(-1, 1), z: sgn * (HZ + 3.2), rot: R() * 6.28, scale: sc('Tree_3', R.range(0.8, 1), ), tint: Math.floor(R() * 5) });
-  for (const sgn of [-1, 1]) for (let z = -HZ + 6; z <= HZ - 5; z += 15) place.push({ name: R.pick(['Tree_2', 'Tree_3', 'Tree_5']), x: sgn * (HX + 3), z, rot: R() * 6.28, scale: sc('Tree_3', R.range(0.8, 1)), tint: Math.floor(R() * 5) });
+  for (const sgn of [-1, 1]) for (let x = -HX + 5; x <= HX - 4; x += 12.5) place.push({ name: R.pick(['Tree_2', 'Tree_3', 'Tree_5']), x: x + R.range(-1, 1), z: sgn * (HZ + 5.5), rot: R() * 6.28, scale: sc('Tree_3', R.range(0.8, 1), ), tint: Math.floor(R() * 5) });
+  for (const sgn of [-1, 1]) for (let z = -HZ + 6; z <= HZ - 5; z += 15) place.push({ name: R.pick(['Tree_2', 'Tree_3', 'Tree_5']), x: sgn * (HX + 5.5), z, rot: R() * 6.28, scale: sc('Tree_3', R.range(0.8, 1)), tint: Math.floor(R() * 5) });
   root.add(instanceProps(props, place, heightAt));
 
   // ---------- gameplay cover ----------

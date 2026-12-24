@@ -1,4 +1,4 @@
-html, body { margin: 0; height: 100%; background: #07070c; overflow: hidden; }
+html, body { margin: 0; height: 100%; background: #03183a; overflow: hidden; }   /* the Link Play navy (VISUAL-PLAN §1.2); za-theme.css paints the full ground */
 /* 3D view underneath, PokeArena's own UI canvas (transparent where the fight shows through) on top */
 #view3d { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
 #game { position: fixed; inset: 0; display: block; touch-action: none; cursor: default; }

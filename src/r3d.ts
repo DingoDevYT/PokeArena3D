@@ -1,4 +1,5 @@
 import type { Renderer } from './engine/renderer';
+import { perf } from './engine/perf';
 import { Battle3D } from './battle/battle3d';
 import { Stage } from './battle/stage';
 import { Lineup } from './battle/lineup';
@@ -15,6 +16,9 @@ export function createR3D(R: Renderer) {
     battle,
     /** the fighters are built and on screen (LoadingScene waits for this before the fight shows) */
     get ready() { return battle.ready; },
+    /** ?perf only (engine/perf.ts): p50 / p95 over 300 frames of GPU and frame ms, JS spans, draws, triangles, node builds
+     *  (per frame, since GO!, in all), renderer memory and the render scale; null without ?perf */
+    get perf() { return perf.report(); },
     /** before a fight (LoadingScene, the title demo): arena + both teams' models */
     load: (cfg: unknown, onProgress?: (f: number) => void) => battle.load(cfg, onProgress),
     /** right after startBattle */

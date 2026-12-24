@@ -1,4 +1,4 @@
-// PokeArena src/netsync.js, copied by tools/import-sim.mjs with patches: terrain guest walk, terrain guest shots, countdown send, countdown recv.
+// PokeArena src/netsync.js, copied by tools/import-sim.mjs with patches: terrain guest walk, terrain guest shots, countdown send, countdown recv, juice send, juice recv, juice guest presses, juice remote buffer dt, juice remote buffer, juice remote press.
 // Online sync, host-authoritative: the host runs the real sim and streams snapshots; the guest renders them and sends its input.
 // Pure data (no DOM, no network) so tools/net-check.mjs can run it headless. Transport lives in online.js.
 // Traffic is split by urgency: snapshots + analog input ride an unordered channel (newest wins, stale ones are dropped by seq);
@@ -103,10 +103,13 @@ const NETSYNC = (() => {
   };
   N.end = () => { N.on = false; if (realPlay) { AUDIO.play = realPlay; realPlay = null; } };
   // the remote player's input drives its side like playerIntent does for a local one
-  function remoteScript(side) {
+  function remoteScript(side, dt = 1 / 60) {
     const e = side.ent, I = side.intent, r = N.rin;
     I.mx = r.mx; I.my = r.my; e.aimX = r.ax; e.aimY = r.ay; e.aimIdle = 0;
     I.use = r.use; I.dodge = r.dodge; I.mega = r.mega; I.hold = r.hold;
+    if (I.use >= 0) side.buffer = { slot: I.use, t: 0.3 };
+    else if (side.buffer && (side.buffer.t -= dt) > 0 && canUse(side, side.buffer.slot)) I.use = side.buffer.slot;
+    if (I.use >= 0 && canUse(side, I.use)) side.buffer = null;
     r.use = -1; r.dodge = false; r.mega = false;
     if (r.swap >= 0) { if (doSwap(side, r.swap, side.freeSwap > 0)) side.freeSwap = 0; r.swap = -1; }
     N.ack = N.lastIn; // the newest analog input has now been applied
@@ -153,7 +156,7 @@ const NETSYNC = (() => {
     });
     const st = P({
       paused: B.paused, pausedBy: B.pausedBy, hitstop: B.hitstop, over: B.over, winner: B.winner, endT: B.endT, field: B.field,
-      choose: B.choose, mega: B.mega && { side: B.mega.side.idx, t: B.mega.t, done: B.mega.done }, cd: B.countdown || 0, go: B.goT || 0,
+      choose: B.choose, mega: B.mega && { side: B.mega.side.idx, t: B.mega.t, done: B.mega.done }, cd: B.countdown || 0, go: B.goT || 0, jx: Object.fromEntries((B.jx || []).map(j => [j.n % 16, j])), fb: B.flashBy ?? -1,
       flashT: B.flashT, flashCol: B.flashCol, impact: B.impact, shake: B.cam.shake, punch: B.cam.punch, sides,
       proj: B.proj, areas: B.areas, marks: B.marks, hazards: B.hazards, traps: B.traps, waves: B.waves, sweeps: B.sweeps, rocks: B.rocks,
       // beam trails are sent as [age in 1/100 s, angle] about every 40 ms, the guest turns them back into points
@@ -208,7 +211,7 @@ const NETSYNC = (() => {
     const R = revive(S);
     for (const k of ['time', 'paused', 'pausedBy', 'hitstop', 'over', 'winner', 'endT', 'field']) B[k] = R[k];
     B.choose = R.choose && { ...R.choose, sel: B.choose && B.choose.side === R.choose.side ? B.choose.sel : R.choose.sel }; // the guest's own pick stays local
-    B.mega = R.mega && { side: B.sides[R.mega.side], t: R.mega.t, done: R.mega.done }; B.countdown = R.cd || 0; B.goT = R.go || 0;
+    B.mega = R.mega && { side: B.sides[R.mega.side], t: R.mega.t, done: R.mega.done }; B.countdown = R.cd || 0; B.goT = R.go || 0; B.jx = Object.values(R.jx || {}).sort((p, q) => p.n - q.n); B.flashBy = R.fb ?? -1;
     if (R.flashT > (B.flashT || 0)) { B.flashT = R.flashT; B.flashCol = R.flashCol; }
     if (R.impact && !B.impact) B.impact = R.impact;
     B.cam.shake = Math.max(B.cam.shake, R.shake || 0); B.cam.punch = Math.max(B.cam.punch, R.punch || 0);
@@ -310,7 +313,7 @@ const NETSYNC = (() => {
     const live = !B.paused && !B.over && !B.choose && B.hitstop <= 0;
     let swap = -1;
     if (live) { const real = doSwap; doSwap = (s, i) => { swap = i; return false; }; try { playerIntent(me, dt); } finally { doSwap = real; } }
-    else { I.mx = I.my = 0; I.use = -1; I.dodge = I.mega = false; I.hold = -1; }
+    else { I.mx = I.my = 0; I.hold = -1; I.mega = false; const frozen = B.hitstop > 0 && !B.paused && !B.over && !B.choose && !B.mega; I.use = frozen ? ['M1', 'M2', 'M3', 'M4'].findIndex(k => INPUT.hit(k)) : -1; I.dodge = frozen && INPUT.hit('DODGE'); }
     I.mx = q(I.mx); I.my = q(I.my); // predict with exactly what the host will be told
     const v = live ? predictVel(me) : { x: 0, y: 0 };
     N.pv = v; const sq = ++N.seq;
@@ -346,7 +349,7 @@ const NETSYNC = (() => {
   };
   N.onPress = m => {
     const r = N.rin;
-    if ((m.use | 0) >= 0 && (m.use | 0) < 4) r.use = m.use | 0;
+    if ((m.use | 0) >= 0 && (m.use | 0) < 4) { r.use = m.use | 0; const s = B && B.hitstop > 0 && B.sides.find(x => x.remote); if (s) { s.buffer = { slot: r.use, t: 0.3 }; r.use = -1; } }
     if (m.dodge) r.dodge = true; if (m.mega) r.mega = true; if ((m.swap | 0) >= 0 && (m.swap | 0) < 6) r.swap = m.swap | 0;
   };
   return N;

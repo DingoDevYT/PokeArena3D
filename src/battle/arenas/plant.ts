@@ -1,6 +1,6 @@
 import { mix, mx_fractal_noise_float, mx_worley_noise_float, sin, smoothstep, time, vec3 } from 'three/tsl';
 import { Group, type Scene } from 'three/webgpu';
-import { hex, particles, type ArenaView } from './kit';
+import { courtCorner, hex, particles, type ArenaView } from './kit';
 import { buildLgpe } from './lgpe';
 
 /* Power Plant: the generator hall of Let's Go's Power Plant (public/world/maps/plant.glb), partitions stripped so the whole
@@ -32,5 +32,10 @@ export function buildPlant(scene: Scene, ar: any): Promise<ArenaView> {
     extra: (w) => {
       particles(w, { count: 90, area: [30, 22, 7], mode: 'rise', speed: 0.14, size: [0.06, 0.14], color: '#7fe8ff', color2: '#ffffff', opacity: 1, additive: true, sway: 1.4, y0: 0.2 });
     },
+    // the hall's end walls stand on the end lines (inner faces at |x| 30.08, 3.6 m tall) and machines line the north wall
+    // (inner faces at z -22.4): the trainers take the corners. Looking in through a wall the lens may pass it like any
+    // arena's edge, and the shell near it opens (kit.ts lensShell), so a Pokemon backed up to its end wall is still filmed
+    // from behind, not from overhead; running along a wall it stays in front of it
+    view: { trainerSpot: courtCorner, lensPad: { x: 0.9, z: 1.2 }, lensPadIn: { x: -0.3, z: 0.3 }, lensShell: { x: 30.05, z: 22.35 } },
   });
 }

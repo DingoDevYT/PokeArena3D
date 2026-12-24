@@ -1,4 +1,4 @@
-// PokeArena src/battle.js, copied by tools/import-sim.mjs with patches: mega models, 3D body radius, round traps, longer dodge, faster walk, laser speed, laser shoot, shorter hitstop, shorter impact freeze, stuck end, laser reach, laser 3D helpers, laser 3D flow, laser 3D aim, laser 3D hit, laser 3D end, laser 3D clash, terrain tune, terrain core, terrain ent, terrain spawn, terrain move, terrain ground, terrain fainted, terrain settle, terrain bodyV, terrain shot fire, terrain shot home, terrain shot move, terrain shot hit, terrain shot blast, terrain shot end blast, terrain blast, terrain beam fire, terrain beam hit, terrain laser flow, terrain laser reach, terrain laser end, terrain melee, terrain dash, terrain area, terrain gust, terrain trap, terrain hazard, terrain wave fire, terrain wave hit, terrain cpu route, terrain cpu steer, terrain cpu fire, terrain cpu chance, aim helpers, aim laser pitch, aim laser yaw, aim laser origin, aim laser lag, aim shot origin, aim shot height, countdown hold, countdown go, mega timing, mega freeze, mega charge cues, mega end, mega flash cues, balance tune, balance damage, balance cooldown, balance shot speed, balance area radius, balance shot, balance wave, balance beam, balance dash, balance cast range, balance lob lead, balance strike, balance lob radius, balance lob time, balance sweep, balance area time, balance dig, balance melee hop, balance trap landing, balance cpu read, balance cpu windup read, balance cpu lob read, balance cpu shot read, balance cpu volley seen, balance cpu volley dodged, balance ko swap guard, balance cpu dash range, balance cpu strike range, balance cpu wave range, balance cpu lunge range, balance cpu melee range, balance cpu shot range, balance cpu value, damage dial, damage dial hits and chips, damage dial recoil. Edit the original or the patch list, not this file.
+// PokeArena src/battle.js, copied by tools/import-sim.mjs with patches: mega models, 3D body radius, round traps, longer dodge, faster walk, laser speed, laser shoot, shorter hitstop, shorter impact freeze, stuck end, laser reach, laser 3D helpers, laser 3D flow, laser 3D aim, laser 3D hit, laser 3D end, laser 3D clash, terrain tune, terrain core, terrain ent, terrain spawn, terrain move, terrain ground, terrain fainted, terrain settle, terrain bodyV, terrain shot fire, terrain shot home, terrain shot move, terrain shot hit, terrain shot blast, terrain shot end blast, terrain blast, terrain beam fire, terrain beam hit, terrain laser flow, terrain laser reach, terrain laser end, terrain melee, terrain dash, terrain area, terrain gust, terrain trap, terrain hazard, terrain wave fire, terrain wave hit, terrain cpu route, terrain cpu steer, terrain cpu fire, terrain cpu chance, aim helpers, aim laser pitch, aim laser yaw, aim laser origin, aim laser lag, aim shot origin, aim shot height, countdown hold, countdown go, mega timing, mega freeze, mega charge cues, mega end, mega flash cues, balance tune, balance damage, balance cooldown, balance shot speed, balance area radius, balance shot, balance wave, balance beam, balance dash, balance cast range, balance lob lead, balance strike, balance lob radius, balance lob time, balance sweep, balance area time, balance dig, balance melee hop, balance trap landing, balance cpu read, balance cpu windup read, balance cpu lob read, balance cpu shot read, balance cpu volley seen, balance cpu volley dodged, balance ko swap guard, balance cpu dash range, balance cpu strike range, balance cpu wave range, balance cpu lunge range, balance cpu melee range, balance cpu shot range, balance cpu value, damage dial, damage dial hits and chips, damage dial recoil, juice log, juice flash, juice flash owner, juice tier, juice hitstop, juice hit, juice dodge, juice dodge swing, juice dodge sweep, juice dodge start, juice fire, juice clash, juice clash beat, juice clash win, juice buffer, juice buffer use. Edit the original or the patch list, not this file.
 // Battle simulation: stats, damage, moves, status, field, abilities, items, CPU brain.
 'use strict';
 
@@ -262,8 +262,13 @@ const CIRCLE_OK = new Set(['White', 'Blue', 'Red', 'Green', 'Pink', 'Purple', 'Y
 function burst(x, y, color, n = 10) { spawnFx('Puff_' + fxColor(color), x, y, { scale: n >= 25 ? SS * 1.5 : n >= 14 ? SS : 1 }); }
 function ring(x, y, r, color = '#fff') { const c = fxColor(color); spawnFx('Circle_' + (CIRCLE_OK.has(c) ? c : 'White') + '_Out', x, y, { scale: Math.max(0.5, Math.round(r / 16) / 2) }); }
 function decal(kind, x, y, r) { B.decals.push({ kind, x, y, r, t: 0, seed: Math.random() * 1e4 }); if (B.decals.length > 50) B.decals.shift(); }
+const HITSTOP = [0, 0.03, 0.05, 0.07, 0.10];
+function hitTier(frac, r, opts, ko) { if (opts.tick) return 0; if (ko || opts.charged || frac >= 0.22) return 4; if (frac >= 0.12 || r.crit || r.eff > 1) return 3; return frac >= 0.05 ? 2 : 1; }
+function juice(k, o) { const L = B.jx || (B.jx = []); o.k = k; o.n = B.jn = (B.jn | 0) + 1; L.push(o); if (L.length > 12) L.shift(); }
+// the first attack a dodge passes through (one event per dodge)
+function juiceDodge(side, foe) { const d = foe.ent.dodge; if (d && !d.jx) { d.jx = 1; juice('dodge', { side: foe.idx, by: side.idx, age: +((d.T || 0) - d.t).toFixed(3) }); } }
 function shake(a) { B.cam.shake = Math.max(B.cam.shake, a); }
-function flash(t, col = '#fff') { if (t >= (B.flashT || 0)) { B.flashT = t; B.flashCol = col; } }
+function flash(t, col = '#fff', by = -1) { if (t >= (B.flashT || 0)) { B.flashT = t; B.flashCol = col; B.flashBy = by; } }
 // Impact frames: the world freezes and strobes high-contrast black/white with speed lines bursting from the hit.
 function impact(x, y, t = 0.12) {
   B.impact = { x, y, t, seed: Math.random() * 1e4 };
@@ -776,7 +781,7 @@ function useMove(side, slot) {
 function aimOf(side) { const e = side.ent; return { x: e.aimX, y: e.aimY }; }
 function fireMove(side) {
   const e = side.ent, act = e.act, move = act.move, m = activeMon(side), foe = foeOf(side);
-  act.fired = true;
+  act.fired = true; juice('fire', { side: side.idx, bp: move.basePower || 0, pow: +(act.pow || 0).toFixed(2), mv: move.id });
   if (act.charging) { e.anim = act.animName; e.animT = 0; }
   const fx = move.fx || {};
   if (!AUDIO.move(move.id, 0.8, e.x)) { if (fx.sound) AUDIO.sfx(fx.sound, 0.8, e.x); else uiBlip(300 + Math.random() * 100, 0.06, 'square'); }
@@ -797,7 +802,7 @@ function fireMove(side) {
   // status moves are easier to land: bigger hitboxes all round
   const sc = hitScale(move, m) * (move.category === 'Status' ? 1.4 : 1), pow = act.pow || 0;
   // big moves announce themselves: type-colour screen flash, shake, camera punch
-  if (move.basePower >= 100 || pow >= 1) { flash(0.12, TYPE_COLOR[move.type]); shake(6); B.cam.punch = Math.max(B.cam.punch, 0.15); }
+  if (move.basePower >= 100 || pow >= 1) { flash(0.12, TYPE_COLOR[move.type], side.idx); shake(6); B.cam.punch = Math.max(B.cam.punch, 0.15); }
   switch (arch) {
     case 'self': selfEffect(side, move); break;
     case 'projectile': {
@@ -1189,7 +1194,7 @@ function meleeHit(side, move, reach, i, parental) {
     const inFront = d < hr + 12 || Math.abs(angDiff(Math.atan2(dy, dx), ang)) < M.CONE;
     if (!inFront || vGap(side, foe) > 20 + reach * 0.3) return; // 3D: above or below the swing
     if (d < reach + hr) {
-      if (!canHit(foe)) { if (fe.iframes > 0 && fe.dodge && !sw.dodged) { sw.dodged = true; floatText(fe.x, fe.y - 40 * SS, 'Dodged!', '#bdf', 11); } return; }
+      if (!canHit(foe)) { if (fe.iframes > 0 && fe.dodge && !sw.dodged) { sw.dodged = true; floatText(fe.x, fe.y - 40 * SS, 'Dodged!', '#bdf', 11); juiceDodge(side, foe); } return; }
       sw.done = true; hitFoe(side, move, { x: fe.x - ax * 8, y: fe.y }, { parental, multi: i > 0 });
     } else if (d < reach * 1.8 + hr && !e.dodge && e.hidden <= 0) { const st = Math.min(M.STEP * M.ACTIVE / M.TICKS, d - reach * 0.5); e.x += dx / d * st; e.y += dy / d * st; }
   };
@@ -1211,7 +1216,7 @@ function canHit(foe) {
 }
 function hitFoe(side, move, at, opts = {}) {
   const foe = foeOf(side), fe = foe.ent, m = activeMon(side), fm = activeMon(foe);
-  if (!canHit(foe)) { if (fe.iframes > 0 && fe.dodge) floatText(fe.x, fe.y - 40 * SS, 'Dodged!', '#bdf', 11); return false; }
+  if (!canHit(foe)) { if (fe.iframes > 0 && fe.dodge) { floatText(fe.x, fe.y - 40 * SS, 'Dodged!', '#bdf', 11); juiceDodge(side, foe); } return false; }
   // protection
   if (fe.protect > 0 && !move.breaksProtect) {
     floatText(fe.x, fe.y - 40 * SS, 'Protected!', '#9cf', 12); ring(fe.x, fe.y - 10 * SS, 24, '#9cf', 0.25, 3);
@@ -1246,7 +1251,7 @@ function hitFoe(side, move, at, opts = {}) {
   side.dealt += dmg; side.hits++;
   if (fm.sp.id === 'flowery' && B.time - (foe.huhT ?? -9) > 3) { foe.huhT = B.time; AUDIO.play(window.FLOWERY_HUH, 0.9, 1, fe.x); }
   // feedback
-  const frac = dmg / fm.maxHp;
+  const frac = dmg / fm.maxHp, tier = hitTier(frac, r, opts, fm.hp <= 0);
   fe.flash = 0.12; fe.hurtT = 0.25;
   // melee-style wind-ups (and charge-ups, bar Focus Punch) have armor: a small hit does not interrupt, stun or shove them
   const am = fe.act && !fe.act.fired && fe.act.move.id !== 'focuspunch' && isMeleeStyle(fe.act.move) && frac < TUNE.MELEE.ARMOR && !abil(fm, 'innerfocus') ? (opts.tick ? 1 : 0.25) : 1;
@@ -1255,7 +1260,7 @@ function hitFoe(side, move, at, opts = {}) {
   if (tick) { fe.beamSlow = 0.2; shake(1.5); }
   else {
     if (am === 1) fe.stun = Math.max(fe.stun, clamp(0.08 + frac * 1.2, 0.08, 0.32));
-    B.hitstop = Math.max(B.hitstop, clamp(0.015 + frac * 0.3, 0.015, 0.06));
+    B.hitstop = Math.max(B.hitstop, HITSTOP[tier]);
     shake(clamp(frac * 40, 1, 8));
   }
   const col = r.crit ? '#ffef5a' : r.eff > 1 ? '#ff7a59' : r.eff < 1 ? '#bbb' : '#fff';
@@ -1268,6 +1273,7 @@ function hitFoe(side, move, at, opts = {}) {
   if (hitAnim && loud) spawnFx(hitAnim, fe.x, fe.y - 12 * SS - fe.z);
   // shards fly out along the hit; solid hits add a shockwave and an impact star, the biggest flash the screen
   const tc = TYPE_COLOR[type] || '#fff', hy = fe.y - 12 * SS - fe.z;
+  juice('hit', { by: side.idx, to: foe.idx, tier, frac: +frac.toFixed(3), crit: r.crit ? 1 : 0, eff: r.eff, type, tick: tick ? 1 : 0, ko: fm.hp <= 0 ? 1 : 0, last: fm.hp <= 0 && remaining(foe) === 1 ? 1 : 0, ch: opts.charged ? 1 : 0, x: Math.round(fe.x), y: Math.round(hy), dx: +(dx / dl).toFixed(2), dy: +(dy / dl).toFixed(2), mv: move.id });
   sparks(fe.x, hy, Math.atan2(dy, dx), tick ? 0.6 : 0.9, tick ? 2 : Math.min(18, 6 + Math.round(frac * 60)), tc, tick ? 140 : 180 + frac * 400);
   if (!tick && (frac >= 0.08 || r.crit || r.eff > 1)) { ring(fe.x, hy, 20 + frac * 120, tc); spawnFx('Mega_Background_White', fe.x, hy, { ft: 2, scale: frac >= 0.2 || r.crit ? SS * 0.5 : SS * 0.35 }); }
   if (!tick && (opts.charged || frac >= 0.22 || fm.hp <= 0 || (r.crit && frac >= 0.1) || (r.eff > 1 && move.basePower >= 90))) impact(fe.x, hy, frac >= 0.35 || opts.charged ? 0.16 : 0.1);
@@ -1427,7 +1433,17 @@ function updateBattle(dt) {
     for (const s of B.sides) if (s.ent.enterT > 0) s.ent.enterT -= dt;
     B.countdown -= dt; if (B.countdown <= 0) { B.countdown = 0; B.goT = 0.9; } return;
   }
-  if (B.hitstop > 0) { B.hitstop -= dt; return; }
+  if (B.hitstop > 0) {
+    B.hitstop -= dt;
+    for (const s of B.sides) {
+      if (s.buffer) s.buffer.t -= dt;
+      if (s.dodgeBuf > 0) s.dodgeBuf = Math.max(0, s.dodgeBuf - dt);
+      if (s.cpu || s.remote || s.script || B.mega || typeof INPUT === 'undefined') continue;
+      const k = ['M1', 'M2', 'M3', 'M4'].findIndex(x => INPUT.hit(x)); if (k >= 0) s.buffer = { slot: k, t: 0.3 };
+      if (INPUT.hit('DODGE')) s.dodgeBuf = 0.25;
+    }
+    return;
+  }
   B.time += dt;
   const F = B.field;
   if (F.weather && (F.weatherT -= dt) <= 0) { F.weather = ''; callout({ idx: -1 }, 'The weather cleared.'); }
@@ -1477,7 +1493,7 @@ function playerIntent(side, dt) {
   else { const h = keys.findIndex((k, i) => INPUT.held(k) && canUse(side, i)); if (h >= 0) I.use = h; }
   if (I.use >= 0 && canUse(side, I.use)) side.buffer = null;
   I.hold = e.act && INPUT.held(keys[e.act.slot]) ? e.act.slot : -1;
-  I.dodge = INPUT.hit('DODGE');
+  I.dodge = INPUT.hit('DODGE') || side.dodgeBuf > 0; side.dodgeBuf = 0;
   I.mega = INPUT.hit('MEGA');
   // PC: number keys swap straight to that party slot
   for (let k = 1; k <= 6; k++) if (INPUT.hit('S' + k)) { if (doSwap(side, k - 1, side.freeSwap > 0)) side.freeSwap = 0; }
@@ -1534,7 +1550,7 @@ function updateSide(side, dt) {
     const l = Math.hypot(dx, dy) || 1;
     cancelAttack(side); // dodge cancels any own attack: windup, charge, swing, dash, laser (cooldown stays spent)
     const dk = clamp(1 + TUNE.DODGE_SPEED_TIME * (speedFactor(m, side) - 1), 0.75, 1.35);
-    e.dodge = { t: TUNE.DODGE_TIME * dk, T: TUNE.DODGE_TIME * dk, dx: dx / l, dy: dy / l }; e.iframes = Math.max(e.iframes, TUNE.DODGE_IFRAMES * dk);
+    e.dodge = { t: TUNE.DODGE_TIME * dk, T: TUNE.DODGE_TIME * dk, dx: dx / l, dy: dy / l }; juice('dodgeStart', { side: side.idx }); e.iframes = Math.max(e.iframes, TUNE.DODGE_IFRAMES * dk);
     side.dodgeCd = clamp(2.2 - speedStat(m, side) / 250, 0.9, 2.2) * TUNE.DODGE_CD_MULT;
     spawnFx('Puff_White', e.x, e.y - 4 * SS, { scale: SS }); uiBlip(520, 0.04, 'triangle'); // dust cloud where it left from
   }
@@ -1840,7 +1856,7 @@ function updateClash(dt) {
     a.clash = c.clash = { x: hit.x, y: hit.y, fxT: 0 };
     // the moment of impact: freeze-frame, colour flash, shockwave rings and a spray of sparks in both beams' colours
     const ca = TYPE_COLOR[a.move.type], cc = TYPE_COLOR[c.move.type];
-    floatText(hit.x, hit.y - 28, 'CLASH!', '#fff', 26); impact(hit.x, hit.y, 0.14); flash(0.18, ca); shake(11); B.cam.punch = Math.max(B.cam.punch, 0.4);
+    floatText(hit.x, hit.y - 28, 'CLASH!', '#fff', 26); juice('clash', { x: Math.round(hit.x), y: Math.round(hit.y) }); impact(hit.x, hit.y, 0.14); flash(0.18, ca); shake(11); B.cam.punch = Math.max(B.cam.punch, 0.4);
     for (let i = 0; i < 3; i++) after(i * 0.07, () => ring(hit.x, hit.y, 36 + i * 30, [ca, cc, '#fff'][i]));
     sparks(hit.x, hit.y, 0, Math.PI, 14, ca, 420, 0.7); sparks(hit.x, hit.y, 0, Math.PI, 14, cc, 420, 0.7);
   }
@@ -1854,10 +1870,10 @@ function updateClash(dt) {
   if ((k.fxT -= dt) <= 0) { k.fxT = 0.07; clashFx(a, c, k); }
   // sustained: constant rumble, sparks thrown out of the contact point, a shockwave ring every beat
   shake(3.5); k.waveT = (k.waveT ?? 0) - dt;
-  if (k.waveT <= 0) { k.waveT = 0.28; const col = TYPE_COLOR[(k.alt = !k.alt) ? a.move.type : c.move.type]; ring(k.x, k.y, 34 + Math.random() * 20, col); flash(0.05, col); sparks(k.x, k.y, Math.random() * 6.28, 0.5, 6, col, 380, 0.5); }
+  if (k.waveT <= 0) { k.waveT = 0.28; const col = TYPE_COLOR[(k.alt = !k.alt) ? a.move.type : c.move.type]; ring(k.x, k.y, 34 + Math.random() * 20, col); sparks(k.x, k.y, Math.random() * 6.28, 0.5, 6, col, 380, 0.5); }
   // pushed all the way back: the loser's beam collapses and the winner's carries on into them
   for (const [w, l] of [[a, c], [c, a]]) if (l.len < bodyRadius(spriteKey(activeMon(B.sides[l.side]))) * 0.5 + 6) {
-    l.dead = true; w.clash = l.clash = null; B.sides[l.side].ent.act = null;
+    l.dead = true; w.clash = l.clash = null; B.sides[l.side].ent.act = null; juice('clashWin', { by: w.side, x: Math.round(k.x), y: Math.round(k.y) });
     burst(k.x, k.y, TYPE_COLOR[w.move.type], 24, 220, 0.5, 3); impact(k.x, k.y, 0.16); flash(0.25, TYPE_COLOR[w.move.type]); shake(16);
     for (let i = 0; i < 3; i++) after(i * 0.06, () => ring(k.x, k.y, 40 + i * 34, i ? TYPE_COLOR[w.move.type] : '#fff')); sparks(k.x, k.y, Math.atan2(l.y - w.y, l.x - w.x), 0.9, 30, TYPE_COLOR[w.move.type], 520, 0.8);
   }
@@ -2095,7 +2111,7 @@ function updateSweeps(dt) {
     const d = (w.u - along(fe)) * w.dir;
     if (d < 0 || d > w.thick || inSweepGap(w, across(fe))) continue;
     if (w.kind === 'quake' && !grounded(fm)) { w.hit = true; floatText(fe.x, fe.y - 44 * SS, 'Floating!', '#ccf', 11); continue; }
-    if (!canHit(foe)) { if (fe.dodge && !w.dodged) { w.dodged = true; floatText(fe.x, fe.y - 40 * SS, 'Dodged!', '#bdf', 11); } continue; }
+    if (!canHit(foe)) { if (fe.dodge && !w.dodged) { w.dodged = true; floatText(fe.x, fe.y - 40 * SS, 'Dodged!', '#bdf', 11); juiceDodge(side, foe); } continue; }
     w.hit = true;
     const ux = w.horiz ? w.dir : 0, uy = w.horiz ? 0 : w.dir;
     if (hitFoe(side, w.move, { x: fe.x, y: fe.y, ox: fe.x - ux * 60, oy: fe.y - uy * 60 }) && w.push) { fe.kx += ux * w.push; fe.ky += uy * w.push; }

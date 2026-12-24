@@ -1,0 +1,73 @@
+{
+  "//": "Donors and part specs for tools/build-avatar.mjs (docs/customiser/README.md Phase 0). Paths are relative to the repo root. Mesh selectors name a donor GLB node without its trNNNN_NN_ prefix and Skin suffix; 'node:material' picks one primitive.",
+  "kit": "lgpe",
+  "out": "public/avatar",
+  "rig": "chase",
+  "donors": {
+    "chase":     { "name": "Chase",     "glb": "../PokeSolo/assets/converted/tr0001_00_hero.glb",               "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0001_00_hero" },
+    "elaine":    { "name": "Elaine",    "glb": "../PokeSolo/assets/converted/tr0002_00_heroine.glb",            "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0002_00_heroine" },
+    "trace":     { "name": "Trace",     "glb": "../PokeSolo/assets/converted/tr0003_00_rival.glb",              "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0003_00_rival" },
+    "misty":     { "name": "Misty",     "glb": "../PokeSolo/assets/converted/tr0009_00_water.glb",              "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0009_00_water" },
+    "agatha":    { "name": "Agatha",    "glb": "../PokeSolo/assets/converted/tr0020_00_ghost.glb",              "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0020_00_ghost" },
+    "camper":    { "name": "Camper",    "glb": "../PokeSolo/assets/converted/tr0034_00_boyscout.glb",           "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0034_00_boyscout" },
+    "picnicker": { "name": "Picnicker", "glb": "../PokeSolo/assets/converted-avatar/tr0035_00_girlscout.glb",   "tex": "../PokeSolo/assets/converted-avatar/src/tr0035_00_girlscout" },
+    "psychic":   { "name": "Psychic",   "glb": "../PokeSolo/assets/converted-avatar/tr0049_00_psychic.glb",     "tex": "../PokeSolo/assets/converted-avatar/src/tr0049_00_psychic" },
+    "psychic2":  { "name": "Psychic",   "glb": "../PokeSolo/assets/converted-avatar/tr0049_02_psychic.glb",     "tex": "../PokeSolo/assets/converted-avatar/src/tr0049_02_psychic" },
+    "juvm":      { "name": "a townsperson", "preset": "Skater", "generic": true,  "glb": "../PokeSolo/assets/converted-avatar/tr0083_00_juvenilem.glb", "tex": "../PokeSolo/assets/converted-avatar/src/tr0083_00_juvenilem" },
+    "juvf":      { "name": "a townsperson", "preset": "Bow tee", "generic": true, "glb": "../PokeSolo/assets/converted-avatar/tr0084_00_juveniles.glb", "tex": "../PokeSolo/assets/converted-avatar/src/tr0084_00_juveniles" },
+    "red":       { "name": "Red",       "glb": "../PokeSolo/assets/converted/tr0022_00_red.glb",                "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0022_00_red" },
+    "blue":      { "name": "Blue",      "glb": "../PokeSolo/assets/converted/tr0023_00_green.glb",              "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0023_00_green" },
+    "green":     { "name": "Green",     "glb": "../PokeSolo/assets/converted-avatar/tr0089_00_blue.glb",        "tex": "../PokeSolo/assets/converted-avatar/src/tr0089_00_blue" },
+    "sketcher":  { "name": "Sketcher",  "glb": "../PokeSolo/assets/converted-avatar/tr0090_00_fairy.glb",       "tex": "../PokeSolo/assets/converted-avatar/src/tr0090_00_fairy" },
+    "swimmerm":  { "name": "Swimmer",   "glb": "../PokeSolo/assets/converted-avatar/tr0036_00_swimmerm.glb",    "tex": "../PokeSolo/assets/converted-avatar/src/tr0036_00_swimmerm" },
+    "swimmerf":  { "name": "Swimmer",   "glb": "../PokeSolo/assets/converted-avatar/tr0037_00_swimmerf.glb",    "tex": "../PokeSolo/assets/converted-avatar/src/tr0037_00_swimmerf" }
+  },
+  "bodies": {
+    "//": "Phase 1 base bodies (tools/avatar/basebody.mjs): each body type's teen skin pieces (arms with hands, neck, lower legs) joined to a swimmer's skin refit to the teen skeleton for the chest, pelvis and thighs; the swimsuit mesh fills the swimmer's own swimsuit hole. scales: per-bone [along the bone, across it] in the swimmer's frame, from the measured joint spacing (teen / swimmer: shoulder and hip widths across, bone lengths along).",
+    "m": { "teen": "chase", "pieces": ["skin"], "swim": "swimmerm", "fill": ["skin", "costume"],
+      "scales": { "Waist": [0.61, 0.71], "Hips": [0.61, 0.716], "Spine1": [0.867, 0.71], "Spine2": [0.87, 0.69], "Spine3": [0.81, 0.67], "Neck": [0.78, 0.75],
+        "LShoulder": [0.7, 0.7], "RShoulder": [0.7, 0.7], "LArm": [0.761, 0.72], "RArm": [0.761, 0.72], "LForeArm": [0.7, 0.72], "RForeArm": [0.7, 0.72],
+        "LThigh": [0.783, 0.75], "RThigh": [0.783, 0.75], "LLeg": [0.78, 0.75], "RLeg": [0.78, 0.75], "LFoot": [0.78, 0.75], "RFoot": [0.78, 0.75] } },
+    "f": { "teen": "elaine", "pieces": ["hand", "leg", "neck"], "swim": "swimmerf", "fill": ["skin", "body"],
+      "scales": { "Waist": [0.816, 0.83], "Hips": [0.816, 0.817], "Spine1": [0.81, 0.83], "Spine2": [0.813, 0.86], "Spine3": [0.878, 0.89], "Neck": [0.81, 0.85],
+        "LShoulder": [0.965, 0.9], "RShoulder": [0.965, 0.9], "LArm": [0.864, 0.85], "RArm": [0.864, 0.85], "LForeArm": [0.75, 0.85], "RForeArm": [0.75, 0.85],
+        "LThigh": [0.8, 0.85], "RThigh": [0.8, 0.85], "LLeg": [0.8, 0.85], "RLeg": [0.8, 0.85], "LFoot": [0.8, 0.85], "RFoot": [0.8, 0.85] } }
+  },
+  "player": {
+    "chase": {
+      "body": "m", "skin": ["skin"], "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:Leye", "face:Reye"], "hair": ["hair"],
+      "wear": { "top": "tops", "bottom": "bottoms", "hat": "cap", "shoes": "shoes", "bag": "bag" }
+    },
+    "elaine": {
+      "body": "f", "skin": ["hand", "leg", "neck"], "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:Leye", "face:Reye"], "hair": ["hair1", "hair2"],
+      "wear": { "top": "tops", "bottom": "bottoms", "hat": "cap", "shoes": "shoes", "bag": "bag" }
+    }
+  },
+  "faces": {
+    "//": "Phase 1: every face wears any hair; its eye sheet's painted fringe shadow (and its face sheet's painted scalp) is painted over with plain skin unless it wears its own hair (tools/build-avatar.mjs masks, MatDef g). A face listed in 'hats' also keeps the brim shadow its sheet paints only under those hats.",
+    "hats": { "red": ["hat.red", "hat.camper", "hat.picnicker"] }
+  },
+
+  "nouns": {
+    "//": "Item nouns for the auto names (tools/avatar/names.json overrides any part's whole name).",
+    "chase.top": "polo", "chase.bottom": "shorts", "chase.hat": "cap", "chase.shoes": "trainers", "chase.bag": "sling bag",
+    "elaine.top": "top", "elaine.bottom": "mini shorts", "elaine.hat": "fitted cap", "elaine.shoes": "slim trainers", "elaine.bag": "backpack",
+    "npc.top": "top", "npc.bottom": "bottoms", "npc.shoes": "shoes", "npc.bag": "bag", "npc.hat": "hat"
+  },
+  "//npc": "Clothes split for free mixing (Phase 1): 'top' and 'bottom' list whole meshes; 'auto' meshes are one-piece outfits split by UV island (feet islands become the shoes). Skin pieces are left out: the base body takes their place. 'dress': whether the top may be worn with no bottom (measured when absent: the Psychic's robes hang to the knees but are open at the front). Donors marked 'generic' have no name of their own: credited to 'a townsperson', their preset named by 'preset'.",
+  "npc": {
+    "trace":     { "sex": "m", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "auto": ["body"], "shoes": ["shoes"], "bag": ["bag"] },
+    "misty":     { "sex": "f", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair1", "hair2"], "top": ["tops"], "bottom": ["bottoms"], "shoes": ["shoes"] },
+    "agatha":    { "sex": "f", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "top": ["tops", "topsacc", "arm", "cape", "capeacc", "ribbon", "upperribbon"], "bottom": ["skirt", "skirtback", "bottomribbon"], "shoes": ["shoes"], "spread": 14 },
+    "camper":    { "sex": "m", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "auto": ["body"], "top": ["ribbon"], "shoes": ["shoes"], "hat": ["hat"] },
+    "picnicker": { "sex": "f", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "auto": ["body"], "top": ["ribbon"], "shoes": ["shoes"], "hat": ["hat"] },
+    "psychic":   { "sex": "m", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "auto": ["body"], "spread": 10, "dress": false },
+    "psychic2":  { "sex": "m", "spread": 10, "design": 2, "of": "psychic" },
+    "juvm":      { "sex": "m", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "auto": ["body"], "shoes": ["shoe"] },
+    "juvf":      { "sex": "f", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "auto": ["body"] },
+    "red":       { "sex": "m", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "top": ["tops"], "bottom": ["bottoms"], "shoes": ["shoes"], "bag": ["bag"], "hat": ["hat"] },
+    "blue":      { "sex": "m", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "top": ["tops", "parts"], "bottom": ["bottoms"], "shoes": ["shoes"], "bag": ["bag"] },
+    "green":     { "sex": "f", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair1", "hair2"], "top": ["body"], "bottom": ["bottoms"], "shoes": ["shoes"], "bag": ["bag"] },
+    "sketcher":  { "sex": "f", "face": ["face:skin", "mouth=mouth", "teeth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "top": ["tops", "topsacc"], "shoes": ["shoes", "bottomsacc"], "bag": ["bag"] }
+  }
+}

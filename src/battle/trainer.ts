@@ -1,10 +1,16 @@
-import { AnimationMixer, Group, LoopOnce, LoopRepeat, type AnimationAction, type Material, type Mesh, type Object3D, type SkinnedMesh } from 'three/webgpu';
+import { AnimationMixer, Group, LoopOnce, LoopRepeat, Vector3, type AnimationAction, type Camera, type Material, type Mesh, type Object3D, type SkinnedMesh } from 'three/webgpu';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { materials, toonifyCharacter } from '../engine/toon';
+import { materials, prepFade, setFade, toonifyCharacter, type ToonFx } from '../engine/toon';
 import { wx, wz } from '../game/coords';
 import { groundY } from './terrain';
+
+type XZ = { x: number; z: number };
+/** Where a trainer stands: the arena's court half-size, its drawn ground and its override (arenas/kit.ts ArenaView). */
+export interface TrainerGround { half: XZ; heightAt?(x: number, z: number): number; trainerSpot?(side: number, def: XZ, half: XZ): XZ | null }
+/** What the lens keeps in view: the player's Pokemon (battle3d.ts passes its MonView: body centre, height, trunk radius). */
+export interface LensSubject { centre: Vector3; height: number; radius: number }
 
 /* 3D trainers: the people standing at the arena's edge, reacting to their Pokemon. Each public/trainers/<id>.glb is a
    rigged trainer with the same clip set baked onto its own skeleton (tools/build-trainers.py): idle, idle_fold, throw,
@@ -45,6 +51,8 @@ export class TrainerModel {
   readonly mixer: AnimationMixer;
   readonly actions = new Map<string, AnimationAction>();
   readonly height: number;
+  /** the body's toon uniforms: fade (setFade) hides it when it stands in front of the camera */
+  readonly fx: ToonFx;
   rest: string;
   current = '';
   private cur?: AnimationAction;
@@ -54,8 +62,17 @@ export class TrainerModel {
   constructor(readonly id: string, gltf: GLTF) {
     const body = cloneSkinned(gltf.scene) as Object3D;
     this.root.add(body);
-    toonifyCharacter(body);
+    this.fx = toonifyCharacter(body);
     body.traverse((o) => { const m = o as Mesh; if (m.isMesh) this.mats.push(...materials(m)); });
+    // the blended twins the camera fade swaps in (toon.ts setFade): no ink hull, which would stay opaque round a
+    // see-through body (a dark silhouette for the length of the fade)
+    prepFade(this.fx);
+    body.traverse((o) => {
+      const mesh = o as Mesh, f = mesh.userData.fadeMat as Material | Material[] | undefined;
+      if (!mesh.isMesh || !f) return;
+      const solid = materials(mesh);
+      (Array.isArray(f) ? f : [f]).forEach((m, i) => { if (m !== solid[i]) { (m as Material & { isMeshToonNodeMaterial?: boolean }).isMeshToonNodeMaterial = false; this.mats.push(m); } });
+    });
     this.mixer = new AnimationMixer(body);
     for (const c of gltf.animations) this.actions.set(c.name, this.mixer.clipAction(c));
     this.rest = TRAINER_LIST.find((t) => t.id === id)?.idle ?? 'idle';
@@ -113,8 +130,48 @@ export class TrainerView {
   private over = false;
   private placed = false;
   private yaw = 0;
+  private vis = 1;
+  private hidden = false;
+  private static readonly v = new Vector3();
+  private static readonly base = new Vector3();
+  private static readonly A = { x0: 0, x1: 0, y0: 0, y1: 0, d: 0 };
+  private static readonly S = { x0: 0, x1: 0, y0: 0, y1: 0, d: 0 };
 
   constructor(readonly side: Side, private world: Group, readonly id: string) {}
+
+  /** Screen box (NDC) and view depth of an upright box round (p.x, p.z), from its base y up h, r wide either side.
+   *  False when none of it is in front of the lens. Corners behind the lens are left out. */
+  private static box(cam: Camera, p: Vector3, r: number, h: number, out: typeof TrainerView.A) {
+    const v = TrainerView.v;
+    out.x0 = out.y0 = Infinity; out.x1 = out.y1 = -Infinity;
+    v.set(p.x, p.y + h / 2, p.z).applyMatrix4(cam.matrixWorldInverse); out.d = -v.z;
+    let n = 0;
+    for (let i = 0; i < 8; i++) {
+      v.set(p.x + (i & 1 ? r : -r), p.y + (i & 2 ? h : 0), p.z + (i & 4 ? r : -r)).applyMatrix4(cam.matrixWorldInverse);
+      if (v.z > -0.05) continue;
+      v.applyMatrix4(cam.projectionMatrix); n++;
+      out.x0 = Math.min(out.x0, v.x); out.x1 = Math.max(out.x1, v.x); out.y0 = Math.min(out.y0, v.y); out.y1 = Math.max(out.y1, v.y);
+    }
+    return n > 0;
+  }
+
+  /** 0 or 1, the fade's target: the trainer stands outside the court (place), so the chase lens rarely meets it. As a
+   *  backstop it goes entirely - no 10% ghost - while the lens is at it, or while it stands between the lens and the
+   *  player's Pokemon (nearer the lens, its screen box over the Pokemon's). The player's own trainer (`own`) also goes
+   *  while its box overlaps the Pokemon's at any depth: the self is never in the shot with its Pokemon (an arena whose
+   *  spot is inside the court, Pokemon Tower's or a court corner, can put it there). Anywhere else it is fully there. A
+   *  small margin before it comes back keeps it from flickering on the edge. */
+  private visibility(cam: Camera, subj?: LensSubject, own = false) {
+    const m = this.model!, r = m.root, h = m.height * r.scale.y, w = 0.32 * r.scale.y, v = TrainerView.v;
+    v.copy(r.position); v.y = Math.min(Math.max(cam.position.y, r.position.y), r.position.y + h);   // the body's nearest point to the lens
+    if (Math.hypot(v.x - cam.position.x, v.y - cam.position.y, v.z - cam.position.z) < 2.2 + w) return 0;
+    if (!subj) return 1;
+    const A = TrainerView.A, S = TrainerView.S;
+    const sb = TrainerView.base.copy(subj.centre); sb.y -= subj.height / 2;
+    if (!TrainerView.box(cam, r.position, w, h, A) || !TrainerView.box(cam, sb, Math.max(subj.radius, subj.height * 0.35), subj.height, S)) return 1;
+    const e = this.hidden ? 0.06 : 0;
+    return (own || A.d < S.d) && A.x0 < S.x1 + e && A.x1 > S.x0 - e && A.y0 < S.y1 + e && A.y1 > S.y0 - e ? 0 : 1;
+  }
 
   async load() {
     const m = await TrainerModel.spawn(this.id);
@@ -124,28 +181,41 @@ export class TrainerView {
     return m;
   }
 
-  /** Stand a few metres behind where this side started (on the line out from the centre), inside the arena's edge. */
-  private place(half: { x: number; z: number }) {
-    const e = this.side.ent;
+  /** At this side's end line, 0.9 m outside the court and 32% of its half-width to the left of the chase camera's line
+   *  (the camera looks in from the end line, its shoulder offset to the right): the lens, kept over the court (camera.ts),
+   *  never has it between itself and its own Pokemon, and the other side still sees it beyond theirs. An arena whose
+   *  outside is water, a cliff or a wall moves it (ArenaView.trainerSpot). Feet on the drawn ground there. */
+  private place(g: TrainerGround) {
+    const e = this.side.ent, half = g.half;
     let dx = wx(e.x), dz = wz(e.y);
     if (Math.hypot(dx, dz) < 0.5) { dx = 0; dz = this.side.idx ? -1 : 1; }
     const l = Math.hypot(dx, dz); dx /= l; dz /= l;
-    const M = -1.5, edge = Math.min(Math.abs(dx) > 1e-3 ? (half.x + M) / Math.abs(dx) : 1e9, Math.abs(dz) > 1e-3 ? (half.z + M) / Math.abs(dz) : 1e9);
-    const t = Math.min(edge, l + 5);
-    const x = dx * t, z = dz * t, r = this.model!.root;
-    r.position.set(x, groundY(x, z), z);
+    const OUT = 0.9, LAT = 0.32;
+    const edge = Math.min(Math.abs(dx) > 1e-3 ? (half.x + OUT) / Math.abs(dx) : 1e9, Math.abs(dz) > 1e-3 ? (half.z + OUT) / Math.abs(dz) : 1e9);
+    const lat = LAT * (Math.abs(dx) >= Math.abs(dz) ? half.z : half.x);       // across the court from the end line
+    const def = { x: dx * edge - dz * lat, z: dz * edge + dx * lat };      // (-dz, dx): the left of a camera looking in along -(dx, dz)
+    const at = g.trainerSpot?.(this.side.idx, def, half) ?? def, r = this.model!.root;
+    r.position.set(at.x, g.heightAt ? g.heightAt(at.x, at.z) : groundY(at.x, at.z), at.z);
     // the battle draws Pokemon on a squashed size scale (Pikachu 1.05 m, Charizard 2.3 m): a person on the same curve is ~2.2 m
     r.scale.setScalar(TRAINER_SCALE);
-    this.yaw = Math.atan2(-x, -z);
+    this.yaw = Math.atan2(-at.x, -at.z);
     r.rotation.y = this.yaw;
     this.placed = true;
   }
 
-  update(dt: number, b: Battle, half: { x: number; z: number }, me: { x: number; z: number }) {
+  /** `me` is where this trainer's own Pokemon is (it watches it); `subject` the Pokemon the camera follows, kept clear;
+   *  `own`: this is that Pokemon's trainer (the player's). */
+  update(dt: number, b: Battle, g: TrainerGround, me: { x: number; z: number }, cam?: Camera, subject?: LensSubject, own = false) {
     const m = this.model;
     if (!m) return;
-    if (!this.placed) this.place(half);
-    m.root.visible = true;
+    if (!this.placed) this.place(g);
+    const show = cam ? this.visibility(cam, subject, own) : 1;
+    this.hidden = show === 0;
+    // ~0.25 s from one end to the other, so a backstop fade never lingers as a ghost
+    this.vis += (show - this.vis) * (1 - Math.exp(-Math.max(dt, 1 / 120) * 16));
+    if (Math.abs(show - this.vis) < 0.02) this.vis = show;
+    setFade(m.fx, this.vis > 0.98 ? 1 : this.vis);
+    m.root.visible = this.vis > 0.02;
     const s = this.side, mon = activeMon(s), foe = b.sides[1 - s.idx], foeMon = foe && activeMon(foe);
     this.cool -= dt;
     // watch its own Pokemon (never turning its back on the arena)

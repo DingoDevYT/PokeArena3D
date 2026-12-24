@@ -1,7 +1,8 @@
 import {
-  AdditiveBlending, AmbientLight, BackSide, BufferAttribute, BufferGeometry, CircleGeometry, Color, DataTexture, DirectionalLight, DoubleSide, Euler, Float32BufferAttribute,
-  Fog, Group, HemisphereLight, InstancedMesh, LinearFilter, Matrix4, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, Object3D, PlaneGeometry, Quaternion,
-  RGBAFormat, Scene, SphereGeometry, SpriteNodeMaterial, UnsignedByteType, Vector3, type Material, type Node, type Texture,
+  AdditiveBlending, AmbientLight, BackSide, Box3, BufferAttribute, BufferGeometry, CircleGeometry, Color, DataTexture, DirectionalLight, DoubleSide, Euler, Float32BufferAttribute,
+  Fog, Group, HemisphereLight, InstancedMesh, LinearFilter, Matrix4, Mesh, MeshBasicNodeMaterial, MeshLambertNodeMaterial, MeshPhongNodeMaterial, MeshPhysicalNodeMaterial,
+  MeshStandardNodeMaterial, Object3D, PlaneGeometry, Quaternion, RGBAFormat, Scene, Sphere, SphereGeometry, SpriteNodeMaterial, UnsignedByteType, Vector3,
+  type Material, type Node, type Texture,
 } from 'three/webgpu';
 import {
   attribute, color, float, fract, mix, mx_noise_float, normalWorld, positionGeometry, positionLocal, positionWorld, sin, smoothstep,
@@ -12,6 +13,7 @@ import { propObject, type Prop } from '../../world/props';
 import { instanceMatrices } from '../../world/assets';
 import { setPushers, swayNode, withWind } from '../../world/wind';
 import { fbm, rng, type Rng } from '../../world/noise';
+import { LENS, LENS_KEEP, LENS_KEEP_GRASS, LENS_KEEP_SHELL, LENS_TOON, lensMask } from '../../world/lens';
 import { terrainFn } from '../terrain';
 
 /* Shared parts for every arena theme (src/battle/arenas/<id>.ts): the sim-side lists, light rig, sky dome, masked terrain,
@@ -32,15 +34,35 @@ export const BASE: Record<string, number> = {
 };
 export const sc = (name: string, s = 1) => s * (BASE[name] ?? 1);
 
+export interface XZ { x: number; z: number }
 export interface ArenaView {
   root: Group;
   sun: DirectionalLight;
-  half: { x: number; z: number };
+  half: XZ;
   soak: { value: number };
+  /** the drawn ground's height (m) at (x, z), past the court's edge too: where a trainer standing outside it puts its feet */
+  heightAt(x: number, z: number): number;
+  /** how far past the court's edge the chase camera may go (m, per axis; camera.ts clampBoom) */
+  lensPad: XZ;
+  /** ... while its boom runs along that edge instead of out through it (lensPad unless a wall stands on the edge) */
+  lensPadIn: XZ;
+  /** where the map's walls stand (|x|, |z|), on an arena whose lens may pass them (kit.ts ArenaOpts) */
+  lensShell?: XZ;
+  /** an arena whose outside is water, a cliff or a wall stands a side's trainer here instead of `def`, its spot at the end
+   *  line (trainer.ts place) */
+  trainerSpot?(side: number, def: XZ, half: XZ): XZ | null;
   update(dt: number, b: Battle, camPos: Vector3, focus: Vector3): void;
   /** removes the arena from its scene and frees its GPU resources */
   dispose(): void;
 }
+/** Overrides an arena builder may pass to done(). lensShell: the lines (|x|, |z|) where the map's walls stand, on the
+ *  court's edge: the lens may pass them while it looks in through them (lensPad), not while it runs along them (lensPadIn),
+ *  and once past one the map near it opens (lens.ts LENS_KEEP_SHELL). */
+export interface ArenaOpts { trainerSpot?: ArenaView['trainerSpot']; lensPad?: XZ; lensPadIn?: XZ; lensShell?: XZ }
+/** Past the court's edge the chase camera may go, by default (visual-hud §5d.2). */
+export const LENS_PAD: XZ = { x: 1.2, z: 1.2 };
+/** A trainerSpot for arenas with nowhere to stand outside: the court corner at the same end, on the same side as `def`. */
+export const courtCorner = (_side: number, def: XZ, half: XZ): XZ => ({ x: Math.sign(def.x) * (half.x - 1.5), z: Math.sign(def.z) * (half.z - 1.5) });
 
 export const smooth = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const sdBox = (x: number, z: number, hx: number, hz: number) => { const qx = Math.abs(x) - hx, qz = Math.abs(z) - hz; return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0); };
@@ -356,7 +378,83 @@ export function particles(w: World, o: ParticleOpts) {
   return mesh;
 }
 
-export function done(w: World, sun: DirectionalLight): ArenaView {
+/* The near-lens dissolve (world/lens.ts) for every prop the chase lens can reach. The lens stays within the court plus
+   `pad` (camera.ts) and dissolves what lies within LENS.near of it, so a mesh with any instance within pad + near of the
+   court gets the mask. Ground, water, sky, particles and the Let's Go map shell stay solid; so does everything further out
+   (the plaza's terraces, the far forest), which keeps its early depth test. A material shared between near and far meshes
+   (the plaza's bollards share their stone with the roof cornices) is cloned for the near ones. Toon materials are masked only
+   when lens.ts could hook the ink-outline pass, so a dissolved prop never leaves its outline behind. Tall grass gets its own
+   cut (lens.ts LENS_KEEP_GRASS). `shell`: an arena whose map walls stand on the court's edge (the Power Plant) lets the lens
+   pass them, and every part of the map above its floor gets the shell cut (their glTF materials become node materials). */
+const LENS_SKIP = new Set(['terrain', 'sky', 'pool', 'sea', 'lava', 'underlay', 'particles', 'map']);
+const NODE_MAT: Record<string, new () => Material> = {
+  MeshPhysicalMaterial: MeshPhysicalNodeMaterial, MeshStandardMaterial: MeshStandardNodeMaterial, MeshBasicMaterial: MeshBasicNodeMaterial,
+  MeshLambertMaterial: MeshLambertNodeMaterial, MeshPhongMaterial: MeshPhongNodeMaterial,
+};
+/** The node material three would make of a classic one (NodeLibrary.fromMaterial), so it can carry a maskNode. */
+function asNodeMaterial(m: Material): Material | null {
+  if ((m as Material & { isNodeMaterial?: boolean }).isNodeMaterial) return m;
+  const C = NODE_MAT[m.type];
+  if (!C) return null;
+  const n = new C() as unknown as Record<string, unknown>;
+  for (const k in m) n[k] = (m as unknown as Record<string, unknown>)[k];
+  return n as unknown as Material;
+}
+function maskShell(map: Object3D) {
+  const box = new Box3(), swapped = new Map<Material, Material | null>();
+  map.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    if (box.setFromObject(mesh).max.y <= 0.05) return;   // the floor keeps its plain material (and its early depth test)
+    const swap = (m: Material) => {
+      if (!swapped.has(m)) { const n = asNodeMaterial(m); if (n) lensMask(n, LENS_KEEP_SHELL); swapped.set(m, n); }
+      return swapped.get(m) ?? m;
+    };
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
+  });
+}
+function maskNearProps(root: Group, half: XZ, pad: XZ, shell: boolean) {
+  const rx = half.x + pad.x + LENS.near.value, rz = half.z + pad.z + LENS.near.value;
+  const s = new Sphere(), m4 = new Matrix4();
+  const reach = (sp: Sphere) => Math.max(Math.abs(sp.center.x) - rx, 0) ** 2 + Math.max(Math.abs(sp.center.z) - rz, 0) ** 2 < sp.radius * sp.radius;
+  const nearOf = new Map<Material, Mesh[]>(), far = new Set<Material>();
+  root.updateMatrixWorld(true);
+  const walk = (o: Object3D) => {
+    if (o.name === 'map' && shell) { maskShell(o); return; }
+    if (LENS_SKIP.has(o.name)) return;
+    const mesh = o as Mesh;
+    if (mesh.isMesh && mesh.geometry) {
+      const g = mesh.geometry;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      let hit = false;
+      if ((mesh as InstancedMesh).isInstancedMesh) {
+        const im = mesh as InstancedMesh;
+        for (let i = 0; i < im.count && !hit; i++) { im.getMatrixAt(i, m4); hit = reach(s.copy(g.boundingSphere!).applyMatrix4(m4.premultiply(im.matrixWorld))); }
+      } else hit = reach(s.copy(g.boundingSphere!).applyMatrix4(mesh.matrixWorld));
+      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        if (hit) (nearOf.get(m) ?? nearOf.set(m, []).get(m)!).push(mesh); else far.add(m);
+      }
+    }
+    for (const c of o.children) walk(c);
+  };
+  walk(root);
+  for (const [m, meshes] of nearOf) {
+    const nm = m as Material & { isNodeMaterial?: boolean; isSpriteNodeMaterial?: boolean; isMeshToonNodeMaterial?: boolean };
+    // blended materials too (the Pass's ice crystals load transparent at opacity 1): the mask is a discard, valid on any pass
+    if (!nm.isNodeMaterial || nm.isSpriteNodeMaterial || (nm.isMeshToonNodeMaterial && !LENS_TOON)) continue;
+    let use = m;
+    if (far.has(m)) {
+      // userData is shared, not JSON-copied by clone(): bark keeps its textures there (props.ts), wind its flag
+      const ud = m.userData; m.userData = {}; use = m.clone(); m.userData = ud; use.userData = ud; use.name = `${m.name}@lens`;
+      for (const mesh of meshes) mesh.material = Array.isArray(mesh.material) ? mesh.material.map((x) => (x === m ? use : x)) : use;
+    }
+    lensMask(use, meshes.some((x) => x.name === 'tall-grass') ? LENS_KEEP_GRASS : LENS_KEEP);
+  }
+}
+
+export function done(w: World, sun: DirectionalLight, o: ArenaOpts = {}): ArenaView {
+  const half = { x: w.HX, z: w.HZ }, lensPad = o.lensPad ?? LENS_PAD;
+  maskNearProps(w.root, half, lensPad, !!o.lensShell);
   // an arena swap freed geometry and materials but not their textures (props, terrain, sky: in material fields and inside
   // the TSL graphs) nor the sun's 2048^2 shadow map, so every change of arena left ~15 GPU textures behind. A texture an
   // other scene still uses (the shared toon ramp) is simply uploaded again on its next draw.
@@ -384,7 +482,7 @@ export function done(w: World, sun: DirectionalLight): ArenaView {
     sun.shadow.dispose();
   };
   return {
-    root: w.root, sun, half: { x: w.HX, z: w.HZ }, soak: w.soak, dispose,
+    root: w.root, sun, half, soak: w.soak, dispose, heightAt: w.heightAt, lensPad, lensPadIn: o.lensPadIn ?? lensPad, lensShell: o.lensShell, trainerSpot: o.trainerSpot,
     update(dt, b, camPos, focus) {
       w.soak.value += ((b.soakT > 0 ? Math.min(1, b.soakT / 1.5) : 0) - w.soak.value) * Math.min(1, dt * 3);
       for (const f of w.tick) f(dt, b, camPos, focus);

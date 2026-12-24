@@ -72,6 +72,7 @@ export class Portrait {
   private dir = new Vector3();
   private vp = new Vector4();
   private sc = new Vector4();
+  private sz = new Vector2();
   private clear = new Color();
   private renderObject: Parameters<Renderer['renderer']['setRenderObjectFunction']>[0];
   live = false;
@@ -146,7 +147,9 @@ export class Portrait {
   /** After the main view's render: draw the head-cam into the HUD tile, if the HUD shows one. Returns whether it drew. */
   draw(Rn: Renderer, mon: MonView | undefined, b: Battle, dt: number): boolean {
     const w = window as W, rect = w.ZA_PORTRAIT_RECT, mod = mon?.model;
-    if (!rect || !mon || !mod || b.demo || rect.w < 8 || rect.h < 8) { w.ZA_PORTRAIT_LIVE = this.live = false; return false; }
+    // a rect left over from a larger window (the HUD publishes it as it draws): off the canvas now, skip this frame
+    const off = !!rect && (rect.x >= Rn.renderer.getSize(this.sz).x || rect.y >= this.sz.y);
+    if (!rect || !mon || !mod || b.demo || rect.w < 8 || rect.h < 8 || off) { w.ZA_PORTRAIT_LIVE = this.live = false; return false; }
     const R = (this.R = Rn.renderer), m = activeMon(mon.side), e = mon.side.ent;
 
     // ---- a new body (swap, mega): measure its head, snap the camera
@@ -280,14 +283,19 @@ export class Portrait {
     }
   }
   private composite(R: Renderer['renderer'], rect: Rect, radius: number, pr: number, cw: number, ch: number) {
-    // ---- 2: onto the canvas, inside the tile only
+    // ---- 2: onto the canvas, inside the tile only. The scissor must lie inside the canvas as it is now: the HUD published
+    // the rect during its last frame, and a window that shrank since (1080p -> 720p) leaves it partly or wholly outside,
+    // which WebGPU rejects with the whole command buffer. The viewport keeps the tile's own rect, so the picture isn't squashed
+    const sz = R.getSize(this.sz), sx = Math.max(0, rect.x), sy = Math.max(0, rect.y);
+    const sw = Math.min(rect.x + rect.w, sz.x) - sx, sh = Math.min(rect.y + rect.h, sz.y) - sy;
+    if (sw < 1 || sh < 1) return;
     this.u.show.value = this.draws > 0 ? 1 : 0;
     this.u.size.value.set(cw, ch); this.u.radius.value = radius * pr;
     R.getViewport(this.vp); R.getScissor(this.sc);
     const scTest = R.getScissorTest(), autoClear = R.autoClear, tm = R.toneMapping, cs = R.outputColorSpace;
     R.autoClear = false; R.toneMapping = NoToneMapping; R.outputColorSpace = ColorManagement.workingColorSpace;
     try {
-      R.setViewport(rect.x, rect.y, rect.w, rect.h); R.setScissor(rect.x, rect.y, rect.w, rect.h); R.setScissorTest(true);
+      R.setViewport(rect.x, rect.y, rect.w, rect.h); R.setScissor(sx, sy, sw, sh); R.setScissorTest(true);
       this.quad.render(R);
     } finally {
       R.setViewport(this.vp.x, this.vp.y, this.vp.z, this.vp.w); R.setScissor(this.sc.x, this.sc.y, this.sc.z, this.sc.w); R.setScissorTest(scTest);

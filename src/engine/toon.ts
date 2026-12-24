@@ -1,5 +1,5 @@
-import { Color, DataTexture, Mesh, MeshToonNodeMaterial, NearestFilter, RedFormat, type Material, type MeshStandardMaterial, type Object3D, type Texture } from 'three/webgpu';
-import { float, materialColor, mix, normalView, positionView, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { Color, DataTexture, Mesh, MeshToonNodeMaterial, NearestFilter, RedFormat, type Material, type MeshStandardMaterial, type Node, type Object3D, type Texture, type UniformNode } from 'three/webgpu';
+import { abs, clamp, float, fract, materialColor, max, min, mix, normalView, positionView, select, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 
 import { fxMaterial, type FxSpec } from './fxmat';
 
@@ -57,16 +57,27 @@ export function toonifyCharacter(root: Object3D, fxOf?: (matName: string) => FxS
       if (s.transparent) { t.depthWrite = false; mesh.renderOrder = 1; }
       t.emissiveNode = emissive;
       t.opacityNode = float(fx.fade).mul(s.opacity ?? 1);
-      // HOME iris layer: composited over the sclera atlas (hidden while the lids are shut; EyeController drives irisVis)
-      const L = s.userData.layer1 as { map: Texture; xf: number[]; amount: number; under: boolean } | undefined;
+      // HOME iris layer: composited over the sclera atlas (hidden while the lids are shut; EyeController drives irisVis).
+      // Let's Go eyes get theirs back the same way (gfIris)
+      const L = (s.userData.layer1 ?? gfIris(s)) as { map: Texture; xf: number[]; amount: number; under: boolean; solid?: boolean } | undefined;
+      // the customiser's dye (src/avatar): every avatar material carries it, so they all share one graph
+      const D = s.userData.avatarDye as AvatarDye | undefined;
       if (L) {
         const irisVis = uniform(1);
-        const l1 = texture(L.map, uv(L.map.channel).mul(vec2(L.xf[0], L.xf[1])).add(vec2(L.xf[2], L.xf[3])));
+        const irisUV = uv(L.map.channel).mul(vec2(L.xf[0], L.xf[1])).add(vec2(L.xf[2], L.xf[3]));
+        const l1 = texture(L.map, irisUV);
         const base = materialColor;
-        const layered = L.under ? mix(l1.rgb, base.rgb, base.a) : mix(base.rgb, l1.rgb, l1.a.mul(L.amount));
-        t.colorNode = vec4(mix(base.rgb, layered, irisVis), base.a);
+        const sheet = D ? dyeSheet(base.rgb, D) : base.rgb;
+        // the grey iris layer takes the eye colour through its own mask (iris ring only: pupil and highlight stay)
+        let iris = l1.rgb;
+        if (D?.iris) { const im = texture(D.iris.mask, irisUV); D.irisMaskNode = im as unknown as { value: Texture }; iris = mix(l1.rgb, dyeHSV(rgb2hsv(l1.rgb), D.iris.ref, D.target[2]), im.b); }
+        const layered = L.under ? mix(iris, sheet, base.a) : mix(sheet, iris, l1.a.mul(L.amount));
+        // a Let's Go sheet is see-through where the iris goes: the composite is solid, or a fade would show through the eyes
+        t.colorNode = vec4(mix(sheet, layered, irisVis), L.solid ? float(1) : base.a);
         t.userData.irisVis = irisVis;
-      }
+        t.userData.irisNode = l1;   // its .value swaps the iris texture in place (an eye colour change compiles nothing)
+      } else if (D) { const mc = materialColor as unknown as Node<'vec4'>; t.colorNode = vec4(dyeSheet(mc.rgb, D), mc.a); }
+      if (D) t.userData.avatarDye = D;
       made.set(m, t);
       return t;
     };
@@ -78,6 +89,78 @@ export function toonifyCharacter(root: Object3D, fxOf?: (matName: string) => FxS
   root.traverse((o) => { const mesh = o as Mesh; if (mesh.isMesh && materials(mesh).some((x) => !x.userData.fx && !x.userData.baseTransparent)) meshes.push(mesh); });
   (fx as FadeFx).meshes = meshes;
   return fx;
+}
+
+/** Let's Go eyes (CharaEyeShader): PokeSolo's converter kept only the first texture of each material, so the iris layer
+ *  (L1, `eye_lyc`) was lost and the player rigs showed blank white eyes. A loader that has the iris texture puts it on the
+ *  material's userData.iris; where it sits comes from the material's own GF record (glTF extras.gfb): the raw UV x
+ *  (L1ScaleU, L1ScaleV) + L1UVTranslate, under the sheet's see-through sclera. The raw UV keeps the iris still while a
+ *  blink moves the sheet's offset to its half / closed rows (whose lids have no holes, so it hides by itself). */
+function gfIris(s: Material) {
+  const iris = s.userData.iris as Texture | undefined;
+  if (!iris?.isTexture) return undefined;
+  let g = s.userData.gfb as unknown;
+  if (typeof g === 'string') { try { g = JSON.parse(g); } catch { return undefined; } }
+  const r = g as { shaderGroup?: string; values?: Record<string, number> } | undefined;
+  if (r?.shaderGroup !== 'CharaEyeShader') return undefined;
+  const v = r.values ?? {};
+  return { map: iris, xf: [v.L1ScaleU ?? 1, v.L1ScaleV ?? 1, (v.L1UVTranslateU ?? 0) + (v.L1UVBaseU ?? 0), (v.L1UVTranslateV ?? 0) + (v.L1UVBaseV ?? 0)], amount: 1, under: true, solid: true };
+}
+
+/**
+ * The customiser's dye (docs/customiser/architecture.md §6.2, Phase 1). A mask read with the texture's own UVs (and
+ * offset: the eye sheet's blink row) picks what changes: R the skin, G the hair (gMode 0) or, on an eye sheet, the
+ * fringe shadow its face paints (gMode 1: painted over with plain skin while `flat` is 1), B the iris. Each channel moves
+ * from its painted colour (`ref`) to the trainer's (`target`) in HSV: hue and saturation from the target (saturation
+ * scaled by how far the texel is from its painted one), value scaled the same way, so ink lines, shading and highlights
+ * stay. All three as hue / saturation / value in linear light; a `ref` saturation under 0.08 is a grey sheet (the target
+ * saturation as it is). Every avatar material carries the same nodes (a black mask dyes nothing), so any part reuses any
+ * material's compiled pipelines; the textures and uniforms change in place.
+ */
+export interface AvatarDye {
+  mask: Texture;
+  ref: [UniformNode<'vec3'>, UniformNode<'vec3'>, UniformNode<'vec3'>];
+  gMode: UniformNode<'float'>;
+  /** what B is: 0 the iris (eye sheets), 1 a shadow a face sheet paints in skin tone under its own fringe (dyed as skin,
+   *  painted over with plain skin while `flat` is 1) */
+  bMode: UniformNode<'float'>;
+  /** per trainer (one set shared by all its materials): skin, hair, iris */
+  target: [UniformNode<'vec3'>, UniformNode<'vec3'>, UniformNode<'vec3'>];
+  flat: UniformNode<'float'>;
+  /** player eyes: the grey iris layer's own mask and reference */
+  iris?: { mask: Texture; ref: UniformNode<'vec3'> };
+  /** set by toonifyCharacter: the mask texture nodes (their .value swaps a part's mask) */
+  maskNode?: { value: Texture };
+  irisMaskNode?: { value: Texture };
+}
+type V3 = Node<'vec3'>;
+function rgb2hsv(c: V3): V3 {
+  const K = vec4(0, -1 / 3, 2 / 3, -1);
+  const p = mix(vec4(c.b, c.g, K.w, K.z), vec4(c.g, c.b, K.x, K.y), step(c.b, c.g));
+  const q = mix(vec4(p.x, p.y, p.w, c.r), vec4(c.r, p.y, p.z, p.x), step(p.x, c.r));
+  const d = q.x.sub(min(q.w, q.y));
+  return vec3(abs(q.z.add(q.w.sub(q.y).div(d.mul(6).add(1e-10)))), d.div(q.x.add(1e-10)), q.x);
+}
+function hsv2rgb(c: V3): V3 {
+  const p = clamp(abs(fract(vec3(c.x).add(vec3(1, 2 / 3, 1 / 3))).mul(6).sub(3)).sub(1), 0, 1);
+  return mix(vec3(1), p, c.y).mul(c.z);
+}
+/** a texel (as HSV) moved from its channel's painted colour to the target, both HSV */
+function dyeHSV(h: V3, r: UniformNode<'vec3'>, t: V3): V3 {
+  const sk = select(r.y.greaterThan(0.08), h.y.div(r.y).clamp(0, 2.5), float(1));
+  return hsv2rgb(vec3(t.x, t.y.mul(sk).clamp(0, 1), t.z.mul(h.z.div(max(r.z, 0.02))).clamp(0, 1)));
+}
+function dyeSheet(rgb: V3, D: AvatarDye): V3 {
+  const m = texture(D.mask, uv());
+  m.updateMatrix = true;   // follows the texture's offset (an eye sheet's blink row), as the base colour does
+  D.maskNode = m as unknown as { value: Texture };
+  const h = rgb2hsv(rgb);
+  let c = mix(rgb, dyeHSV(h, D.ref[0], D.target[0]), m.r);
+  c = mix(c, dyeHSV(h, D.ref[1], D.target[1]), m.g.mul(float(1).sub(D.gMode)));
+  // B: the iris (to the eye colour) or a painted shadow (to the skin colour); bMode is 0 or 1, so the mix picks one
+  c = mix(c, dyeHSV(h, D.ref[2], mix(vec3(D.target[2]), vec3(D.target[0]), D.bMode)), m.b);
+  // the fringe shadow (and painted scalp) painted over: plain skin is exactly the skin target
+  return mix(c, hsv2rgb(D.target[0]), m.g.mul(D.gMode).add(m.b.mul(D.bMode)).clamp(0, 1).mul(D.flat));
 }
 
 type FadeFx = ToonFx & { meshes?: Mesh[]; faded?: boolean };

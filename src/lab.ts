@@ -26,6 +26,7 @@ scene.add(sun);
 const info = document.getElementById('info')!;
 let model: Model | undefined;
 let lastT = performance.now();
+let labTick: ((dt: number) => void) | undefined;   // ?avatar
 
 if (q.get('glb')) {
   const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('/draco/')).setMeshoptDecoder(MeshoptDecoder);
@@ -286,6 +287,10 @@ if (q.get('glb')) {
     if (e < total && !q.get('once')) location.href = `?strip=0&auto=${e}&end=${e + (e - a)}`;
     else (window as unknown as { stripAllDone: boolean }).stripAllDone = true;
   }
+} else if (q.get('avatar') !== null) {
+  // the trainer customiser's preview (src/avatar/lab.ts): Let's Go parts on one skeleton, slot pickers, Randomise
+  const { avatarLab } = await import('./avatar/lab');
+  labTick = await avatarLab({ scene, camera, R, view, controls, canvas, ui: document.getElementById('ui')!, info });
 } else if (q.get('megas') === null) {
   { const { loadSvIndex } = await import('./engine/models'); await loadSvIndex(); } // each species' file, as the game picks it at boot
   scene.add(new GridHelper(10, 20, 0x667788, 0x3a4250));
@@ -381,6 +386,7 @@ if (q.get('megas') !== null) {
 frame.renderer.setAnimationLoop(() => {
   const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   if (model) { model.anim.update(dt); model.eyes.update(dt); }
+  labTick?.(dt);
   if (!megaFrozen) for (const r of megaRows) for (const m of [r.base, r.mega]) { m.anim.mixer.update(dt); m.eyes.update(dt); }
   controls.update();
   frame.pipeline.render();

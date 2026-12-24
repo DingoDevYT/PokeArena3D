@@ -5,11 +5,49 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>PokeArena 3D</title>
 <link rel="preload" href="/assets/ui/fonts/mplus-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/ui/fonts/mplus-700.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/ui/za-theme.css">
+<!-- The boot splash's rules (#boot, at the top of the body; PLAN F.P0). Here, render-blocking, not in src/ui/base.css: Vite only injects
+     that once main.ts runs, after every classic script, so the splash would paint unstyled first. Laid out on the 1536x864 design frame
+     exactly as za-theme.js draws the title (visual-front §2.3, §3c), so the splash fades into the title without a jump: the lockup where
+     zaLogo draws it, the title's grades, and the spinner where the start prompt sits. -->
+<style id="boot-css">
+  #boot { --u: min(100vw / 1536, 100vh / 864); --ox: calc((100vw - 1536 * var(--u)) / 2); --oy: calc((100vh - 864 * var(--u)) / 2);
+    position: fixed; inset: 0; z-index: 50; pointer-events: none; background: inherit; transition: opacity .2s ease-in; }
+  #boot.out { opacity: 0; }
+  /* the title's navy grades (zaTitleGrades) over the ground's darker content band (zaBuildBg 'link'), so the fade only changes content */
+  #boot::before { content: ''; position: absolute; inset: 0;
+    background: linear-gradient(rgba(1, 22, 51, .55), rgba(1, 22, 51, 0) 30%, rgba(1, 22, 51, 0) 66%, rgba(1, 22, 51, .7)),
+      linear-gradient(rgba(1, 14, 36, 0) 30%, rgba(1, 14, 36, .3) 52.5%, rgba(1, 14, 36, 0) 75%); }
+  /* zaLogo's lockup: 76u, tracked .04em, a line-height 1 box at y 74 (cap top 84), the first stem on x 96 (P's side bearing, .076em in this
+     face, pulled back: za-theme.js ZA_LOGO_LSB; re-fit both when K1.2 swaps the face), the pennant 16u after the word, centred on its box */
+  #boot .mark { position: absolute; left: calc(var(--ox) + 96 * var(--u) - .076em); top: calc(var(--oy) + 74 * var(--u)); display: flex; align-items: center;
+    gap: calc(16 * var(--u) - .04em); font: calc(76 * var(--u)) / 1 ZADisp, Bungee, sans-serif; letter-spacing: .04em; color: #fff; white-space: nowrap;
+    text-shadow: 0 calc(5 * var(--u)) calc(20 * var(--u)) rgba(1, 22, 51, .6); }
+  #boot .pen { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: calc(98 * var(--u)); height: calc(52 * var(--u));
+    padding-right: calc(18.72 * var(--u)); background: #1fd9ff; color: #062039; font-size: calc(40 * var(--u)); letter-spacing: 0; text-shadow: none;
+    clip-path: polygon(0 0, calc(100% - 18.72 * var(--u)) 0, 100% 50%, calc(100% - 18.72 * var(--u)) 100%, 0 100%); }
+  #boot .spin { --s: max(18px, 32 * var(--u)); position: absolute; left: calc(var(--ox) + 768 * var(--u) - var(--s) / 2); top: calc(var(--oy) + 768 * var(--u) - var(--s) / 2);
+    width: var(--s); height: var(--s); box-sizing: border-box; border-radius: 50%; border: max(2px, 3 * var(--u)) solid rgba(255, 255, 255, .18); border-top-color: #3fd6c6;
+    animation: boot-spin .8s linear infinite; }
+  @keyframes boot-spin { to { transform: rotate(360deg); } }
+  #boot .msg { position: absolute; left: calc(var(--ox) + 96 * var(--u)); right: calc(var(--ox) + 96 * var(--u)); top: calc(var(--oy) + 680 * var(--u)); margin: 0;
+    font: calc(22 * var(--u)) / 1.4 ZABody, Silkscreen, sans-serif; color: rgba(255, 255, 255, .85); text-align: center; }
+  #boot .msg:empty { display: none; }
+</style>
 </head>
 <body>
 <canvas id="view3d"></canvas>
 <canvas id="game"></canvas>
+<!-- Boot splash (docs/improve/PLAN.md F.P0, flow-audit R9): the logo lockup and a spinner on the Link Play ground from the first
+     paint, so the page is never blank while the scripts and the 3D renderer start. Its rules are #boot-css in the head. za-theme.js
+     (FRONT) fades it out once the game has drawn its first frame, straight into the title's identical lockup (zaLogo); if 3D never
+     starts it stays up. A failure reason goes into #boot-msg, never into #boot itself. -->
+<div id="boot" role="status" aria-label="Loading">
+<div class="mark">POKEARENA<span class="pen">3D</span></div>
+<div class="spin"></div>
+<p class="msg" id="boot-msg"></p>
+</div>
 <!-- PokeArena: data tables, sim and the original UI, as classic scripts sharing globals (DEX, B, startBattle, SCENE, ...) -->
 <script src="/sim/dex.js"></script>
 <script src="/sim/move-behaviour.js"></script>

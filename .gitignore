@@ -44,8 +44,15 @@ tools/*
 !tools/fx-colors.mjs
 !tools/slim-models.mjs
 !tools/build-trainers.py
+!tools/arm-clip-check.mjs
+!tools/build-avatar.mjs
+!tools/avatar-check.mjs
+!tools/avatar/
 !tools/sim-balance.mjs
 !tools/balance-check.mjs
+!tools/audio-meta.mjs
+!tools/audio-check.mjs
+!tools/music-loops.mjs
 # --- tools/deploy-ignore.mjs: models the game never loads (generated) ---
 /public/models/p3d/376.glb
 /public/models/p3d/382.glb

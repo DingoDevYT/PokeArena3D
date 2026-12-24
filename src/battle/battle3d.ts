@@ -1,16 +1,21 @@
-import { Group, Scene, Vector3, type Mesh, type Object3D } from 'three/webgpu';
+import { Group, Scene, Vector3, type Mesh, type MeshStandardMaterial, type NodeMaterial, type Object3D } from 'three/webgpu';
+import { vec3, vec4 } from 'three/tsl';
 import type { Renderer, View } from '../engine/renderer';
-import { Input, pollLook, rawSticks } from '../game/input';
+import { Input, opts, pollLook, rawSticks } from '../game/input';
 import { PX, sx, sy, wx, wz } from '../game/coords';
 import { buildArena, type ArenaView } from './arena';
 import { TPSCamera } from './camera';
 import { MonView } from './mon';
 import { TrainerModel, TrainerView, loadTrainer, trainerFor } from './trainer';
 import { Portrait } from './portrait';
-import { Vfx } from './vfx';
+import { Vfx, moveColor } from './vfx';
+import { Juice } from './juice';
+import { quadMaterial } from './fx/quads';
 import { groundY } from './terrain';
 import { loadSpecies, spawnModel } from '../engine/models';
 import { prepFade, setFade } from '../engine/toon';
+import { PERF, perf, perfSwitch, type PerfSwitch } from '../engine/perf';
+import { LENS } from '../world/lens';
 import roster from '../data/roster.json';
 import hurt from '../data/hurt.json';
 
@@ -33,6 +38,8 @@ export class Battle3D {
   readonly trainers: TrainerView[] = [];
   /** the HUD head-cam (portrait.ts), drawn after the main view */
   readonly portrait = new Portrait();
+  /** hit feel: reads the sim's juice log, keeps trauma, kicks, the FOV punch, hit markers, damage arcs (juice.ts) */
+  readonly juice = new Juice();
   vfx?: Vfx;
   me = 0;
   ready = false;
@@ -48,12 +55,8 @@ export class Battle3D {
     this.camera = new TPSCamera(innerWidth / innerHeight);
     this.scene.add(this.world);
     this.view = R.view(this.scene, this.camera.cam);
-    // sounds pan toward where their source is on screen
-    AUDIO.panFor = (x?: number) => {
-      if (x === undefined || !this.ready) return 0;
-      const c = this.camera.cam.position, r = this.camRight;
-      return Math.max(-0.7, Math.min(0.7, ((wx(x) - c.x) * r.x) / 9));
-    };
+    this.juice.colorOf = moveColor;
+    addEventListener('resize', () => { this.holdDirty = true; });
   }
 
   /** BODY3D: hitbox radius (px) per sprite key, sized to each 3D body's trunk (the sim used the PMD sheets). */
@@ -143,9 +146,10 @@ export class Battle3D {
      solid and faded, while the loading screen still covers the canvas. */
   private warmBodies() {
     const bodies = this.mons.flatMap((m) => m.bodies()), seen = bodies.map((m) => m.root.visible);
-    const people = this.trainers.flatMap((t) => (t.model ? [t.model.root] : []));
+    const folk = this.trainers.flatMap((t) => (t.model ? [t.model] : [])), people = folk.map((t) => t.root);
     for (const r of people) r.visible = true;
     for (const m of bodies) { m.root.visible = true; prepFade(m.fx); }
+    for (const t of folk) prepFade(t.fx);   // the camera-near fade (trainer.ts) draws them blended
     // the cameras aren't on their battle poses yet: drawn unculled, so no part of a body is skipped (main view, shadow map)
     // and with the parts their clips show and hide (Blastoise's cannons, attack-only meshes) shown too
     const culled: Object3D[] = [], hidden: Object3D[] = [];
@@ -159,9 +163,11 @@ export class Battle3D {
     try {
       this.frame(); this.view.render(); cams();
       for (const m of bodies) setFade(m.fx, 0.5);
+      for (const t of folk) setFade(t.fx, 0.5);
       this.frame(); this.view.render(); cams();
     } catch { /* they compile on first draw instead */ }
     bodies.forEach((m, i) => { setFade(m.fx, 1); m.root.visible = seen[i]; });
+    for (const t of folk) setFade(t.fx, 1);
     for (const r of people) r.visible = false; // shown from their first update, in place
     for (const o of culled) o.frustumCulled = true;
     for (const o of hidden) o.visible = false;
@@ -202,22 +208,32 @@ export class Battle3D {
   }
 
   preUpdate(dt: number) {
+    perf.frameStart();
     const b = B, onScreen = ++this.idle <= 2;
     pollLook();
-    if (!b || !this.ready || !onScreen) { Input.wantPointerLock = false; Input.releaseLock(); return; }
+    // a cursor lost while no fight is live (Alt+Tab pauses first, then the browser drops the lock) is dropped with it:
+    // left set, the first live frame after Resume read it as Esc and paused again (bug-audit B05)
+    if (!b || !this.ready || !onScreen) { Input.wantPointerLock = false; Input.releaseLock(); Input.takeLostLock(); if (!onScreen) LENS.on.value = 0; return; }
     const human = this.human(b), live = !!human && !b.paused && !b.over && !b.choose;
     // capture the cursor for mouse-look only while you are actually fighting; menus over the fight free it
     if (live && !Input.wantPointerLock && (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive) Input.requestLock();
     Input.wantPointerLock = live;
-    if (!live) Input.releaseLock();
+    if (!live) { Input.releaseLock(); Input.takeLostLock(); }
     else if (Input.takeLostLock()) { INPUT.cur.START = true; INPUT.prev.START = false; } // Esc freed the cursor: pause like Esc does
     const me = this.mons[this.me], foe = this.mons[1 - this.me];
     if (b.demo) this.camera.orbit(dt, me, foe);
     else {
-      if (human && Input.lock) this.camera.toggleLock();
+      // lock-on: Tab / middle mouse / R3 switch it, or with OPTS.lockMode 'hold' it lasts while one is held
+      if (human) {
+        if (opts().lockMode === 'hold') { if (Input.lockHeld !== this.camera.locked) this.camera.toggleLock(); }
+        else if (Input.lock) this.camera.toggleLock();
+      }
+      // the pad's D-pad and the mouse wheel zoom while you fight (the D-pad is unused in a fight; menus over it keep both)
+      this.camera.zoomHeld = live ? Input.padZoom : 0;
+      this.camera.zoomWheel = live ? Input.wheel : 0;
       // touch (ui/touch.js): no aim input, so the camera stays locked on the foe and moves aim at it (the sim faces it too)
       if (human && touchOn()) this.camera.locked = true;
-      this.camera.update(dt, me, foe, b, this.arena!.half, Input.pointerLocked || INPUT.usingPad);
+      this.camera.update(dt, me, foe, b, this.arena!.half, Input.pointerLocked || INPUT.usingPad, this.arena!.lensPad, this.arena!.lensPadIn);
       // free aim pitches lasers with the crosshair (battle.js laserPitch); locked on / touch / CPU aim at the foe's body
       if (human) {
         const free = live && !touchOn() && this.camera.hasAimPoint, P = this.camera.aimPoint, he = human.ent as { aimPitch?: number; aimT?: { x: number; y: number; h: number } };
@@ -228,6 +244,7 @@ export class Battle3D {
     }
     this.camRight.set(-Math.cos(this.camera.yaw), 0, Math.sin(this.camera.yaw));
     if (live) this.feedInput();
+    perf.preEnd();
   }
 
   private feedInput() {
@@ -247,31 +264,116 @@ export class Battle3D {
     }
   }
 
+  /** frames the paused fight has been held for (draw); a window resize sets holdDirty, since it clears the canvas */
+  private held = 0;
+  private holdDirty = true;
+
   /** drawBattle(dt): dt is 0 while paused. */
   draw(dtIn: number) {
+    const resumed = this.idle > 1;   // another scene drew in between (pause -> Controls -> back): render afresh before holding
     this.idle = 0;
+    const b = B, hudK = window.ZA_HUDK;
+    // Paused, with the HUD and its head-cam faded out (za-theme publishes ZA_HUDK; until it does, paused is enough): keep the
+    // frame already on the canvas instead of re-rendering a frozen fight every refresh (visual-endcaps §3d.3). Two fresh
+    // frames first; any resize renders again (renderer.ts resets the canvas size on every resize event, which blanks it).
+    // The hold returns before autoScale, so held frames never count toward the render scale (whose change would clear the
+    // canvas too).
+    if (b && this.ready && b.paused && !b.demo && !resumed && !this.holdDirty && (hudK === undefined || hudK <= 0.001)) { if (++this.held > 2) return; }
+    else { this.held = 0; this.holdDirty = false; }
     this.R.autoScale();
-    const b = B;
-    if (!b || !this.ready || !this.arena) { (window as { ZA_PORTRAIT_LIVE?: boolean }).ZA_PORTRAIT_LIVE = false; return; } // still compiling / spawning: keep the last frame rather than stall on a half-built scene
-    // hitstop freezes the fighters and effects with the sim (a held impact, not a hiccup); the camera keeps its shake
-    const dt = dtIn > 0 && !(b.hitstop > 0) ? dtS : 0, me = this.mons[this.me];
-    // a Mega Evolution freezes the fight too, but its Pokemon and the show (fx/mega.ts) run in real time
-    const mg = b.mega as { side: { idx: number } } | null, real = dtIn > 0 ? dtS : 0;
-    for (const m of this.mons) m.update(mg && m.side.idx === mg.side.idx ? real : dt, b);
-    this.arena.update(dt, b, this.camera.cam.position, me.root.position);
-    for (const t of this.trainers) { const mv = this.mons[t.side.idx]; t.update(dt, b, this.arena.half, mv.root.position); }
+    if (!b || !this.ready || !this.arena) { LENS.on.value = 0; (window as { ZA_PORTRAIT_LIVE?: boolean }).ZA_PORTRAIT_LIVE = false; return; } // still compiling / spawning: keep the last frame rather than stall on a half-built scene
+    perf.drawStart(this.R);
+    if (PERF && this.arena !== this.perfArena) this.perfSwitches();
+    // Two clocks (local hitstop, game-feel 4.1). Wall time runs the world: the arena (rain, grass, water), the trainers, the
+    // effects (they slow themselves to 0.25x through a hitstop, so an impact blooms in slow motion) and the head-cam. The
+    // fight clock runs the two fighters and stops for hitstop: only the bodies hold the blow (the victim vibrating on top,
+    // mon.ts), so the freeze reads as weight, not as a stalled renderer. A Mega Evolving body keeps wall time for its show.
+    const wall = dtIn > 0 ? dtS : 0, J = this.juice, me = this.mons[this.me], mine = this.human(b) ? this.me : -1;
+    const fight = b.hitstop > 0 ? wall * J.cinema * ((b as Battle & { ko?: unknown }).ko ? 1 : 0) : wall;
+    const mg = b.mega as { side: { idx: number } } | null;
+    perf.begin('mons');
+    for (const m of this.mons) { m.mine = m.side.idx === mine; m.update(mg && m.side.idx === mg.side.idx ? wall : fight, b, wall, this.camRight); }
+    perf.end('mons'); perf.begin('arena');
+    this.arena.update(wall, b, this.camera.cam.position, me.root.position);
+    perf.end('arena'); perf.begin('trainers');
+    for (const t of this.trainers) { const mv = this.mons[t.side.idx]; t.update(wall, b, this.arena, mv.root.position, this.camera.cam, b.demo ? undefined : me, t.side.idx === this.me); }
+    perf.end('trainers');
     // its camera shot (last frame's: the effects below face the camera they are drawn for) and the arena dim
     const mc = this.vfx!.mega;
     this.camera.cine(mc.w, mc.camPos, mc.camLook);
     this.view.dim.value = mc.dim;
-    this.vfx!.update(mg ? real : dt, b, this.camera.cam);
-    // screen flash + impact frames (battle.js flash() / impact())
-    const f = this.view.flash;
-    f.amount.value = Math.max(0, Math.min(1, (b.flashT ?? 0) / 0.12));
-    if (b.flashCol) f.color.value.set(b.flashCol);
-    f.impact.value = b.impact ? (Math.floor(b.impact.t * 30) % 2 ? -1 : 1) : 0;
+    perf.begin('vfx');
+    this.vfx!.me = mine;
+    this.vfx!.update(wall, b, this.camera.cam);
+    perf.end('vfx'); perf.begin('juice');
+    // the director reads this frame's juice events against the view they are drawn from; then the hit feel goes on the camera
+    // (its rotational shake and kicks, the FOV punch), after cine()'s lookAt and before the render. The aim was taken in
+    // preUpdate from the pose without it
+    J.update(wall, b, mine, this.camera.cam, this.mons);
+    this.camera.shake(J);
+    perf.end('juice');
+    // the post chain (renderer.ts view()): the screen flash, the edge vignette, impact frames and the speed lines, which burst
+    // from the hit's point on screen (straight up from below it when it is behind the lens)
+    const P = J.post, f = this.view.flash;
+    f.amount.value = P.flash; f.color.value.copy(P.flashCol);
+    f.impact.value = P.impact; f.lite.value = P.lite; f.lines.value = P.lines;
+    if (P.lines > 0) { const s = this.project(P.at, this.scr), behind = s.x < -900; f.impUV.value.set(behind ? 0.5 : s.x / innerWidth, behind ? 1.25 : s.y / innerHeight); f.impSeed.value = P.seed; }
+    this.view.vig.amount.value = P.vig; this.view.vig.color.value.copy(P.vigCol);
+    // the near-lens dissolve (world/lens.ts): props at the lens or on its line to your Pokemon's body go see-through; tall
+    // grass on the ground round the lens, to 0.6 m short of your Pokemon's centre (at least 3.5 m), too, but not at its feet
+    const cp = this.camera.cam.position;
+    LENS.on.value = b.demo ? 0 : 1;
+    LENS.cam.value.copy(cp);
+    LENS.focus.value.copy(me.centre);
+    LENS.rFocus.value = me.height * 0.5;
+    LENS.grass.value = Math.max(3.5, Math.hypot(me.centre.x - cp.x, me.centre.z - cp.z) - 0.6);
+    LENS.foot.value = Math.max(0.6, me.radius);
+    const sh = this.arena.lensShell;   // past a wall line (the Power Plant's end walls): the wall at the lens opens
+    LENS.shell.value = sh && (Math.abs(cp.x) > sh.x || Math.abs(cp.z) > sh.z) ? 1 : 0;
+    perf.begin('render');
     this.view.render();
-    this.portrait.draw(this.R, me, b, dt);
+    perf.end('render'); perf.begin('portrait');
+    this.portrait.draw(this.R, me, b, wall);
+    perf.end('portrait');
+    perf.drawEnd(this.R, b);
+  }
+
+  /** ?perf A/B switches (engine/perf.ts) on the arena on screen: a flat terrain or sky colour, no sun shadow, no props, hard
+   *  edged effect particles. Each counts what it changed here, for the overlay (n/a: nothing on this arena it applies to). A
+   *  dev aid: each one costs a shader build when it goes in. */
+  private perfArena?: ArenaView;
+  private perfSoft = 0;
+  private perfSwitches() {
+    const a = this.arena!, found: Partial<Record<PerfSwitch, number>> = {};
+    const add = (k: PerfSwitch) => { found[k] = (found[k] ?? 0) + 1; };
+    for (const k of ['flat-terrain', 'flat-sky', 'no-shadow', 'no-bloom', 'no-soft', 'no-props'] as const) if (perfSwitch(k)) found[k] = 0;
+    this.perfArena = a;
+    if (perfSwitch('no-shadow') && a.sun.castShadow) { a.sun.castShadow = false; add('no-shadow'); }
+    if (perfSwitch('no-bloom')) add('no-bloom');   // renderer.ts view() built the post chain without it
+    a.root.traverse((o) => {
+      const mat = (o as Mesh).material as (NodeMaterial & { emissiveNode?: unknown }) | undefined;
+      if (o.name === 'props' && perfSwitch('no-props')) { o.visible = false; add('no-props'); }
+      if (o.name === 'terrain' && mat?.isNodeMaterial && perfSwitch('flat-terrain')) { mat.colorNode = vec3(0.42, 0.45, 0.36); mat.emissiveNode = null; mat.needsUpdate = true; add('flat-terrain'); }
+      if (o.name === 'sky' && mat?.isNodeMaterial && perfSwitch('flat-sky')) { mat.colorNode = vec4(0.62, 0.74, 0.88, 1); mat.needsUpdate = true; add('flat-sky'); }
+    });
+    // the Let's Go map arenas (arenas/lgpe.ts: Victory Road, Pokemon Tower, Power Plant) have no 'terrain' mesh: their floor
+    // and walls are the glTF 'map', in textured standard materials, which flat-terrain strips to the same one colour (all
+    // but cut-out and see-through ones, whose texture alpha decides what is drawn at all)
+    if (perfSwitch('flat-terrain')) {
+      const seen = new Set<unknown>();
+      a.root.getObjectByName('map')?.traverse((o) => {
+        const ms = (o as Mesh).isMesh ? [(o as Mesh).material].flat() : [];
+        for (const m of ms as (MeshStandardMaterial & Record<string, unknown>)[]) {
+          if (!m || seen.has(m) || (m as { isNodeMaterial?: boolean }).isNodeMaterial || !m.color || m.alphaTest > 0 || m.transparent) continue;
+          seen.add(m);
+          for (const key of Object.keys(m)) if (/map$/i.test(key) && (m[key] as { isTexture?: boolean } | null)?.isTexture) m[key] = null;
+          m.color.setRGB(0.42, 0.45, 0.36); m.needsUpdate = true; add('flat-terrain');
+        }
+      });
+    }
+    // the effects' soft particles are the battle's, not the arena's: swapped once, counted since
+    if (perfSwitch('no-soft')) { const soft = quadMaterial(true), hard = quadMaterial(false); this.scene.traverse((o) => { const m = o as Mesh; if (m.material === soft) { m.material = hard; this.perfSoft++; } }); found['no-soft'] = this.perfSoft; }
+    perf.switchesFound(found);
   }
 
   /** Screen point for a sim point (damage numbers, labels, the swap wheel). Points near a fighter ride at its head. */
@@ -287,49 +389,172 @@ export class Battle3D {
     return this.project(this.tmp.set(wx(gx), h, wz(gy)));
   }
 
-  project(p: Vector3) {
+  private projV = new Vector3();
+  /** project()'s answers for this class's own per-frame calls (the speed lines' origin, the lock ring), so they allocate none */
+  private scr = { x: 0, y: 0, k: 1 };
+  /** CSS px of a world point and a size factor (6 / its distance from the lens); x = y = -999 behind the lens. `out` takes
+   *  the answer when given, else a new object (callers outside may keep theirs). */
+  project(p: Vector3, out?: { x: number; y: number; k: number }) {
+    const o = out ?? { x: 0, y: 0, k: 1 };
     const d = p.distanceTo(this.camera.cam.position);
-    const v = p.clone().project(this.camera.cam);
-    if (v.z > 1) return { x: -999, y: -999, k: 1 };
-    return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight, k: 6 / Math.max(1, d) };
+    const v = this.projV.copy(p).project(this.camera.cam);
+    if (v.z > 1) { o.x = o.y = -999; o.k = 1; return o; }
+    o.x = (v.x * 0.5 + 0.5) * innerWidth; o.y = (-v.y * 0.5 + 0.5) * innerHeight; o.k = 6 / Math.max(1, d);
+    return o;
   }
 
-  /** Crosshair, lock-on ring and the swap wheel, on the overlay canvas. */
+  /** the lock-on brackets' entrance clock (performance.now() at lock, 0 when not locked) */
+  private lockT0 = 0;
+  /** the capture prompt: its fade (0..1), its eased left edge, and its label's width cached per font (measureText per frame) */
+  private promptK = 0;
+  private promptX = 0;
+  private promptFont = '';
+  private promptW = 0;
+  private boxR = { x0: 0, y0: 0, x1: 0, y1: 0 };
+
+  /** Screen rect (CSS px) of an upright box round a fighter's body (as TrainerView.box), or null when none of it is in
+   *  front of the lens. */
+  private bodyRect(m: MonView) {
+    const cam = this.camera.cam, v = this.tmp, o = this.boxR, r = Math.max(m.radius, m.height * 0.35), y0 = m.centre.y - m.height / 2;
+    o.x0 = o.y0 = Infinity; o.x1 = o.y1 = -Infinity;
+    let n = 0;
+    for (let i = 0; i < 8; i++) {
+      v.set(m.centre.x + (i & 1 ? r : -r), y0 + (i & 2 ? m.height : 0), m.centre.z + (i & 4 ? r : -r)).applyMatrix4(cam.matrixWorldInverse);
+      if (v.z > -0.05) continue;
+      v.applyMatrix4(cam.projectionMatrix); n++;
+      const sx = (v.x * 0.5 + 0.5) * innerWidth, sy = (-v.y * 0.5 + 0.5) * innerHeight;
+      o.x0 = Math.min(o.x0, sx); o.x1 = Math.max(o.x1, sx); o.y0 = Math.min(o.y0, sy); o.y1 = Math.max(o.y1, sy);
+    }
+    return n > 0 ? o : null;
+  }
+
+  /** How far into its life the hit marker is (0..1), or -1 with none showing. */
+  private markerK() {
+    const mk = this.juice.marker;
+    if (!mk) return -1;
+    const k = (this.juice.t - mk.t0) / mk.life;
+    return k >= 0 && k < 1 ? k : -1;
+  }
+
+  /** The hit marker (game-feel 4.4) on a reticle at (x, y): 4 ticks on the diagonals, 2.5u over a navy 4.5u outline, in the
+   *  hit's colour (white, super effective, crit gold, a KO in foe). On the crosshair (r = 7u) they run from r out to 15u (20u
+   *  for a KO, 11u for a laser tick at 70%) and the X pops from 1.35x its size about the centre; on the lock ring (r = its
+   *  radius) the same lengths sit across the ring and pop about it. The pop takes 60 ms (none under reduced motion); the
+   *  marker fades over the last 40% of its life. */
+  private hitMarker(g: CanvasRenderingContext2D, x: number, y: number, r: number, onRing: boolean, u: number, calm: boolean) {
+    const mk = this.juice.marker, k = this.markerK();
+    if (!mk || k < 0) return;
+    const age = this.juice.t - mk.t0, L = (mk.big ? 13 : mk.tick ? 4 : 8) * u, pop = calm ? 1 : 1 + 0.35 * (1 - Math.min(1, age / 0.06)) ** 2;
+    const r0 = onRing ? r - (L / 2) * pop : r * pop, r1 = onRing ? r + (L / 2) * pop : (r + L) * pop;
+    g.save(); g.translate(x, y); g.lineCap = 'round';
+    g.globalAlpha *= (mk.tick ? 0.7 : 1) * (k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4);
+    for (let pass = 0; pass < 2; pass++) {
+      g.lineWidth = (pass ? 2.5 : 4.5) * u; g.strokeStyle = pass ? mk.col : 'rgba(1,14,34,0.75)'; g.beginPath();
+      for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2, cx = Math.cos(a), cy = Math.sin(a); g.moveTo(cx * r0, cy * r0); g.lineTo(cx * r1, cy * r1); }
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  /** Damage-direction arcs (game-feel 4.4) for hits taken from a source off-screen or behind: a 50 degree crescent in the
+   *  foe's colour over a navy outline, 7u at its middle tapering to a hair, at 42% of the screen's short side from the
+   *  middle, toward the source (behind = the bottom). In over 60 ms, then fading out over 0.45 s; at most 3 (juice.ts arc()). */
+  private damageArcs(g: CanvasRenderingContext2D, u: number, calm: boolean) {
+    const J = this.juice;
+    if (!J.arcs.length) return;
+    const r = 0.42 * Math.min(VW, VH), col = window.ZA?.foe ?? '#dc5f6f', a0 = g.globalAlpha;
+    g.save(); g.translate(VW / 2, VH / 2);
+    for (const a of J.arcs) {
+      const age = J.t - a.t0, k = (calm ? 1 : Math.min(1, age / 0.06)) * (1 - Math.max(0, (age - 0.15) / 0.45));
+      if (k <= 0) continue;
+      g.globalAlpha = a0 * k;
+      g.fillStyle = 'rgba(1,14,34,0.55)'; this.crescent(g, r, a.ang, 3.5 * u, 1.6 * u);
+      g.fillStyle = col; this.crescent(g, r, a.ang, 3.5 * u, 0.35 * u);
+    }
+    g.restore();
+  }
+
+  /** One crescent of damageArcs(), filled: 50 degrees round the origin at radius r, centred on angle ang, hw thick each side
+   *  at its middle tapering to nothing at its tips, grown by pad all round. */
+  private crescent(g: CanvasRenderingContext2D, r: number, ang: number, hw: number, pad: number) {
+    const N = 24, half = (25 * Math.PI) / 180;
+    g.beginPath();
+    for (let i = 0; i <= N; i++) { const t = i / N * 2 - 1, w = hw * (1 - t * t) ** 0.6 + pad, th = ang + t * half; g.lineTo(Math.cos(th) * (r + w), Math.sin(th) * (r + w)); }
+    for (let i = N; i >= 0; i--) { const t = i / N * 2 - 1, w = hw * (1 - t * t) ** 0.6 + pad, th = ang + t * half; g.lineTo(Math.cos(th) * (r - w), Math.sin(th) * (r - w)); }
+    g.closePath(); g.fill();
+  }
+
+  /** Crosshair, lock-on brackets, hit markers, damage arcs and the swap wheel, on the overlay canvas. */
   overlay() {
     const b = B;
     if (!b || !this.ready || b.demo) return;
-    const human = this.human(b);
+    const human = this.human(b), live = !!human && !b.over && !b.choose && !b.paused;
+    const c = ctx, ZA = window.ZA, u = Math.min(VW / 1536, VH / 864), calm = !!ZA?.calm;
+    if (live) this.damageArcs(c, u, calm);   // under the swap wheel and the reticle: they are only a cue
     if (human?.wheel) drawWheel3D(human);
-    if (!human || b.over || b.choose || b.paused) return;
-    const foe = this.mons[1 - this.me], c = ctx;
+    if (!live) { window.ZA_LOCK = false; this.promptK = 0; return; }
+    const foe = this.mons[1 - this.me], now = performance.now();
+    window.ZA_LOCK = this.camera.locked;   // the foe block's HP bar takes the coral outline while locked (visual-hud §4c.12)
     if (this.camera.locked && foe.model) {
-      const p = this.project(this.tmp.copy(foe.root.position).setY(foe.root.position.y + foe.height * 0.55)), r = 26 + 10 * Math.sin(performance.now() / 160);
-      // Z-A style lock-on: a ring on the target, and a red chevron target bar with an eye at the top of the screen
-      c.save(); c.translate(p.x, p.y); c.shadowColor = 'rgba(0,0,0,0.5)'; c.shadowBlur = 4; c.lineWidth = 3.5; c.strokeStyle = '#ff4f78';
-      c.beginPath(); c.arc(0, 0, r * 1.1, 0, Math.PI * 2); c.stroke(); c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke();
-      c.fillStyle = '#ff4f78'; c.beginPath(); c.moveTo(-7, -r * 1.1 - 16); c.lineTo(7, -r * 1.1 - 16); c.lineTo(0, -r * 1.1 - 6); c.closePath(); c.fill();
+      // Z-A's lock-on (visual-hud §4c.12, §4d.11): two bracket arcs round the foe's body and a foe-coloured marker over them,
+      // popping in over 180 ms and breathing 3% (neither under reduced motion); no glow, no top-centre bar
+      const p = this.project(this.tmp.copy(foe.root.position).setY(foe.root.position.y + foe.height * 0.55), this.scr);
+      this.lockT0 ||= now;
+      const k = Math.min(1, (now - this.lockT0) / 180), back = 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2;
+      const R = Math.max(34 * u, Math.min(160 * u, foe.height * 120 * p.k * 0.62)) * (calm ? 1 : (1.4 - 0.4 * back) * (1 + 0.03 * Math.sin(now / 1000 * 2 * Math.PI / 1.2)));
+      c.save(); c.translate(p.x, p.y); c.lineCap = 'round';
+      for (const [w, col] of [[4.5 * u, 'rgba(1,14,34,0.55)'], [2.5 * u, '#fff']] as const) {
+        c.lineWidth = w; c.strokeStyle = col;
+        c.beginPath(); c.arc(0, 0, R, Math.PI * 5 / 6, Math.PI * 7 / 6); c.stroke();
+        c.beginPath(); c.arc(0, 0, R, -Math.PI / 6, Math.PI / 6); c.stroke();
+      }
+      c.fillStyle = ZA?.foe ?? '#dc5f6f'; c.beginPath(); c.moveTo(-5 * u, -R - 22 * u); c.lineTo(5 * u, -R - 22 * u); c.lineTo(0, -R - 12 * u); c.closePath(); c.fill();
       c.restore();
-      const bw = Math.min(VW * 0.34, 440), bh = 28, bx = VW / 2 - bw / 2, by = 16;
-      c.save(); c.beginPath(); c.roundRect(bx, by, bw, bh, 10); c.fillStyle = '#e8456b'; c.fill(); c.lineWidth = 2; c.strokeStyle = 'rgba(255,255,255,0.9)'; c.stroke(); c.clip();
-      const sh = (performance.now() / 60) % 22; c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 3;
-      for (let i = 0; i < 7; i++) for (const sd of [-1, 1]) { const x = VW / 2 + sd * (46 + i * 22 + sh * 0.5); c.beginPath(); c.moveTo(x - sd * 6, by + 5); c.lineTo(x + sd * 4, by + bh / 2); c.lineTo(x - sd * 6, by + bh - 5); c.stroke(); }
-      c.restore();
-      c.save(); c.translate(VW / 2, by + bh / 2); c.fillStyle = '#fff'; c.beginPath(); c.ellipse(0, 0, 15, 8, 0, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#e8456b'; c.beginPath(); c.arc(0, 0, 5, 0, Math.PI * 2); c.fill(); c.restore();
+      // a hit lands on the ring itself: its ticks sit across it, on the diagonals the two brackets leave open
+      this.hitMarker(c, p.x, p.y, R, true, u, calm);
+    } else this.lockT0 = 0;
+    // crosshair at screen centre (the camera aims through it), hidden while locked on. With the mouse free (not captured,
+    // no pad) it draws at 45% so you can see where the aim will be, hit marker and all, and a compact prompt sits under it
+    // (visual-hud §4c.12)
+    if (this.camera.locked || touchOn()) { this.promptK = 0; return; }
+    const free = !Input.pointerLocked && !INPUT.usingPad, mk = this.markerK();
+    c.save(); c.translate(VW / 2, VH / 2);
+    if (free) c.globalAlpha *= 0.45;
+    // thin white ring in four arcs, a gap at each axis, and a dot. A hit marker takes the ring's place (its X runs along the
+    // diagonals the arcs sit on): the ring steps aside while it shows and comes back as it fades
+    const a0 = c.globalAlpha, ringK = mk < 0 ? 1 : mk < 0.6 ? 0 : (mk - 0.6) / 0.4;
+    if (ringK > 0) {
+      c.globalAlpha = a0 * ringK;
+      for (let pass = 0; pass < 2; pass++) {
+        c.strokeStyle = pass ? '#fff' : 'rgba(1,14,34,0.6)'; c.lineWidth = (pass ? 1.75 : 3.5) * u;
+        for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; c.beginPath(); c.arc(0, 0, 13 * u, a - 0.5, a + 0.5); c.stroke(); }
+      }
+      c.globalAlpha = a0;
     }
-    // crosshair at screen centre (the camera aims through it), hidden while locked on
-    if (!this.camera.locked && Input.pointerLocked || (!this.camera.locked && INPUT.usingPad)) {
-      const x = VW / 2, y = VH / 2;
-      // thin ring in four arcs, a gap at each axis, and a dot
-      c.save(); c.translate(x, y);
-      const ring = (col: string, w: number) => { c.strokeStyle = col; c.lineWidth = w; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; c.beginPath(); c.arc(0, 0, 13, a - 0.5, a + 0.5); c.stroke(); } };
-      ring('rgba(4,8,22,0.7)', 4); ring('#fff', 1.8);
-      c.fillStyle = '#35e6d6'; c.beginPath(); c.arc(0, 0, 2.2, 0, Math.PI * 2); c.fill();
-      c.restore();
-    } else if (!this.camera.locked && !touchOn()) {
-      const t = 'CLICK TO AIM';
-      c.save(); c.beginPath(); c.roundRect(VW / 2 - 82, VH / 2 + 28, 164, 24, 12); c.fillStyle = 'rgba(6,32,80,0.75)'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#7ff6ff'; c.stroke(); c.restore();
-      text(t, VW / 2, VH / 2 + 41, 14, '#fff', 'center', null);
-    }
+    c.fillStyle = ZA?.accent ?? '#1fd9ff'; c.beginPath(); c.arc(0, 0, 2.2 * u, 0, Math.PI * 2); c.fill();
+    this.hitMarker(c, 0, 0, 7 * u, false, u, calm);
+    c.restore();
+    // the prompt: only with the mouse free, and not over 3, 2, 1, GO! (prebattle's own prompt has the bottom then): it fades
+    // in over 0.2 s once GO! is gone
+    if (!free || (b.countdown ?? 0) > 0 || (b.goT ?? 0) > 0) { this.promptK = 0; return; }
+    const fresh = this.promptK === 0, dtf = Math.min(0.1, Math.max(0, dtS));
+    this.promptK = Math.min(1, this.promptK + dtf / 0.2);
+    // a compact glyph + verb under the dimmed crosshair, never a box on it, and off your Pokemon: when the slab would cover
+    // the screen box of its body (the shoulder framing puts a big one's head just left of and under the crosshair) it slides
+    // right, 12u past the box, at most to VW/2 + 240u, easing there so a bobbing head doesn't shake it
+    const label = 'Click to aim', font = ZA?.fB ? ZA.fB(18 * u) : `${18 * u}px Silkscreen, "Arial Narrow", sans-serif`;
+    c.save(); c.font = font;
+    if (this.promptFont !== font) { this.promptFont = font; this.promptW = c.measureText(label).width; }
+    const g = 22 * u, w = 12 * u + g + 8 * u + this.promptW + 14 * u, y = VH / 2 + 44 * u, h = 30 * u, x0 = VW / 2 - w / 2, m = 6 * u;
+    let want = x0;
+    const box = this.bodyRect(this.mons[this.me]);
+    if (box && x0 < box.x1 + m && x0 + w > box.x0 - m && y - h / 2 < box.y1 + m && y + h / 2 > box.y0 - m) want = Math.max(x0, Math.min(VW / 2 + 240 * u, box.x1 + 12 * u));
+    this.promptX = fresh ? want : this.promptX + (want - this.promptX) * (1 - Math.exp(-dtf * 14));
+    const x = this.promptX, a = this.promptK * (calm ? 1 : 0.8 + 0.2 * (ZA?.breathe ? ZA.breathe(now / 1000, 1.6) : 0.5 - 0.5 * Math.cos(now / 1000 * 2 * Math.PI / 1.6)));
+    c.globalAlpha *= a;
+    c.beginPath(); c.roundRect(x, y - h / 2, w, h, 6 * u); c.fillStyle = ZA?.hudSlab ?? 'rgba(1,14,34,0.62)'; c.fill();
+    window.ZA_ICONS?.draw(c, 'ph-mouse-left-click', x + 12 * u + g / 2, y, g, '#fff');
+    c.fillStyle = '#fff'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(label, x + 12 * u + g + 8 * u, y + u);
+    c.restore();
   }
 }

@@ -4,10 +4,16 @@ import { setFade } from '../engine/toon';
 import { PX, hex, sx as simX, sy as simY, wx, wz } from '../game/coords';
 import { findBack, findHead, findMouth, type Anchor } from './anchor';
 import { MEGA_CHARGE } from './fx/mega';
+import { TIERS, type JuiceEvent } from './juice';
 import { resolveOrigin, resolveOrigins, type OriginMove } from './origins';
 import type { Expression, Mouth } from '../engine/anim/EyeController';
 
 const CLIP = { idle: 'Idle', walk: 'Walk_Loop', run: 'Run_Loop', phys: 'Attack_Physical', spec: 'Attack_Special', roar: 'Roar', sleep: 'Sleep' };
+/** the rim colour aimed for this frame (scratch: lerped into each body's own uniform) */
+const RIM = new Color();
+/** a near miss's rim flash: the theme's accent (VISUAL-PLAN §1.2) */
+const ACCENT = new Color();
+let accentS = '';
 const FLIPPERS = new Set(['pikachu', 'charizard', 'pidgeot']); // dodge with a flip (and, in the air, a barrel roll)
 const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -38,6 +44,18 @@ export class MonView {
   private yaw = 0;
   private recoil = { v: 0, x: 0 }; // spring: tilt back on a hit
   private squash = { v: 0, x: 0 };
+  /** the hit vibration: offset now, direction (body space), size, how long it runs (its hit's freeze), wall seconds since
+   *  the hit, phase (cycles) */
+  private shake = { ox: 0, oz: 0, dx: 0, dz: 0, amp: 0, T0: 0, age: 0, ph: 0 };
+  /** the juice log (B.jx) read so far: the battle it belongs to, and the newest record seen */
+  private jxB: Battle | null = null;
+  private jxN = 0;
+  private hpWas = -1;
+  private hpCur = -1;
+  /** seconds left of a near miss's accent rim flash (an attack passed through this side's dodge: the log's dodge record) */
+  private nearT = 0;
+  /** this is the local player's Pokemon (Battle3D sets it each frame): only yours flashes its rim on a near miss */
+  mine = false;
   private flashK = 0;
   private lastFlash = 0;
   private painT = 0;        // seconds left of the pained face after a hit
@@ -113,7 +131,9 @@ export class MonView {
     return mod;
   }
 
-  update(dt: number, b: Battle) {
+  /** dt: the fight clock (0 through hitstop); wall: real time, for what runs through a hitstop (the hit vibration); across:
+   *  the battle camera's horizontal right (world x, z), the axis the hit vibration takes */
+  update(dt: number, b: Battle, wall = dt, across?: { x: number; z: number }) {
     const s = this.side, e = s.ent, m = activeMon(s);
     // ---- swap: the old body recalls (shrinks into red light), the new one is the active model
     if (s.cur !== this.cur) {
@@ -298,6 +318,8 @@ export class MonView {
       if (mod.anim.current) mod.anim.current.timeScale = Math.max(0, 1 - this.faintT * 2);
     }
     body.position.y = py;
+    this.hitShake(e, m, b, H, wall, across);
+    body.position.x = this.shake.ox; body.position.z = this.shake.oz;
     body.rotation.x = rx; body.rotation.z = rz;
     mod.spin.rotation.set(spinX, 0, spinZ);
     body.scale.set(scale / Math.sqrt(sy), scale * sy, scale / Math.sqrt(sy));
@@ -308,9 +330,14 @@ export class MonView {
     this.megaFx(mod, dt);
     const tellType = (act && (!act.fired || e.laser)) ? act.move.type : '';
     const low = m.hp / m.maxHp < 0.25 && !m.fainted && Math.floor(b.time * 4) % 2 === 0;
-    const rimCol = tellType ? hex(TYPE_COLOR[tellType]) : low ? 0xff3030 : 0xfff6e8;
-    fx.rim.value.lerp(new Color(rimCol), 1 - Math.exp(-dt * 18));
-    fx.rimAmt.value += ((tellType ? 1.6 + (act?.pow ?? 0) * 1.6 : low ? 1.1 : 0.32) - fx.rimAmt.value) * (1 - Math.exp(-dt * 14));
+    // a near miss outranks the rest for its 0.2 s of wall time: the rim flashes the accent (game-feel 4.13)
+    this.nearT = Math.max(0, this.nearT - wall);
+    const near = this.nearT > 0 && !m.fainted;
+    if (near) { const a = window.ZA?.accent ?? '#1fd9ff'; if (a !== accentS) { accentS = a; ACCENT.set(a); } RIM.copy(ACCENT); }
+    else RIM.setHex(tellType ? hex(TYPE_COLOR[tellType]) : low ? 0xff3030 : 0xfff6e8);
+    const rk = near ? wall : dt;
+    fx.rim.value.lerp(RIM, 1 - Math.exp(-rk * (near ? 40 : 18)));
+    fx.rimAmt.value += ((near ? 2.2 * Math.min(1, this.nearT / 0.08) : tellType ? 1.6 + (act?.pow ?? 0) * 1.6 : low ? 1.1 : 0.32) - fx.rimAmt.value) * (1 - Math.exp(-rk * (near ? 40 : 14)));
     // status glow
     const st = m.status, pulse = 0.5 + 0.5 * Math.sin(b.time * 6);
     const tint = st === 'frz' ? [0.45, 0.75, 1.0, 0.55] : st === 'psn' || st === 'tox' ? [0.6, 0.15, 0.8, 0.35 * pulse] : st === 'brn' ? [1, 0.3, 0.05, 0.3 * (Math.random() < 0.3 ? 1 : 0.4)] : st === 'par' ? [1, 0.9, 0.2, Math.random() < 0.06 ? 0.7 : 0] : [0, 0, 0, 0];
@@ -383,6 +410,54 @@ export class MonView {
     const fire = this.originMove ? this.originW : am ? this.mouthW : null;
     ((window as unknown as { BODYV3D?: object[] }).BODYV3D ??= [])[this.side.idx] = { foot: (gy + py) * PX, top: (gy + py + H) * PX, mouth: (fire ? Math.max(gy + 0.2, fire.y) : Math.max(gy + 0.45, this.centre.y + H * 0.12)) * PX,
       ...(fire ? { mx: simX(fire.x), my: simY(fire.z) } : {}) };
+  }
+
+  /* The hit vibration (game-feel 4.1, a fighting game's hit shake). Every hit the sim logs against this side (a B.jx 'hit'
+     record that is neither a laser tick nor a KO) shakes the body at 32 Hz of wall time for that hit's freeze, HITSTOP by
+     tier (30-100 ms), fading out over it, by clamp(0.012 + frac x 0.25, 0.012, 0.07) m times the body's size,
+     clamp(H / 1.5, 0.7, 1.6), and never more than 7 cm (game-feel §5 flag 12). It keeps its own clock, so a freeze that
+     outlasts the hit's (a Mega starting on the hit's frame) can't keep it buzzing, and it stops at once on the first live
+     frame, at the match's end and under the choose screen (both leave the freeze unspent). It shakes across the screen,
+     starting toward the side the blow pushes: along the blow itself, the usual hit (your Pokemon's, on the foe ahead of the
+     camera, or the foe's on yours) only moved the body toward or away from the lens, which doesn't read. Its first frame is
+     the full push; at 60 fps it then alternates every frame. Never while hidden (Fly, Dig) or fainted.
+     The log, not the sim's hurt flash, says a hit landed: a hit dealt before this side's own update in the sim frame (every
+     after() timer, side 0's swings and dashes) has already lost a frame's dt from the flash's 0.12, so a flash threshold
+     missed them below 50 fps, and a guest gets the flash rounded to hundredths. The flash stays only as a fallback, for a sim
+     without the log (hitFoe sets 0.12; at most 0.05 s of dt, core.js's cap, can have gone since). */
+  private hitShake(e: Ent, m: Mon, b: Battle, H: number, wall: number, across?: { x: number; z: number }) {
+    const k = this.shake, cur = this.side.cur, L = b.jx as unknown as JuiceEvent[] | undefined;
+    let hit: { frac: number; dx: number; dz: number; T0: number } | null = null;
+    // a new battle (or the move preview's next loop): start reading at its newest record, never replay older ones
+    if (b !== this.jxB) { this.jxB = b; this.jxN = 0; if (L) for (const r of L) this.jxN = Math.max(this.jxN, r.n); }
+    if (L) {
+      for (const r of L) {
+        if (r.n <= this.jxN) continue;
+        this.jxN = r.n;
+        if (r.k === 'hit' && r.to === this.side.idx && !r.tick && !r.ko) hit = { frac: r.frac, dx: r.dx, dz: r.dy, T0: TIERS[clamp(r.tier | 0, 0, 4)].hitstop };
+        // the same log's other beats on this body: a near miss flashes your Pokemon's rim (update(); game-feel 4.13), a charged
+        // shot's release rocks it back on the recoil spring, by up to 0.12 rad at full charge (game-feel 4.12)
+        else if (r.k === 'dodge' && r.side === this.side.idx && this.mine) this.nearT = 0.2;
+        else if (r.k === 'fire' && r.side === this.side.idx && r.pow > 0) this.recoil.v -= 40 * Math.min(1, r.pow);
+      }
+    } else if (b.hitstop > 0 && e.flash > 0.065 && cur === this.hpCur && m.hp < this.hpWas - 1e-6) {
+      hit = { frac: (this.hpWas - m.hp) / Math.max(1, m.maxHp), dx: e.kx, dz: e.ky, T0: Math.min(0.1, b.hitstop) };
+    }
+    this.hpWas = m.hp; this.hpCur = cur;
+    if (hit && hit.T0 > 0 && !m.fainted && !(e.hidden > 0)) {
+      let { dx, dz } = hit;
+      const l = Math.hypot(dx, dz);
+      if (l > 1e-3) { dx /= l; dz /= l; } else { dx = -Math.sin(this.yaw); dz = -Math.cos(this.yaw); }   // no direction: back from its facing
+      if (across) { const s = Math.sign(dx * across.x + dz * across.z) || 1; dx = across.x * s; dz = across.z * s; }
+      const c = Math.cos(this.yaw), sn = Math.sin(this.yaw);   // world (sim x, y = world x, z) into the body's frame (root turned by yaw)
+      k.dx = dx * c - dz * sn; k.dz = dx * sn + dz * c;
+      k.amp = Math.min(0.07, clamp(0.012 + hit.frac * 0.25, 0.012, 0.07) * clamp(H / 1.5, 0.7, 1.6));
+      k.T0 = hit.T0; k.age = 0; k.ph = 0;
+    }
+    if (k.amp > 0 && k.age < k.T0 && b.hitstop > 0 && !b.over && !b.choose && !m.fainted && !(e.hidden > 0)) {
+      const v = k.amp * Math.cos(2 * Math.PI * k.ph) * (1 - k.age / k.T0);
+      k.ox = k.dx * v; k.oz = k.dz * v; k.ph += wall * 32; k.age += wall;
+    } else { k.amp = 0; k.ox = k.oz = 0; }
   }
 
   /* Mega Evolution. The sim switches m.sp at its white flash (battle.js megaFlash), so this runs on that very frame: the Mega

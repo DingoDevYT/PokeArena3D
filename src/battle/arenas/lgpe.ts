@@ -2,7 +2,7 @@ import { Box3, Color, Group, Mesh, MeshStandardMaterial, MeshStandardNodeMateria
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { toonifyProp } from '../../engine/toon';
-import { done, fog, hex, lights, ownCopy, particles, pools, skyDome, solids, tallGrass, world, type ArenaView, type Made, type World } from './kit';
+import { done, fog, hex, lights, ownCopy, particles, pools, skyDome, solids, tallGrass, world, type ArenaOpts, type ArenaView, type Made, type World } from './kit';
 import type { Node } from 'three/webgpu';
 import type { Prop } from '../../world/props';
 
@@ -31,6 +31,8 @@ export interface LgpeOpts {
   pool: Parameters<typeof pools>[1];
   poolOpts?: Parameters<typeof pools>[2];
   extra?: (w: World, map: Object3D) => void;
+  /** the trainers' spot and the lens's reach (kit.ts ArenaOpts): the rips' walls and floor edges sit at the court's edge */
+  view?: ArenaOpts;
 }
 
 const BASE = import.meta.env.BASE_URL;
@@ -95,7 +97,7 @@ export async function buildLgpe(scene: Scene, ar: any, o: LgpeOpts): Promise<Are
   pools(w, o.pool, o.poolOpts ?? { rough: 0.15, y: 0.05, extra: 0.2, opacity: 0.92 });
   tallGrass(w, o.grass);
   o.extra?.(w, map);
-  return done(w, sun);
+  return done(w, sun, o.view);
 }
 
 export { ownCopy, particles, hex };

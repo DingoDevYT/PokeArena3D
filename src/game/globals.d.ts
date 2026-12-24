@@ -19,6 +19,8 @@ declare global {
     idx: number; name: string; cpu: boolean; remote: boolean; tier: string; team: Mon[]; cur: number; ent: Ent;
     swapCd: number; dodgeCd: number; freeSwap?: number; wheel: any; intent: any; avatar?: string; screens: Record<string, number>; koT: number;
     script?: (s: Side, dt: number) => void; buffer?: any; choice: number;
+    /** a dodge pressed during hitstop, kept up to 0.25 s for the first live frame (tools/sim-juice.mjs) */
+    dodgeBuf?: number;
   };
   type Battle = {
     me?: number; guest: boolean; arena: any; time: number; hitstop: number; over: boolean; winner: number; paused: boolean; pausedBy?: number;
@@ -27,6 +29,14 @@ declare global {
     sweeps: any[]; soakT: number; timers: any[]; fx: any[]; decals: any[]; floats: any[]; callouts: any[];
     rocks: any[]; puddles: any[]; grass: any[]; cam: { x: number; y: number; z: number; shake: number; punch: number };
     impact: any; flashT?: number; flashCol?: string; mega: any; demo?: boolean;
+    /** 3, 2, 1 (seconds left: the sim holds still), then GO! for goT seconds while the fight already runs (battle.js) */
+    countdown?: number; goT?: number;
+    /** the juice log (tools/sim-juice.mjs; synced to guests): the last 12 events { k: 'hit' | 'dodge' | 'dodgeStart' | 'fire' |
+     *  'clash' | 'clashWin', n, ... }, n counting up per battle (src/battle/juice.ts JuiceEvent has each kind's fields); jn:
+     *  the last n written */
+    jx?: { k: string; n: number; [field: string]: unknown }[]; jn?: number;
+    /** the side whose big move set the screen flash, -1 for any other flash */
+    flashBy?: number;
   };
   let B: Battle | null;
   const DEX: any, SPRITES: any, VFX: any, MOVE_BEHAVIOUR: any, MOVE_SFX: any, NETSYNC: any;
@@ -71,9 +81,48 @@ declare global {
   let ctx: CanvasRenderingContext2D;
   let VW: number, VH: number;
   let dtS: number;
+  /** core.js frame(t): the timestamp of the frame running now (requestAnimationFrame's, or a test harness's) */
+  let lastT: number;
   let SCENE: any;
   const ARENAS: any[], TRAINERS: any[];
   function text(s: string, x: number, y: number, size?: number, color?: string, align?: string, stroke?: string | null, font?: string): void;
   function drawWheel3D(s: Side): void;
-  interface Window { BODY3D?: Record<string, number>; MEGA_MODELS?: Set<string>; R3D?: unknown; PRE_UPDATE?: (dt: number) => void; BOOT?: () => void }
+  interface Window {
+    BODY3D?: Record<string, number>; MEGA_MODELS?: Set<string>; R3D?: unknown; PRE_UPDATE?: (dt: number) => void; BOOT?: () => void;
+    /** za-theme.js design tokens (docs/ui/VISUAL-PLAN.md §1): read with literal fallbacks, the theme may not define them all */
+    ZA?: {
+      calm?: boolean; accent?: string; hudSlab?: string; foe?: string; crossOn?: string; fB?: (px: number) => string; fD?: (px: number) => string; fBR?: (px: number) => string;
+      hpR?: string; gold?: string; dmg?: { superEff?: string; crit?: string };
+      /** idle loop 0..1..0 over `period` seconds (§1.7) */
+      breathe?: (t: number, period: number) => number;
+    };
+    /** battle3d.ts overlay(): the camera is locked on the foe (the HUD outlines the foe's HP bar) */
+    ZA_LOCK?: boolean;
+    /** za-theme.js icon set: draw(ctx, name, centre x, centre y, size, colour, alpha) */
+    ZA_ICONS?: { draw(g: CanvasRenderingContext2D, name: string, x: number, y: number, size: number, col?: string, alpha?: number): boolean };
+    /** za-theme.js HUD fade, 0 (gone: paused, results) .. 1; battle3d.ts holds the paused frame at 0 */
+    ZA_HUDK?: number;
+    /** player options (za-theme.js K2 builds it from STORE 'opts'; docs/improve/PLAN.md K2 item 15). Lane 3D reads each key
+     *  with its default through src/game/input.ts opts() / optNum() (STORE 'opts' itself until K2 lands); an odd stored value
+     *  falls back to the default. The keys G1 reads:
+     *  - fov: the battle camera's field of view, degrees, 50-80 (62);
+     *  - camZoom: the camera distance, 0.7 (near) .. 1.6 (far) (1); the mouse wheel and the pad's D-pad up / down change it, saved
+     *    0.6 s after the last change;
+     *  - stickSens: right-stick look speed, 0.2-3 (unset: the saved look sensitivity, STORE 'sens' 0.2-3, 1, LOOK.setSens,
+     *    which the mouse keeps);
+     *  - lockMode: 'toggle' (Tab / middle mouse / R3 switch lock-on) or 'hold' (locked while one is held) ('toggle');
+     *  - shake: camera motion from hits, 0..1 (1 = 100%; a value over 1 is read on game-feel §3.3's 0-10 scale): scales the
+     *    trauma shake, the kicks and the FOV punches. prefers-reduced-motion (ZA.calm) turns all of them off;
+     *  - flash: 'full' | 'reduced' | 'off' ('full'; 'reduced' under prefers-reduced-motion): reduced = every impact frame Lite
+     *    and every flash at half strength; off = no impact frames, speed lines or flashes (the low-HP vignette stays). Under
+     *    both the low-HP vignette holds steady instead of swelling with the heartbeat;
+     *  - rumble: pad rumble on / off (true). */
+    OPTS?: {
+      fov?: number; camZoom?: number; stickSens?: number; lockMode?: 'toggle' | 'hold'; shake?: number; flash?: 'full' | 'reduced' | 'off';
+      rumble?: boolean; hudScale?: number; intro?: 'full' | 'off'; lights?: number; gfx?: string; fps?: boolean; muteBg?: boolean;
+    };
+    /** za-theme.js K2: read / write one option (zaSetOpt validates it, saves STORE 'opts' and announces the change) */
+    zaOpt?: (k: string) => unknown;
+    zaSetOpt?: (k: string, v: unknown) => void;
+  }
 }

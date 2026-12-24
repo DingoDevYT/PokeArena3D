@@ -1,0 +1,16 @@
+{
+ "ref": -14,
+ "tracks": {
+  "assets/music/bw-rival.mp3": { "lufs": -9.9, "tp": 1.3, "kind": "buffer", "loopStart": 19.5, "loopEnd": 57.693333, "L": 38.193333, "dur": 97.37 },
+  "assets/music/bw2-kanto-gym-leader.mp3": { "lufs": -9.6, "tp": 2.1, "kind": "buffer", "loopStart": 15.5, "loopEnd": 59.85737, "L": 44.35737, "dur": 98.99 },
+  "assets/music/flower-man.mp3": { "lufs": -12, "tp": 1.3, "kind": "element", "loopStart": 0.114, "loopEnd": 192.17, "xfade": 0.3, "dur": 192.17 },
+  "assets/music/hgss-kanto-trainer.mp3": { "lufs": -9.7, "tp": 1.4, "kind": "buffer", "loopStart": 14, "loopEnd": 95.65322, "L": 81.65322, "dur": 134.66 },
+  "assets/music/oras-rival.mp3": { "lufs": -7.5, "tp": 2, "kind": "buffer", "loopStart": 15.25, "loopEnd": 70.09619, "L": 54.84619, "dur": 109.15 },
+  "assets/music/pmdo-base-town.ogg": { "lufs": -16.2, "tp": -1.1, "kind": "element", "loopStart": 0.003, "loopEnd": 124.57, "xfade": 0.3, "dur": 124.57 },
+  "assets/music/pmdo-shop.ogg": { "lufs": -17.4, "tp": -2.1, "kind": "element", "loopStart": 0.498, "loopEnd": 78.97, "xfade": 0.3, "dur": 78.97 },
+  "assets/music/sm-rival.mp3": { "lufs": -8.1, "tp": 1.7, "kind": "buffer", "loopStart": 12, "loopEnd": 62.769158, "L": 50.769158, "dur": 102.16 },
+  "assets/music/sm-trainer.mp3": { "lufs": -7, "tp": 2.6, "kind": "buffer", "loopStart": 9, "loopEnd": 89.907266, "L": 80.907266, "dur": 129.23 },
+  "assets/music/spl-elite4.mp3": { "lufs": -11.7, "tp": 0.2, "kind": "element", "loopStart": 0.208, "loopEnd": 152.5, "xfade": 1.5, "dur": 153.51 },
+  "assets/music/xy-rival.mp3": { "lufs": -8.3, "tp": 1.6, "kind": "buffer", "loopStart": 8.75, "loopEnd": 59.581973, "L": 50.831973, "dur": 98.63 },
+  "assets/music/xy-trainer.mp3": { "lufs": -8.8, "tp": 1.5, "kind": "buffer", "loopStart": 8.5, "loopEnd": 83.167188, "L": 74.667188, "dur": 122.47 } }
+}

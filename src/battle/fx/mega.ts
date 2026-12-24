@@ -30,9 +30,11 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const SN = 24; // points along a strand
 const CORE: RGB = [1.7, 1.7, 1.75];
 
-// the game's audio (public/ui/core.js); sound is local, so the cinematic plays it on both sides of an online match
-declare const AUDIO: { play(src: string, vol?: number, rate?: number, x?: number): void; cry(id: string, vol?: number, x?: number): void } | undefined;
-const sfx = (src: string, vol: number, rate = 1) => { try { if (typeof AUDIO !== 'undefined') AUDIO.play(src, vol, rate); } catch { /* no audio yet */ } };
+// the game's audio (public/ui/core.js, src/audio/install.ts). The cinematic's sound is a local presentation sound (AUDIO.fx,
+// never forwarded): each side of an online match plays its own once, from the synced B.mega. The reveal cry is the sim's
+// (battle.js megaFlash), which a host forwards to its guest, so the guest doesn't play one of its own (audio-audit F11).
+declare const AUDIO: { play(src: string, vol?: number, rate?: number, x?: number): void; fx?(src: string, o?: { vol?: number; rate?: number }): unknown } | undefined;
+const sfx = (src: string, vol: number, rate = 1) => { try { if (typeof AUDIO !== 'undefined') { if (AUDIO.fx) AUDIO.fx(src, { vol, rate }); else AUDIO.play(src, vol, rate); } } catch { /* no audio yet */ } };
 interface Shard { x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; c: RGB; life: number; age: number; seed: number }
 
 /** The Mega Evolution mark: the games' own symbol (public/assets/ui/mega-symbol.png, Bulbapedia's 56 x 74 copy), blown up
@@ -132,9 +134,9 @@ export class MegaCine {
     const mon = mons.find((v) => v.side.idx === g.side.idx);
     if (!mon) return;
     if (g !== this.cur) { this.cur = g; this.broke = false; this.glint = false; this.mon = mon; this.cue = 0; }
-    // sound: the start, the build before the break, the break (and the cry, on a guest: the host's sim plays its own)
-    if (this.cue === 0) { this.cue = 1; sfx(MEGA_SFX, 1); }   // its hit lands as the shell breaks
-    if (this.cue === 1 && (g.done || g.t >= MEGA_CHARGE)) { this.cue = 3; if ((b as { guest?: boolean }).guest) { const sp = (b.sides[g.side.idx] as unknown as { team: { sp: { baseSpecies?: string; id: string } }[]; cur: number }); const m0 = sp.team[sp.cur]?.sp; if (m0 && typeof AUDIO !== 'undefined') AUDIO.cry((m0.baseSpecies ?? m0.id).toLowerCase(), 0.9); } }
+    // sound: one designed sound, its hit landing as the shell breaks (the reveal cry is the sim's, forwarded to a guest)
+    if (this.cue === 0) { this.cue = 1; sfx(MEGA_SFX, 1); }
+    if (this.cue === 1 && (g.done || g.t >= MEGA_CHARGE)) this.cue = 3;
     // T: time on the 1.7 s design the charge beats were laid out on (stretched to the sound), then real time after the break
     const t = (this.t = g.t), T = t < MEGA_CHARGE ? t * (DESIGN / MEGA_CHARGE) : t - MEGA_CHARGE + DESIGN, H = mon.height, F = mon.centre, yaw = mon.root.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw);
     const R = Math.max(H * 0.62, mon.radius * 1.25, 0.55);

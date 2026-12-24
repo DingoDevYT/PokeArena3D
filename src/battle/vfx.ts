@@ -11,6 +11,7 @@ import { LS, LaserRig, SweepRig, WM, WN, WS, WaveRig } from './fx/beams';
 import { WeatherField } from './fx/weather';
 import { MegaCine } from './fx/mega';
 import { BLACK, PAL, WHITE, cssRGB, cueType, nearestType, palOf, rgb, type Pal, type RGB } from './fx/style';
+import { TIERS, latestHit, type JuiceEvent } from './juice';
 
 /* Every effect the sim spawns, in 3D. The sim keeps its effects as plain data on B (projectiles, beams and lasers,
    areas, telegraph marks, traps, hazards, waves, arena sweeps, decals, and one-shot cues in B.fx); each frame this
@@ -64,6 +65,14 @@ const BEAM_MOVES: Record<string, string> = {
 };
 const BEAM_TYPES: Record<string, string> = { Water: 'water', Fire: 'fire', Dragon: 'dragon', Electric: 'elec', Ice: 'ice', Grass: 'solar', Psychic: 'psy', Bug: 'signal', Steel: 'steel', Rock: 'meteor', Normal: 'hyper' };
 const beamStyle = (mv: { id: string; type: string }) => BEAMS[BEAM_MOVES[mv.id] ?? BEAM_TYPES[mv.type] ?? 'hyper'];
+/** The colour a move shows in 3D, linear RGB: its beam style's main tone for lasers and beams (Hyper Beam's gold), else its
+ *  type's. The juice director's flash and edge glow for a big move take it, so they match what is on screen. */
+export function moveColor(id: string): RGB | null {
+  const mv = DEX.moves[id] as { id: string; type: string } | undefined;
+  if (!mv) return null;
+  const arch = archetype(mv);
+  return arch === 'laser' || arch === 'beam' ? beamStyle(mv).main : palOf(mv.type).main;
+}
 
 // ---------------------------------------------------------------- projectile kinds
 const PK = { orb: 0, leaf: 1, star: 2, needle: 3, blade: 4, rock: 5, shard: 6, bubble: 7, boom: 8 } as const;
@@ -115,6 +124,22 @@ export class Vfx {
   private tq = new Quaternion();
   /** the Mega Evolution cinematic (fx/mega.ts): battle3d reads its camera shot and arena dim */
   readonly mega: MegaCine;
+  /** the juice log (B.jx) read so far, for the world's share of the hit feel in status(): its battle and newest record; this
+   *  frame's beats per side (a charged shot's release: how charged, its move; a near miss); per side, dodging last frame and
+   *  the key its afterimage ribbon's trail lives under (a fresh one each dodge: a guest's ent.dodge is a new object every
+   *  snapshot, so it can't be the key) */
+  private logB: unknown = null;
+  private logN = 0;
+  private released: ({ pow: number; mv: string } | null)[] = [null, null];
+  private nearMiss = [false, false];
+  private dodging = [false, false];
+  private dodgeKey: object[] = [{}, {}];
+  private dodgeAfter = [0, 0];
+  /** the local player's side (Battle3D sets it each frame; -1 CPU vs CPU and the title demo): a near miss rings only its feet */
+  me = -1;
+  /** the theme's accent (VISUAL-PLAN §1.2), linear RGB, re-read when the token changes */
+  private accS = '';
+  private acc: RGB = rgb('#1fd9ff');
 
   constructor(private scene: Scene, private mons: MonView[], private view: View) {
     this.root.name = 'vfx';
@@ -147,6 +172,7 @@ export class Vfx {
     for (const o of b.sweeps) this.sweep(this.st(o, f), o, fdt, b);
     for (const o of b.decals) this.decal(this.st(o, f), o);
     for (const o of b.gusts ?? []) this.gust(this.st(o, f), o, fdt, b);
+    this.readLog(b);
     this.status(fdt, b);
     this.mega.update(dt, b, this.mons, P, this.K, cam);
     for (const [k, v] of this.views) if (v.f !== f) { this.ended(k, v, b); this.views.delete(k); }
@@ -191,6 +217,19 @@ export class Vfx {
 
   // ================================================================ helpers
   private monOf(side: number) { return this.mons[side]; }
+  /** The Hit_ cue's spark scale from its hit's tier: the newest juice record against `to`, new since the last cue on it (or
+   *  read this same frame: a volley's shots), else 0. Records count from 1 again in every battle. */
+  private hitB: unknown = null;
+  private hitN = [0, 0];
+  private hitF = [-1, -1];
+  private tierSpark(b: Battle, to: number) {
+    if (b !== this.hitB) { this.hitB = b; this.hitN.fill(0); this.hitF.fill(-1); }
+    const h = latestHit(b, to);
+    if (!h || to > 1) return 0;
+    if (h.n > this.hitN[to]) { this.hitN[to] = h.n; this.hitF[to] = this.frame; }
+    else if (this.hitF[to] !== this.frame) return 0;
+    return TIERS[Math.max(0, Math.min(4, h.tier | 0))].spark;
+  }
   private chestOf(side: number) { const m = this.mons[side]; return m ? m.centre.y : 0.8; }
   /** a mouth-ish point: front of the body, three fifths up (MonView has no mouth anchor) */
   private mouth(side: number, ax: number, ay: number, out: Vector3, moveId = '') {
@@ -213,14 +252,15 @@ export class Vfx {
   }
   private alive(m?: MonView) { return !!m && !activeMon(m.side).fainted && m.side.ent.hidden <= 0; }
 
-  /** A tapering ribbon of light behind a moving point: the last RN positions as overlapping soft strips (immediate quads, no draw call). */
-  private ribbon(s: St, x: number, y: number, z: number, w: number, c: RGB, c2: RGB, dt: number, k = 1.5, a = 0.55) {
+  /** A tapering ribbon of light behind a moving point: the last RN positions as overlapping soft strips (immediate quads, no draw call).
+   *  per: seconds between kept positions (the trail is RN of them long). */
+  private ribbon(s: St, x: number, y: number, z: number, w: number, c: RGB, c2: RGB, dt: number, k = 1.5, a = 0.55, per = 0.016) {
     const RN = 14, P = this.P;
     if (!s.tr) s.tr = new Float32Array(RN * 3);
     const T = s.tr;
     s.trt -= dt;
     if (s.trn === 0) { for (let i = 0; i < RN; i++) { T[i * 3] = x; T[i * 3 + 1] = y; T[i * 3 + 2] = z; } s.trn = 1; s.trt = 0; }
-    if (s.trt <= 0) { s.trt = 0.016; T.copyWithin(0, 3); T[(RN - 1) * 3] = x; T[(RN - 1) * 3 + 1] = y; T[(RN - 1) * 3 + 2] = z; } else { T[(RN - 1) * 3] = x; T[(RN - 1) * 3 + 1] = y; T[(RN - 1) * 3 + 2] = z; }
+    if (s.trt <= 0) { s.trt = per; T.copyWithin(0, 3); T[(RN - 1) * 3] = x; T[(RN - 1) * 3 + 1] = y; T[(RN - 1) * 3 + 2] = z; } else { T[(RN - 1) * 3] = x; T[(RN - 1) * 3 + 1] = y; T[(RN - 1) * 3 + 2] = z; }
     for (let i = 1; i < RN; i++) {
       const f = i / (RN - 1), dx = T[i * 3] - T[(i - 1) * 3], dy = T[i * 3 + 1] - T[(i - 1) * 3 + 1], dz = T[i * 3 + 2] - T[(i - 1) * 3 + 2];
       if (dx * dx + dy * dy + dz * dz < 1e-8) continue;
@@ -1055,7 +1095,12 @@ export class Vfx {
     const ctype = cueType(name), S = palOf(ctype);
     const atkType = target ? this.lastType[1 - target.side.idx] ?? ctype : own && near.m ? this.lastType[near.m.side.idx] : ctype;
 
-    if (/^Hit_/.test(name)) { const super_ = /Super/.test(name), T = palOf(atkType); K.impact(X, Y, Z, dx, 0, dz, atkType, (super_ ? 1.25 : 1) * Math.max(0.6, scale), super_); if (super_) K.flash(X, Y, Z, 0.9, T.main, 0.12, 2.4); return; }
+    if (/^Hit_/.test(name)) {
+      // sized by the hit's tier (juice.ts TIERS: light 0.8 .. massive 1.5); without its record (a guest's cue can beat the
+      // snapshot that carries it) a super-effective hit is the 1.25 its tier would give
+      const super_ = /Super/.test(name), T = palOf(atkType), k = (target && this.tierSpark(b, target.side.idx)) || (super_ ? 1.25 : 1);
+      K.impact(X, Y, Z, dx, 0, dz, atkType, k * Math.max(0.6, scale), super_); if (super_) K.flash(X, Y, Z, 0.9, T.main, 0.12, 2.4); return;
+    }
     if (/^Mega_Background/.test(name)) {
       if (/White/.test(name)) {
         const p = K.pt(SH.speed, X, Y, Z, 0.18, 0.7 + scale * 0.3, 1.2 + scale * 0.6, WHITE, palOf(atkType).main, 1.5); if (p) { p.rot = Math.random() * 6; p.fadePow = 1; }
@@ -1166,6 +1211,19 @@ export class Vfx {
     return { x: X, y: Y, z: Z, dx: 1, dz: 0 };
   }
 
+  /** This frame's new juice-log records (tools/sim-juice.mjs) that the world shows: charged releases and near misses. */
+  private readLog(b: Battle) {
+    this.released[0] = this.released[1] = null; this.nearMiss[0] = this.nearMiss[1] = false;
+    const L = b.jx as unknown as JuiceEvent[] | undefined;
+    if (b !== this.logB) { this.logB = b; this.logN = 0; if (L) for (const r of L) this.logN = Math.max(this.logN, r.n); return; }
+    if (L) for (const r of L) {
+      if (r.n <= this.logN) continue;
+      this.logN = r.n;
+      if (r.k === 'fire' && r.pow > 0 && (r.side === 0 || r.side === 1)) this.released[r.side] = { pow: Math.min(1, r.pow), mv: r.mv };
+      else if (r.k === 'dodge' && (r.side === 0 || r.side === 1)) this.nearMiss[r.side] = true;
+    }
+  }
+
   // ================================================================ per-side: status, Protect, dashes, charging, laser tells
   private status(dt: number, b: Battle) {
     this.stT -= dt;
@@ -1173,13 +1231,43 @@ export class Vfx {
     const K = this.K, P = this.P;
     b.sides.forEach((s, i) => {
       const e = s.ent, m = activeMon(s), mv = this.mons[i];
-      if (!mv || m.fainted) return;
+      if (!mv || m.fainted) { this.dodging[i] = false; this.dodgeAfter[i] = 0; return; }
       const c = mv.centre, H = mv.height, rad = mv.radius, rx = mv.root.position.x, rz = mv.root.position.z;
       if (e.protect > 0) {
         const pc = rgb(PROTECT_COL[m.vol.protectId] ?? '#8ff0ff');
         K.orbs.push(c.x, c.y, c.z, Math.max(H * 0.62, rad * 1.25) * (1 + Math.sin(b.time * 20) * 0.015), 1, 0, 0, 0, OV.shield, 0, 0, 0, pc, 1.5, 1, WHITE, 1, 1);
       }
-      if (e.hidden > 0) return;
+      if (e.hidden > 0) { this.dodging[i] = false; this.dodgeAfter[i] = 0; return; }
+      // dodge (game-feel 4.13): an afterimage ribbon along the jump, a white core to an accent edge at 30%, and a dust ring
+      // where it lands (r 0.3 -> 1 m over 0.25 s; a trunk wider than 0.7 m, its hitbox radius plus 0.3 m, so the ring shows
+      // past it). On landing the ribbon draws back into the body and fades within 0.1 s. A near miss on your own Pokemon rings
+      // its feet in the accent (mon.ts flashes its rim)
+      const za = window.ZA?.accent ?? '#1fd9ff';
+      if (za !== this.accS) { this.accS = za; this.acc = rgb(za); }
+      const acc = this.acc, rw = Math.min(H * 0.3, rad * 0.6);
+      if (e.dodge) {
+        if (!this.dodging[i]) { this.dodging[i] = true; this.dodgeKey[i] = {}; }
+        this.dodgeAfter[i] = 0.1;
+        this.ribbon(this.st(this.dodgeKey[i], this.frame), c.x, c.y, c.z, rw, WHITE, acc, dt, 1.0, 0.3);
+      } else {
+        if (this.dodging[i]) {
+          this.dodging[i] = false;
+          K.shock(rx, rz, 0.3, Math.max(1, bodyRadius(spriteKey(m)) / PX + 0.3), 0.25, GREY, 1.4, 0, mv.gy + 0.06);
+          K.puff(rx, mv.gy + 0.12, rz, 2, GREY, SMOKE_DARK, 0.3, 1, 0.45, 0.3);
+        }
+        if (this.dodgeAfter[i] > 0) {
+          this.dodgeAfter[i] = Math.max(0, this.dodgeAfter[i] - dt);
+          this.ribbon(this.st(this.dodgeKey[i], this.frame), c.x, c.y, c.z, rw, WHITE, acc, dt, 1.0, 0.3 * (this.dodgeAfter[i] / 0.1));
+        }
+      }
+      if (this.nearMiss[i] && i === this.me) K.shock(rx, rz, rad * 0.5, rad + 0.9, 0.3, acc, 2.2, 0, mv.gy + 0.06);
+      // a charged shot's release (game-feel 4.12): a shockwave ring round the muzzle, facing along the shot, 0.2 m out to
+      // 1.4 m at full charge over 0.22 s
+      const rel = this.released[i];
+      if (rel) {
+        const M = this.mouth(i, e.aimX, e.aimY, this.tv, rel.mv), al = Math.hypot(e.aimX, e.aimY) || 1, T = (DEX.moves[rel.mv]?.type as string | undefined) ?? this.lastType[i];
+        K.ringDir(M.x, M.y, M.z, e.aimX / al, 0, e.aimY / al, 0.2, Math.max(0.45, 1.4 * rel.pow), 0.22, palOf(T).main, 1.8);
+      }
       // frozen: an icy shell of crystal shards
       if (m.status === 'frz') for (let k = 0; k < 6; k++) {
         const a = (k / 6) * 6.28 + i * 0.7, hh = (k % 3) / 3;

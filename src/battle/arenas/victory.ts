@@ -31,5 +31,8 @@ export function buildVictory(scene: Scene, ar: any): Promise<ArenaView> {
     extra: (w) => {
       particles(w, { count: 120, area: [34, 26, 9], mode: 'drift', speed: 0.03, size: [0.05, 0.11], color: '#e8c590', opacity: 0.4, sway: 1.6, y0: 0.2 });
     },
+    // the trainers stand on the ledges past the end lines (the default spot); the next cliff step rises from |x| 30.9, so
+    // the lens stops half a metre past the end lines
+    view: { lensPad: { x: 0.5, z: 1.2 } },
   });
 }

@@ -26,5 +26,10 @@ export function buildTower(scene: Scene, ar: any): Promise<ArenaView> {
     extra: (w) => {
       particles(w, { count: 110, area: [32, 24, 9], mode: 'rise', speed: 0.05, size: [0.12, 0.3], color: '#c9b8ff', color2: '#ffffff', opacity: 0.55, additive: true, sway: 2.0, y0: 0.2 });
     },
+    // past the end lines, and in the corners, there is no floor (the tiles' outline steps in; only the bare underlay is
+    // there): each trainer stands on the tiles nearest its end-line spot, 0.6 m in from the end line, clear of the cover and
+    // the tall grass (found by casting rays down onto the map: the west strip of floor runs z -5.8 .. -7.0, the east one
+    // z 6.2 .. 8.4)
+    view: { trainerSpot: (_side, def) => (def.x < 0 ? { x: -29.4, z: -6.4 } : { x: 29.4, z: 7.3 }) },
   });
 }

@@ -1,0 +1,501 @@
+import { Bone, BufferAttribute, BufferGeometry, Color, FrontSide, Group, Matrix4, MeshStandardMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3, type AnimationClip, type Material, type Mesh, type Texture } from 'three/webgpu';
+import { uniform } from 'three/tsl';
+import { toonifyCharacter, type AvatarDye, type ToonFx } from '../engine/toon';
+import { AvatarFace } from './face';
+import { Axes, applyAlong, applyMoves, clipHair, hairChains, hidesOf, inwardOf, movesOf, pullUnder, visibleIndex } from './fit';
+import { avatarGPU, blankMask, loadAvatarIndex, loadMask, loadMesh, loadTex, partById, type PreparedMesh } from './index';
+import { resolveLook } from './look';
+import { testPose, type TestPose } from './pose';
+import type { AvatarIndex, HatClip, Look, MatDef, PartDef, Slot } from './types';
+
+/* One customised trainer: the gf-teen-1 rig (82 joints, Let's Go names, metres) and the parts a look names, all bound to
+   ONE skeleton of fixed size (index.rig.cap): rig joints first, then a range per kind of part that brings its own bones
+   (hair, bag, top and bottom chains, hat). Every part shares one vertex layout and one bone count, so a material can move
+   from one part to another and keep its compiled shaders: each trainer keeps a pool of toon materials by kind (inked
+   cloth and skin, NPC eyes, player eyes with the iris layer). Equipping a part takes materials from the pool and sets
+   their textures, dye masks and dye references; a design or colour change on the same mesh only swaps those. Nothing new
+   compiles after the first frame, which also warms every kind the trainer may need (the pool's spare materials ride
+   along at zero scale once).
+   Phase 1: the full base body loses the triangles its clothes cover (a per-trainer index), every worn layer sits inside
+   the one over it and hair inside the hat's crown (per-trainer copies of the moved positions, fit.ts), and the dye
+   colours (skin, hair, eyes) are three HSV uniforms shared by all of the trainer's materials.
+   No clips exist for this skeleton yet: the trainer stands in a relaxed pose set by bone rotations (pose.ts, which also
+   holds the six test poses), and `clips` / `play()` are the slot the native Let's Go clips (or the stopgap) drop into. */
+
+const SLOT_KEYS: Slot[] = ['body', 'face', 'hair', 'hat', 'top', 'bottom', 'shoes', 'bag'];
+type FadeFx = ToonFx & { meshes?: Mesh[] };
+type Kind = 'ink' | 'eye' | 'iris';
+interface PoolMat { mat: Material & { map: Texture | null }; fx: ToonFx; kind: Kind; key: string; dye: AvatarDye }
+interface Tex { maps: Texture[]; irises: (Texture | null)[]; masks: (Texture | null)[]; irisMasks: (Texture | null)[] }
+/** an eye sheet and its mask, already this trainer's own copies (made and uploaded while the look loads) */
+const EYE_COPIED = new WeakSet<Texture>();
+interface Worn {
+  def: PartDef; key: string;
+  meshes: SkinnedMesh[]; mats: PoolMat[]; prims: number[];       // drawn primitives (hidden ones get no mesh)
+  /** per drawn primitive: this trainer's own geometry (moved positions, the body's visible index), made the first time
+   *  the part needs fitting and then updated in place; disposed when the part comes off */
+  own: (BufferGeometry | null)[];
+  prep: PreparedMesh;
+  joints: PreparedMesh['joints']; chain: Bone[]; base: number;   // its own bones and where they sit in the skeleton
+  eyes: { t: Texture; rows: number }[];                          // this trainer's copies of the eye sheets and masks (blink offsets)
+  face?: Map<string, { p: Vector3; q: Quaternion; ibm: Matrix4 }>;  // a face's jaw / lip rests
+}
+
+const texKey = (d: PartDef) => d.mats.map((m) => m.t + (m.eye?.iris ? `+${m.eye.iris}` : '')).join(',');
+const kindOf = (m: MatDef): Kind => (m.eye ? (m.eye.iris ? 'iris' : 'eye') : 'ink');
+/** the Let's Go eye record the iris layer reads (where the iris sits on the sheet); the builder writes one per eye mesh */
+const gfbOf = (pr: PreparedMesh['prims'][number]) => (typeof pr.userData.gfb === 'string' ? pr.userData.gfb : '');
+
+/** #rrggbb -> hue, saturation, value of the linear colour (hue 0..1), as the toon shader's dye reads them */
+export function hsvOf(hex: string, out = new Vector3()) {
+  const c = new Color(hex), mx = Math.max(c.r, c.g, c.b), mn = Math.min(c.r, c.g, c.b), d = mx - mn;
+  let h = 0;
+  if (d > 1e-6) { h = mx === c.r ? ((c.g - c.b) / d) % 6 : mx === c.g ? (c.b - c.r) / d + 2 : (c.r - c.g) / d + 4; h /= 6; if (h < 0) h += 1; }
+  return out.set(h, mx > 0 ? d / mx : 0, mx);
+}
+
+export class AvatarBody {
+  readonly root = new Group();
+  readonly bones = new Map<string, Bone>();
+  readonly skeleton: Skeleton;
+  /** one flash / tint / rim / fade set for the whole trainer; every material's own uniforms follow it each update() */
+  readonly fx: ToonFx;
+  readonly face = new AvatarFace();
+  /** rest height in metres (the default look, cap included), before any battle scale */
+  readonly height: number;
+  /** the clip slot: empty until clips for this skeleton exist (index.clips) */
+  readonly clips: AnimationClip[] = [];
+  look: Look;
+  /** the pose shown (until clips exist): relaxed, or one of the six test poses */
+  posed: TestPose = 'relaxed';
+  /** the dye colours (skin, hair, iris) as HSV: shared by every material of this trainer */
+  private dyeT = [uniform(new Vector3()), uniform(new Vector3()), uniform(new Vector3())];
+  private rig: Bone[];
+  private restLocal: { p: Vector3; q: Quaternion }[];
+  private restWorld = new Map<string, Quaternion>();
+  private faceSet = new Set<string>();
+  private worn = new Map<Slot, Worn>();
+  private spare = new Bone();
+  private queue: Promise<void> = Promise.resolve();
+  private ticket = 0;
+  private disposed = false;
+  private pool = new Map<string, PoolMat[]>();       // free materials by kind key
+  private allMats: PoolMat[] = [];                    // every material this trainer made (their fx follow this.fx)
+  private trash: { t: Texture; frames: number }[] = [];   // eye-sheet copies to drop once no frame can still draw them
+  private warm: { meshes: SkinnedMesh[]; mats: PoolMat[]; frames: number } | null = null;
+  private axes: Axes;
+  /** what the layers were last fitted for (the body and every worn mesh) */
+  private fitKey = '';
+  /** how long the last swap took on the main thread, once everything had loaded (ms) */
+  swapMs = 0;
+  /** what the last relayer() did (QA): points moved per part, body triangles hidden */
+  fitStats: Record<string, number> = {};
+
+  private constructor(readonly ix: AvatarIndex) {
+    this.root.name = 'avatar';
+    this.rig = ix.rig.joints.map((j) => { const b = new Bone(); b.name = j.n; b.position.fromArray(j.t); b.quaternion.fromArray(j.r); if (j.face) this.faceSet.add(j.n); return b; });
+    ix.rig.joints.forEach((j, i) => (j.p < 0 ? this.root : this.rig[j.p]).add(this.rig[i]));
+    for (const b of this.rig) this.bones.set(b.name, b);
+    this.restLocal = this.rig.map((b) => ({ p: b.position.clone(), q: b.quaternion.clone() }));
+    this.spare.name = '_spare'; this.root.add(this.spare);
+    this.root.updateMatrixWorld(true);
+    for (const b of this.rig) this.restWorld.set(b.name, b.getWorldQuaternion(new Quaternion()));
+    const bones = new Array<Bone>(ix.rig.cap).fill(this.spare), inverses = bones.map(() => new Matrix4());
+    this.rig.forEach((b, i) => { bones[i] = b; inverses[i].copy(b.matrixWorld).invert(); });
+    this.skeleton = new Skeleton(bones, inverses);
+    this.fx = { flash: uniform(0), tint: uniform(new Color(0, 0, 0)), tintAmt: uniform(0), rim: uniform(new Color(1, 0.97, 0.9)), rimAmt: uniform(0.32), fade: uniform(1) };
+    this.height = ix.rig.height;
+    this.look = ix.defaultLook;
+    this.axes = new Axes(ix);
+  }
+
+  /** A trainer wearing `look` (resolved against the index), with every part loaded and the pool warmed: its first
+   *  rendered frame compiles every material kind any look can need, so later equips compile nothing. */
+  static async create(look?: Look): Promise<AvatarBody> {
+    const ix = await loadAvatarIndex();
+    const a = new AvatarBody(ix);
+    await a.setLook(look ?? ix.defaultLook);
+    await a.warmPool();
+    return a;
+  }
+
+  /** Wear a look. Everything new loads first, then the swap happens in one go (no frame with half a trainer). Calls
+   *  queue; a newer call supersedes an older one still loading. `prefer`: the slot changed last wins a clash. */
+  setLook(raw: Look, prefer?: Slot): Promise<void> {
+    const t = ++this.ticket;
+    this.queue = this.queue.then(() => (t === this.ticket && !this.disposed ? this.apply(raw, prefer) : undefined)).catch((e) => console.error('[avatar]', e));
+    return this.queue;
+  }
+
+  /** Show the relaxed pose or one of the test poses */
+  setPose(p: TestPose) { this.posed = p; this.pose(); }
+
+  private async apply(raw: Look, prefer?: Slot) {
+    const look = resolveLook(raw, this.ix, prefer);
+    const want = new Map<Slot, PartDef | undefined>([
+      ['body', partById(`body.${look.body}`)], ['face', partById(look.face)], ['hair', partById(look.hair)], ['hat', partById(look.hat)],
+      ['top', partById(look.top)], ['bottom', partById(look.bottom)], ['shoes', partById(look.shoes)], ['bag', partById(look.bag)],
+    ]);
+    type Plan = { op: 'keep' | 'off' } | { op: 'tex'; d: PartDef; key: string; tex: Tex } | { op: 'new'; d: PartDef; key: string; tex: Tex; mesh: PreparedMesh };
+    const plans: Plan[] = await Promise.all(SLOT_KEYS.map(async (k): Promise<Plan> => {
+      const d = want.get(k), cur = this.worn.get(k);
+      if (!d) return { op: 'off' };
+      const key = texKey(d);
+      if (cur && cur.def.id === d.id && cur.key === key) return { op: 'keep' };
+      const tex = await this.textures(d);
+      if (cur && cur.def.mesh === d.mesh) return { op: 'tex', d, key, tex };
+      return { op: 'new', d, key, tex, mesh: await loadMesh(d.mesh, this.ix, d.chain ? this.ix.rig.chainBase[d.chain] : 0) };
+    }));
+    if (this.disposed) {   // the eye copies made for this look go with it
+      for (const p of plans) if (p.op === 'tex' || p.op === 'new') for (const t of [...p.tex.maps, ...p.tex.masks]) if (t && EYE_COPIED.has(t)) t.dispose();
+      return;
+    }
+    const t0 = performance.now();
+    // everything is loaded: swap in one go. Every leaving part goes back to the pool first, then the new ones take
+    SLOT_KEYS.forEach((k, i) => { const p = plans[i]; if (p.op === 'off' || p.op === 'new') this.unwear(k); });
+    SLOT_KEYS.forEach((k, i) => {
+      const p = plans[i];
+      if (p.op === 'tex') this.retexture(this.worn.get(k)!, p.d, p.key, p.tex);
+      else if (p.op === 'new') this.install(k, this.make(p.d, p.key, p.mesh, p.tex));
+    });
+    this.look = look;
+    this.colour(look);
+    // a colour change alone leaves every fit as it was: only a change of what is worn re-fits the layers
+    const fitKey = [look.body, ...SLOT_KEYS.map((k) => this.worn.get(k)?.def.mesh ?? '-')].join('|');
+    if (fitKey !== this.fitKey) { this.fitKey = fitKey; this.relayer(); }
+    this.pose();
+    this.face.set([...this.worn.values()].flatMap((w) => w.eyes));
+    this.syncFades();
+    this.swapMs = performance.now() - t0;
+  }
+
+  private async textures(def: PartDef): Promise<Tex> {
+    const [maps, irises, masks, irisMasks] = await Promise.all([
+      Promise.all(def.mats.map((m) => loadTex(m.t))),
+      Promise.all(def.mats.map((m) => (m.eye?.iris ? loadTex(m.eye.iris) : Promise.resolve(null)))),
+      Promise.all(def.mats.map((m) => (m.m ? loadMask(m.m) : Promise.resolve(null)))),
+      Promise.all(def.mats.map((m) => (m.eye?.irisMask ? loadMask(m.eye.irisMask) : Promise.resolve(null)))),
+    ]);
+    // upload what is drawn as it is (an eye sheet and its mask are drawn through this trainer's copies, uploaded when made)
+    def.mats.forEach((m, i) => {
+      if (m.show === false) return;
+      if (!m.eye) { avatarGPU.upload?.(maps[i]); if (masks[i]) avatarGPU.upload?.(masks[i]!); }
+      if (irises[i]) avatarGPU.upload?.(irises[i]!);
+      if (irisMasks[i]) avatarGPU.upload?.(irisMasks[i]!);
+      // this trainer's copies of an eye sheet and its mask, made now so their upload isn't part of the swap's frame
+      if (m.eye) { maps[i] = this.eyeCopy(maps[i]); EYE_COPIED.add(maps[i]); if (masks[i]) { masks[i] = this.eyeCopy(masks[i]!); EYE_COPIED.add(masks[i]!); } }
+    });
+    return { maps, irises, masks, irisMasks };
+  }
+
+  // ---- the material pool
+  private take(kind: Kind, key: string, map: Texture, iris: Texture | null, gfb: string): PoolMat {
+    let free = this.pool.get(key)?.pop();
+    // one still warming up (on stage at zero scale) is taken back rather than a new one made
+    const w = this.warm, wi = free || !w ? -1 : w.mats.findIndex((m) => m.key === key);
+    if (w && wi >= 0) { free = w.mats.splice(wi, 1)[0]; w.meshes.splice(wi, 1)[0].removeFromParent(); }
+    if (free) { this.setMap(free, map); if (iris) this.setIris(free, iris); return free; }
+    // a new one, made by the shared toon path: a throwaway standard material carrying the map (and the iris layer and
+    // its eye record, which toonifyCharacter reads, and the dye) becomes a cel material with its own fx uniforms
+    const src = new MeshStandardMaterial({ map, side: FrontSide, metalness: 0, roughness: 1 });
+    const dye: AvatarDye = {
+      mask: blankMask(), ref: [uniform(new Vector3()), uniform(new Vector3()), uniform(new Vector3())], gMode: uniform(0), bMode: uniform(0), target: [this.dyeT[0], this.dyeT[1], this.dyeT[2]], flat: uniform(0),
+      ...(kind === 'iris' ? { iris: { mask: blankMask(), ref: uniform(new Vector3()) } } : {}),
+    };
+    src.userData.avatarDye = dye;
+    if (kind === 'iris') { src.userData.iris = iris; src.userData.gfb = gfb; }
+    const holder = new Group(), m = new SkinnedMesh(undefined, src);
+    holder.add(m);
+    const fx = toonifyCharacter(holder);
+    const mat = m.material as PoolMat['mat'];
+    // eyes: no ink hull (the outline pass skips materials that aren't flagged toon, as trainer.ts's fade twins do); the
+    // face's own outline still rings the head
+    if (kind !== 'ink') (mat as { isMeshToonNodeMaterial?: boolean }).isMeshToonNodeMaterial = false;
+    src.dispose();
+    const pm: PoolMat = { mat, fx, kind, key, dye };
+    this.allMats.push(pm);
+    return pm;
+  }
+  private give(pm: PoolMat) { let a = this.pool.get(pm.key); if (!a) this.pool.set(pm.key, (a = [])); a.push(pm); }
+  private setMap(pm: PoolMat, t: Texture) {
+    const old = pm.mat.map;
+    if (old === t) return;
+    pm.mat.map = t;
+    if (old && old.userData.avatarCopy) this.trash.push({ t: old, frames: 3 });
+  }
+  private setIris(pm: PoolMat, t: Texture) { const n = pm.mat.userData.irisNode as { value: Texture } | undefined; if (n) n.value = t; }
+  /** a material's dye: its mask (or none) and each channel's painted colour */
+  private setDye(pm: PoolMat, md: MatDef, mask: Texture | null, irisMask: Texture | null) {
+    const D = pm.dye, node = D.maskNode;
+    if (node && node.value !== mask) {
+      const old = node.value;
+      node.value = mask ?? blankMask();
+      if (old?.userData.avatarCopy) this.trash.push({ t: old, frames: 3 });
+    }
+    for (let k = 0; k < 3; k++) { const r = md.ref?.[k]; if (r) hsvOf(r, D.ref[k].value as Vector3); else (D.ref[k].value as Vector3).set(0, 0, 1); }
+    D.gMode.value = md.g === 'fringe' || md.g === 'scalp' ? 1 : 0;
+    D.bMode.value = md.b === 'shadow' ? 1 : 0;
+    if (D.irisMaskNode) D.irisMaskNode.value = irisMask ?? blankMask();
+    if (D.iris) { if (md.eye?.irisRef) hsvOf(md.eye.irisRef, D.iris.ref.value as Vector3); else (D.iris.ref.value as Vector3).set(0, 0, 1); }
+  }
+  /** this trainer's own copy of an eye sheet (or its mask): the blink moves its offset (uploaded at once) */
+  private eyeCopy(t: Texture) { const c = t.clone(); c.userData = { avatarCopy: true }; c.needsUpdate = true; avatarGPU.upload?.(c); return c; }
+
+  private make(def: PartDef, key: string, mesh: PreparedMesh, tex: Tex): Worn {
+    const meshes: SkinnedMesh[] = [], mats: PoolMat[] = [], prims: number[] = [], eyes: Worn['eyes'] = [];
+    mesh.prims.forEach((pr, i) => {
+      const md = def.mats[i] ?? def.mats[0];
+      if (md.show === false) return;   // the mouth interior and teeth: hidden until face clips exist (MatDef.show)
+      const kind = kindOf(md), gfb = kind === 'iris' ? gfbOf(pr) : '';
+      let map = tex.maps[i], mask = tex.masks[i];
+      if (md.eye) { if (!EYE_COPIED.has(map)) map = this.eyeCopy(map); eyes.push({ t: map, rows: md.eye.rows }); if (mask) { if (!EYE_COPIED.has(mask)) mask = this.eyeCopy(mask); eyes.push({ t: mask, rows: md.eye.rows }); } }
+      const pm = this.take(kind, `${kind}|${gfb}`, map, tex.irises[i], gfb);
+      this.setDye(pm, md, mask, tex.irisMasks[i]);
+      // single-sided, as Game Freak draws them: the rips model insides explicitly (Agatha's skirt lining), and drawing
+      // those two-sided puts the lining over the skirt
+      const sm = new SkinnedMesh(pr.geometry, pm.mat);
+      sm.name = def.id;
+      sm.castShadow = true; sm.receiveShadow = false;   // as toonifyCharacter sets a body: self-shadow reads as dirt
+      sm.frustumCulled = false;   // skinned bounds lie, and a trainer is one small thing
+      meshes.push(sm); mats.push(pm); prims.push(i);
+    });
+    const chain: Bone[] = [];
+    let face: Worn['face'];
+    for (const j of mesh.joints) {
+      if (this.bones.has(j.name)) {
+        if (def.slot === 'face' && this.faceSet.has(j.name)) (face ??= new Map()).set(j.name, { p: j.position.clone(), q: j.quaternion.clone(), ibm: j.ibm.clone() });
+        continue;
+      }
+      const b = new Bone(); b.name = j.name; b.position.copy(j.position); b.quaternion.copy(j.quaternion); b.scale.copy(j.scale);
+      chain.push(b);
+    }
+    return { def, key, meshes, mats, prims, own: meshes.map(() => null), prep: mesh, joints: mesh.joints, chain, base: def.chain ? this.ix.rig.chainBase[def.chain] : 0, eyes, face };
+  }
+
+  /** Same mesh, other textures (a design): the meshes and materials stay. */
+  private retexture(w: Worn, def: PartDef, key: string, tex: Tex) {
+    w.eyes = [];
+    w.meshes.forEach((sm, k) => {
+      const i = w.prims[k], md = def.mats[i] ?? def.mats[0], pm = w.mats[k];
+      let map = tex.maps[i], mask = tex.masks[i];
+      if (md.eye) { if (!EYE_COPIED.has(map)) map = this.eyeCopy(map); w.eyes.push({ t: map, rows: md.eye.rows }); if (mask) { if (!EYE_COPIED.has(mask)) mask = this.eyeCopy(mask); w.eyes.push({ t: mask, rows: md.eye.rows }); } }
+      this.setMap(pm, map);
+      if (tex.irises[i]) this.setIris(pm, tex.irises[i]!);
+      this.setDye(pm, md, mask, tex.irisMasks[i]);
+      sm.name = def.id;
+    });
+    w.def = def; w.key = key;
+  }
+
+  private install(slot: Slot, w: Worn) {
+    // the part's own bones take its range of the skeleton, under their rig (or chain) parents
+    let k = 0;
+    const local = new Map(w.chain.map((b) => [b.name, b]));
+    for (const j of w.joints) {
+      const b = local.get(j.name);
+      if (!b) continue;
+      const parent = local.get(j.parent ?? '') ?? this.bones.get(j.parent ?? '');
+      if (!parent) console.warn(`[avatar] ${w.def.id}: ${j.name} has no parent ${j.parent}`);
+      (parent ?? this.root).add(b);
+      this.skeleton.bones[w.base + k] = b; this.skeleton.boneInverses[w.base + k].copy(j.ibm); k++;
+    }
+    if (w.face) for (const [n, f] of w.face) { const i = this.rig.findIndex((b) => b.name === n); this.skeleton.boneInverses[i].copy(f.ibm); }
+    for (const sm of w.meshes) { this.root.add(sm); sm.bind(this.skeleton, new Matrix4()); }
+    this.worn.set(slot, w);
+  }
+
+  private unwear(slot: Slot) {
+    const w = this.worn.get(slot);
+    if (!w) return;
+    this.worn.delete(slot);
+    for (let k = 0; k < w.chain.length; k++) { this.skeleton.bones[w.base + k] = this.spare; this.skeleton.boneInverses[w.base + k].identity(); }
+    for (const sm of w.meshes) sm.removeFromParent();
+    for (const b of w.chain) b.removeFromParent();
+    // the materials go back to the pool (their shaders stay compiled); its eye-sheet copies are dropped a few frames on
+    w.mats.forEach((pm) => this.give(pm));
+    this.dropOwn(w);
+  }
+  /** A worn primitive's own geometry: the shared (cached) attributes, its own copy of the positions and of the index. */
+  private ownGeo(w: Worn, k: number, base: BufferGeometry): BufferGeometry {
+    let g = w.own[k];
+    if (g) return g;
+    g = new BufferGeometry();
+    for (const [name, a] of Object.entries(base.attributes)) if (name !== 'position') g.setAttribute(name, a);
+    g.setAttribute('position', new BufferAttribute(new Float32Array(base.getAttribute('position').count * 3), 3));
+    if (base.index) { const a = base.index.array; g.setIndex(new BufferAttribute(a instanceof Uint32Array ? new Uint32Array(a.length) : new Uint16Array(a.length), 1)); }
+    g.name = `${w.def.id}#own`;
+    w.own[k] = g;
+    return g;
+  }
+  /** Free a part's own geometries: only what is its own (the shared attributes are taken off first, so disposing it
+   *  doesn't drop the cached geometry's GPU buffers that other trainers draw). */
+  private dropOwn(w: Worn) {
+    for (const g of w.own) {
+      if (!g) continue;
+      for (const name of Object.keys(g.attributes)) if (name !== 'position') g.deleteAttribute(name);
+      g.dispose();
+    }
+    w.own = w.own.map(() => null);
+  }
+
+  /** the three dye colours, and whether the face keeps the fringe (and brim) shadow its sheet paints */
+  private colour(look: Look) {
+    hsvOf(look.skin, this.dyeT[0].value as Vector3); hsvOf(look.hairColour, this.dyeT[1].value as Vector3); hsvOf(look.iris, this.dyeT[2].value as Vector3);
+    const face = this.worn.get('face');
+    if (!face) return;
+    const sh = face.def.shade, own = !!sh && sh.hair.includes(look.hair ?? '') && (!sh.hat || sh.hat.includes(look.hat ?? ''));
+    face.mats.forEach((pm, k) => {
+      const md = face.def.mats[face.prims[k]];
+      pm.dye.flat.value = own ? 0 : 1;
+      // the scalp a face sheet paints with its own hair: that hair's colour with its own hair, plain skin with another
+      if (md?.g === 'scalp') pm.dye.gMode.value = own ? 0 : 1;
+    });
+  }
+
+  /**
+   * Fit the worn parts together (fit.ts): the body without the triangles its clothes cover, each inner layer moved in
+   * under the outer one wherever they overlap, hair moved in under the hat's crown. Parts with nothing to move share
+   * their cached geometry; the others draw a per-trainer copy of their positions (and the body its own index).
+   */
+  private relayer() {
+    const w = (s: Slot) => this.worn.get(s), ix = this.ix, body = this.look.body, stats: Record<string, number> = {};
+    const garments = (['top', 'bottom', 'shoes'] as Slot[]).map(w).filter((x): x is Worn => !!x);
+    // inner -> outer pairs that may overlap (the builder stored only the pairs that do)
+    const outers = new Map<Slot, Slot[]>([['top', ['bottom', 'bag', 'hair']], ['bottom', ['top', 'shoes']], ['shoes', ['bottom']], ['hair', ['bag']]]);
+    for (const [slot, part] of this.worn) {
+      let moves: ReturnType<typeof movesOf>[] = [];
+      if (slot === 'body') moves = garments.map((g) => movesOf(ix, `${g.def.mesh}|${part.def.mesh}`));
+      else for (const o of outers.get(slot) ?? []) { const ow = w(o); if (ow) moves.push(movesOf(ix, `${ow.def.mesh}|${part.def.mesh}`)); }
+      const hat = slot === 'hair' ? w('hat') : undefined, clip = hat?.def.clip ? ix.hats[hat.def.clip] : undefined;
+      // a face's scalp cap stays under the worn hair (4 mm) and the hat's crown (6 mm: the hair under it sits 3 mm in)
+      const hatW = w('hat'), hairW = w('hair');
+      const capMaps = slot === 'face' && part.def.cap ? ([[hairW ? ix.hairs?.[hairW.def.mesh] : undefined, 0.004], [hatW?.def.clip ? ix.hats[hatW.def.clip] : undefined, 0.006]] as const).filter((x): x is [HatClip, number] => !!x[0]) : [];
+      let moved = 0;
+      part.meshes.forEach((sm, k) => {
+        const pi = part.prims[k], pr = part.prep.prims[pi], base = pr.geometry;
+        const ms = moves.map((m) => m?.[pi]).filter((m): m is NonNullable<typeof m> => !!m && m.idx.length > 0);
+        const hide = slot === 'body' ? garments.map((g) => hidesOf(ix, g.def.mesh, body)).filter((b): b is Uint8Array => !!b) : [];
+        const cap = part.def.cap && part.def.cap.prim === pi ? part.def.cap : null, caps = cap ? capMaps : [];
+        if (slot === 'body' && base.index) sm.userData.baseIndex = base.index.array;
+        if (!ms.length && !clip && !hide.length && !caps.length) { if (sm.geometry !== base) sm.geometry = base; return; }
+        // this trainer's own copy, updated in place (no new buffers: only the changed data goes up)
+        const geo = this.ownGeo(part, k, base);
+        const pa = geo.getAttribute('position') as BufferAttribute, pos = pa.array as Float32Array, src = base.getAttribute('position');
+        if (src.array instanceof Float32Array && !(src as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute && src.itemSize === 3) pos.set(src.array);
+        else for (let i = 0; i < src.count; i++) { pos[i * 3] = src.getX(i); pos[i * 3 + 1] = src.getY(i); pos[i * 3 + 2] = src.getZ(i); }
+        if (ms.length) {
+          if (slot === 'body') moved += applyAlong(pos, ms, inwardOf(base));
+          else { const jn = part.prep.joints; moved += applyMoves(pos, ms, (i) => jn[pr.strong[i]]?.name ?? '', this.axes); }
+        }
+        if (clip) moved += clipHair(pos, clip, this.axes.headC, hairChains(part.prep, pi, (n) => this.bones.has(n)));
+        for (const [map, margin] of caps) moved += pullUnder(pos, cap!.from, map, this.axes.headC, margin);
+        pa.needsUpdate = true;
+        if (base.index && geo.index) {
+          const out = geo.index.array as Uint16Array | Uint32Array;
+          const n = hide.length ? visibleIndex(base.index.array, hide, out) : (out.set(base.index.array as Uint16Array), base.index.count);
+          if (hide.length) stats.hidden = (base.index.count - n) / 3;
+          geo.setDrawRange(0, n);
+          geo.index.needsUpdate = true;
+        }
+        if (sm.geometry !== geo) sm.geometry = geo;
+      });
+      if (moved) stats[slot] = moved;
+    }
+    this.fitStats = stats;
+  }
+
+  /** Make sure the pool holds every kind a look can need (as many inked materials as the busiest look draws, one NPC
+   *  eye, one player eye with its iris layer), and put the spare ones on stage at zero scale for the next few frames:
+   *  they compile with the trainer's first frame instead of on a later equip. */
+  private async warmPool() {
+    const T = this.ix.parts, shown = (p: PartDef, k: Kind) => p.mats.filter((m) => m.show !== false && kindOf(m) === k).length;
+    const most = (slot: Slot, k: Kind) => Math.max(0, ...T.filter((p) => p.slot === slot).map((p) => shown(p, k)));
+    const inks = SLOT_KEYS.reduce((s, k) => s + most(k, 'ink'), 0);
+    const geo = [...this.worn.values()][0]?.meshes[0]?.geometry;
+    if (!geo || this.disposed) return;
+    const inUse = (k: Kind) => [...this.worn.values()].reduce((s, w) => s + w.mats.filter((m) => m.kind === k).length, 0);
+    const need: { kind: Kind; part?: PartDef }[] = [];
+    for (let i = inUse('ink'); i < inks; i++) need.push({ kind: 'ink' });
+    for (const k of ['eye', 'iris'] as Kind[]) if (!inUse(k)) need.push({ kind: k, part: T.find((p) => p.slot === 'face' && p.mats.some((m) => m.show !== false && kindOf(m) === k)) });
+    const mats: PoolMat[] = [], meshes: SkinnedMesh[] = [];
+    for (const n of need) {
+      let map: Texture, iris: Texture | null = null, gfb = '';
+      if (n.part) {
+        const i = n.part.mats.findIndex((m) => kindOf(m) === n.kind), md = n.part.mats[i];
+        const pm = await loadMesh(n.part.mesh, this.ix, 0);
+        map = this.eyeCopy(await loadTex(md.t));
+        if (n.kind === 'iris') { iris = await loadTex(md.eye!.iris!); gfb = gfbOf(pm.prims[i]); }
+      } else map = (this.worn.get('body') ?? [...this.worn.values()][0]).mats[0].mat.map!;
+      if (this.disposed) return;
+      const pm = this.take(n.kind, `${n.kind}|${gfb}`, map, iris, gfb);
+      const sm = new SkinnedMesh(geo, pm.mat);
+      sm.scale.setScalar(0); sm.frustumCulled = false; sm.castShadow = true; sm.receiveShadow = false;
+      this.root.add(sm); sm.bind(this.skeleton, new Matrix4());
+      mats.push(pm); meshes.push(sm);
+    }
+    if (meshes.length) this.warm = { meshes, mats, frames: 3 };
+  }
+
+  /** Rest, then the face's own jaw and lip rests, then the pose (arms out over a wide robe or cape). */
+  private pose() {
+    this.rig.forEach((b, i) => { b.position.copy(this.restLocal[i].p); b.quaternion.copy(this.restLocal[i].q); });
+    const f = this.worn.get('face')?.face;
+    if (f) for (const [n, r] of f) { const b = this.bones.get(n)!; b.position.copy(r.p); b.quaternion.copy(r.q); }
+    testPose(this.bones, this.restWorld, this.posed, partById(this.look.top)?.spread ?? 0);
+    this.root.updateMatrixWorld(true);
+  }
+
+  private syncFades() { (this.fx as FadeFx).meshes = [...this.worn.values()].flatMap((w) => w.meshes); }
+
+  /** A rig joint or locator: CamTgtHead / CamTgtBust / CamTgtBody / CamTgtFoot for framing, loc_ob_ball for the throw. */
+  locator(name: string) { return this.bones.get(name); }
+
+  /** the parts worn now, by slot */
+  get parts() { return new Map([...this.worn].map(([k, w]) => [k, w.def])); }
+  /** the drawn meshes of a slot (QA) */
+  meshesOf(slot: Slot) { return this.worn.get(slot)?.meshes ?? []; }
+  /** triangles drawn */
+  get tris() { let n = 0; for (const w of this.worn.values()) for (const sm of w.meshes) if (sm.visible) n += Math.min(sm.geometry.index?.count ?? 0, sm.geometry.drawRange.count) / 3; return n; }
+  /** draw calls (primitives drawn) */
+  get prims() { let n = 0; for (const w of this.worn.values()) n += w.meshes.filter((m) => m.visible).length; return n; }
+  /** materials this trainer owns (in use and spare): each compiled once */
+  get materials() { return this.allMats.length; }
+
+  /** Play a clip once clips exist (index.clips); false until then. */
+  play(_name: string): boolean { return false; }
+
+  update(dt: number) {
+    this.face.update(dt);
+    const m = this.fx;
+    for (const { fx: f } of this.allMats) {
+      f.flash.value = m.flash.value; f.tintAmt.value = m.tintAmt.value; f.rimAmt.value = m.rimAmt.value; f.fade.value = m.fade.value;
+      f.tint.value.copy(m.tint.value); f.rim.value.copy(m.rim.value);
+    }
+    // a fade twin (toon.ts setFade) keeps the texture its material had when it was made: follow the material's
+    for (const w of this.worn.values()) for (const sm of w.meshes) {
+      const u = sm.userData as { fadeMat?: Material & { map?: Texture | null }; solidMat?: Material & { map?: Texture | null } };
+      const solid = (sm.material === u.fadeMat ? u.solidMat : sm.material) as { map?: Texture | null } | undefined;
+      if (u.fadeMat && solid && u.fadeMat.map !== solid.map) u.fadeMat.map = solid.map ?? null;
+    }
+    if (this.warm && --this.warm.frames <= 0) {
+      for (const sm of this.warm.meshes) sm.removeFromParent();
+      for (const pm of this.warm.mats) this.give(pm);
+      this.warm = null;
+    }
+    for (let i = this.trash.length - 1; i >= 0; i--) if (--this.trash[i].frames <= 0) { this.trash[i].t.dispose(); this.trash.splice(i, 1); }
+  }
+
+  dispose() {
+    this.disposed = true;
+    for (const k of [...this.worn.keys()]) this.unwear(k);
+    if (this.warm) for (const sm of this.warm.meshes) sm.removeFromParent();
+    for (const pm of this.allMats) {
+      if (pm.mat.map?.userData.avatarCopy) pm.mat.map.dispose();
+      if (pm.dye.maskNode?.value.userData.avatarCopy) pm.dye.maskNode.value.dispose();
+      pm.mat.dispose();
+    }
+    for (const { t } of this.trash) t.dispose();
+    this.allMats = []; this.pool.clear(); this.trash = [];
+    this.root.removeFromParent();
+  }
+}

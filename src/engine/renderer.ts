@@ -1,12 +1,22 @@
-import { NeutralToneMapping, Color, PCFShadowMap, RenderPipeline, WebGPURenderer, type Camera, type Scene } from 'three/webgpu';
-import { dot, float, length, mix, renderOutput, saturation, screenSize, screenUV, smoothstep, uniform, vec2, vec3, vec4, toonOutlinePass } from 'three/tsl';
+import { NeutralToneMapping, Color, PCFShadowMap, RenderPipeline, Vector2, WebGPURenderer, type Camera, type Scene } from 'three/webgpu';
+import { abs, atan, dot, float, floor, fract, length, mix, renderOutput, saturation, screenSize, screenUV, sin, smoothstep, step, uniform, vec2, vec3, vec4, toonOutlinePass } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
+import { PERF, perfSwitch } from './perf';
 
 export interface View {
   pipeline: RenderPipeline;
-  /** Battle-driven screen effects: a type-colour flash and the impact-frame strobe (0 off, 1 on, -1 inverted). */
-  flash: { color: { value: Color }; amount: { value: number }; impact: { value: number } };
+  /** Battle-driven screen effects (the juice director's post state, battle3d.ts draw(); docs/improve/game-feel.md §4.3):
+   *  color / amount: a full-screen flash, amount being the mix weight itself (0.30 at most for your own big move);
+   *  impact: the Full impact frame, one inversion (1 hard black / white, -1 its negative, 0 off);
+   *  lite: the Lite impact frame (0..1: 60% desaturated, 0.12 white);
+   *  lines / impUV / impSeed: speed lines bursting from a screen point (screenUV, 0..1 from the top left), 0..1 strength. */
+  flash: {
+    color: { value: Color }; amount: { value: number }; impact: { value: number }; lite: { value: number };
+    lines: { value: number }; impUV: { value: Vector2 }; impSeed: { value: number };
+  };
+  /** edge vignette: a colour over the edges only (hit edge flashes, the foe's big move, low HP), amount 0..1 at the corners */
+  vig: { color: { value: Color }; amount: { value: number } };
   /** cinematic dim (Mega Evolution): 0 off .. 1 the arena sinks to a dark violet round a lit centre */
   dim: { value: number };
   render(): void;
@@ -14,7 +24,8 @@ export interface View {
 
 // WebGPURenderer falls back to WebGL 2 on its own when navigator.gpu is missing.
 export async function createRenderer(canvas: HTMLCanvasElement) {
-  const renderer = new WebGPURenderer({ canvas, antialias: false });
+  // ?perf (engine/perf.ts): GPU timestamp queries for the overlay's GPU ms
+  const renderer = new WebGPURenderer({ canvas, antialias: false, trackTimestamp: PERF });
   renderer.toneMapping = NeutralToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
@@ -59,15 +70,20 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
     get scale() { return scale; },
     renderer,
     backend: (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2',
-    /** A post chain for one scene + camera: toon ink outlines, bloom, vibrance, screen flash, impact frames. */
+    /** A post chain for one scene + camera: toon ink outlines, bloom, vibrance, screen flash, edge vignette, impact frames and
+     *  speed lines. Every battle effect is a uniform on this one graph (game-feel §6): nothing is added or removed at run
+     *  time, so no effect ever compiles a shader mid-fight. */
     view(scene: Scene, camera: Camera, opts: { outline?: number; bloom?: number } = {}): View {
       cams.add(camera); resize();
       const scenePass = toonOutlinePass(scene, camera, new Color(0.07, 0.05, 0.1), opts.outline ?? 0.0036, 1);
       const color = scenePass.getTextureNode('output');
-      const glow = bloom(color, opts.bloom ?? 0.45, 0.35, 0.82);
-      const flashColor = uniform(new Color(1, 1, 1)), flashAmt = uniform(0), impact = uniform(0);
+      // ?perf=no-bloom: the chain without it, so the GPU delta is bloom's cost
+      const glow = perfSwitch('no-bloom') ? null : bloom(color, opts.bloom ?? 0.45, 0.35, 0.82);
+      const flashColor = uniform(new Color(1, 1, 1)), flashAmt = uniform(0), impact = uniform(0), lite = uniform(0);
+      const lines = uniform(0), impUV = uniform(new Vector2(0.5, 0.5)), impSeed = uniform(0);
+      const vigCol = uniform(new Color(1, 1, 1)), vigAmt = uniform(0);
       // saturation, not vibrance: vibrance pushes every channel away from the max, which crushes the green of a saturated orange (Charmander / Charizard came out red)
-      let out = saturation(color.add(glow), 1.1);
+      let out = saturation(glow ? color.add(glow) : color, 1.1);
       // cinematic dim: everything but a soft disc round the screen's middle (where the shot frames its subject) drops to a
       // desaturated deep violet, so the light show reads; the bloom of the effects themselves stays bright
       const dimAmt = uniform(0);
@@ -75,17 +91,38 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
       const lumC = dot(out, vec3(0.299, 0.587, 0.114));
       const darkBg = mix(vec3(lumC, lumC, lumC), out, 0.35).mul(0.3).add(vec3(0.035, 0.015, 0.07));
       out = mix(out, darkBg, dimAmt.mul(float(1).sub(smoothstep(0.62, 0.1, dd).mul(0.7))));
-      out = mix(out, vec3(flashColor), flashAmt.mul(0.55));
-      // impact frame: hard black / white, strobing to its negative
+      // full-screen flash: the weight is the uniform itself (the battle sets 0.30 at most: your own big move). A colour uniform
+      // is a vec3 in the shader; its node type just doesn't say so (vfx.ts reads its terrain colour the same way)
+      out = mix(out, vec3(flashColor as never), flashAmt);
+      // edge vignette: the colour over the edges and corners only, the middle (the crosshair, the fight) left clear
+      out = mix(out, vec3(vigCol as never), vigAmt.mul(smoothstep(0.5, 1.05, dd)));
+      // Lite impact frame: one frame 60% desaturated with a little white
       const lum = out.dot(vec3(0.299, 0.587, 0.114));
+      out = mix(mix(out, vec3(lum, lum, lum), lite.mul(0.6)), vec3(1), lite.mul(0.12));
+      // Full impact frame: one hard black / white frame, then one of its negative (impact 1, then -1), never a strobe
       const bw = lum.greaterThan(0.33).select(float(1), float(0));
-      const strobe = impact.lessThan(0).select(float(1).sub(bw), bw);
-      out = mix(out, vec3(strobe), impact.abs());
+      const inv = impact.lessThan(0).select(float(1).sub(bw), bw);
+      out = mix(out, vec3(inv), impact.abs());
+      // speed lines from the hit (the 2D game's impact frame, render.js): 120 angular sectors round impUV, about a quarter of
+      // them lit, each a thin wedge (a manga concentration line: a hair at its inner end, ~7 px at the screen's edge) from its
+      // own inner radius to its own outer one, so they burst rather than rule the screen (aspect-correct: they stay straight)
+      const d = screenUV.sub(impUV).mul(vec2(screenSize.x.div(screenSize.y), 1)), r = length(d);
+      const sec = atan(d.y, d.x).div(6.2832).add(0.5).mul(120), id = floor(sec);
+      const on = step(0.74, fract(sin(id.mul(12.9898).add(impSeed)).mul(43758.5453)));
+      const r0 = fract(sin(id.mul(78.233).add(impSeed)).mul(23421.631)).mul(0.16).add(0.07);
+      const r1 = r0.add(0.3).add(fract(sin(id.mul(39.425).add(impSeed)).mul(17371.913)).mul(0.9));
+      const thin = smoothstep(0.14, 0.04, abs(fract(sec).sub(0.5)));
+      // white over the picture; over a black / white impact frame, the inverse of what is under them, so they cross both
+      const ink = mix(vec3(1), vec3(1).sub(out), impact.abs());
+      out = mix(out, ink, on.mul(thin).mul(smoothstep(r0, r0.add(0.08), r)).mul(smoothstep(r1, r1.sub(0.2), r)).mul(lines));
       // FXAA on the finished (tone-mapped, sRGB) frame instead of 4x MSAA on the whole scene pass: far cheaper with this post chain
       const pipeline = new RenderPipeline(renderer);
       pipeline.outputColorTransform = false;
       pipeline.outputNode = fxaa(renderOutput(vec4(out, 1)));
-      return { pipeline, flash: { color: flashColor, amount: flashAmt, impact }, dim: dimAmt, render: () => pipeline.render() };
+      return {
+        pipeline, flash: { color: flashColor, amount: flashAmt, impact, lite, lines, impUV, impSeed }, vig: { color: vigCol, amount: vigAmt },
+        dim: dimAmt, render: () => pipeline.render(),
+      };
     },
     resize,
   };

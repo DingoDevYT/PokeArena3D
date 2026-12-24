@@ -3,7 +3,7 @@ import { float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_flo
 import { instanceProps, loadProps, type Placement } from '../../world/props';
 import { loadAssets } from '../../world/assets';
 import { fbm } from '../../world/noise';
-import { done, fog, hex, lift, lights, ownCopy, particles, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
+import { courtCorner, done, fog, hex, lift, lights, ownCopy, particles, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
 
 /* Ember Crater: the floor of a dormant volcano. A basalt platform (the sim's court) sits in a moat of slow lava under a
    smoky red sky; basalt columns and black boulders are the cover, magma rocks break, hot springs are the puddles and dry
@@ -159,5 +159,6 @@ export async function buildCrater(scene: Scene, ar: any): Promise<ArenaView> {
   tallGrass(w, { lo: '#3a2012', mid: '#9a5a1e', hi: '#f0b24a' });
   particles(w, { count: 150, area: [38, 28, 16], mode: 'rise', speed: 0.05, size: [0.07, 0.15], color: '#ff8a2a', color2: '#ffd36a', opacity: 1, additive: true, sway: 2.2, y0: -0.5 }); // embers
   particles(w, { count: 70, area: [40, 30, 14], mode: 'fall', speed: 0.035, size: [0.05, 0.1], color: '#c9b9b0', opacity: 0.32, sway: 1.4, y0: 0 });                                  // ash
-  return done(w, sun);
+  // past the end lines is the lava moat: the trainers stand on the raised rim at their end's corners instead
+  return done(w, sun, { trainerSpot: courtCorner });
 }

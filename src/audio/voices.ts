@@ -121,13 +121,17 @@ export interface StartOpts {
   cat?: Cat; prio?: number;
   /** start this many seconds from now */
   at?: number;
+  /** a fixed pan (-1..1) instead of a place: the director's ambience across the arena (no fighter, no distance) */
+  pan?: number;
 }
 
 /** Start a voice. Returns it, or null when it was merged into one already playing or outranked by a full pool. */
 export function start(o: StartOpts): Voice | null {
   sweep();
   const c = classify(o.src, o.vol, o.rate), cat = o.cat ?? c.cat, prio = o.prio ?? c.prio, pool = POOL[cat], t = ac.currentTime + Math.max(0, o.at ?? 0);
-  const side = sideAt(o.x);
+  // the title's bouts keep their attack shouts to themselves (PLAN AU2 item 10: the demo bus, shouts off)
+  if (cat === 'cry' && prio === 1 && demo()) return null;
+  const side = o.pan === undefined ? sideAt(o.x) : -1;
   // the same file again from the same fighter within 35 ms: one louder voice, not a stack (the other fighter's copy is its
   // own sound, in its own place)
   let same = 0, oldest: Voice | null = null, newest: Voice | null = null;
@@ -146,7 +150,7 @@ export function start(o: StartOpts): Voice | null {
 
   const base = o.pre * Math.max(0, Math.min(4, o.vol)) * db(CAL[cat] + (cat === 'cry' && prio === 1 ? SHOUT_DB : 0));
   const sp = spatial(side, cat);
-  const g = new GainNode(ac, { gain: base * sp.gain }), pan = new StereoPannerNode(ac, { pan: sp.pan });
+  const g = new GainNode(ac, { gain: base * sp.gain }), pan = new StereoPannerNode(ac, { pan: o.pan === undefined ? sp.pan : Math.max(-1, Math.min(1, o.pan)) });
   let lp: BiquadFilterNode | null = null;
   g.connect(pan);
   if (side >= 0) { lp = new BiquadFilterNode(ac, { type: 'lowpass', frequency: sp.lp, Q: 0.707 }); pan.connect(lp); }
@@ -198,5 +202,18 @@ export function list() {
   return active.filter((v) => !v.dead).map((v) => ({ id: v.id, src: v.src, cat: v.cat, prio: v.prio, side: v.side, pan: +v.pan.pan.value.toFixed(3), gain: +v.g.gain.value.toFixed(4), age: +(ac.currentTime - v.t0).toFixed(3), left: +(v.end - ac.currentTime).toFixed(3), boost: v.boost }));
 }
 export const count = () => { sweep(); return active.length; };
+/** the director's per-frame look (no allocation): cries sounding (send-outs, faints: not attack shouts), and hit or move
+ *  voices sounding above -20 dB (audit §4.3's density duck) */
+const BUSY = { cries: 0, dense: 0 }, DENSE = db(-20);
+export function busy() {
+  const t = ac.currentTime;
+  BUSY.cries = BUSY.dense = 0;
+  for (const v of active) {
+    if (v.dead || t < v.t0 || t > v.end) continue;
+    if (v.cat === 'cry') { if (v.prio >= 4) BUSY.cries++; }
+    else if ((v.cat === 'hits' || v.cat === 'moves') && v.g.gain.value >= DENSE) BUSY.dense++;
+  }
+  return BUSY;
+}
 /** stop everything (leaving the game, tests) */
 export function stopAll(fade = 0.05) { for (const v of active) kill(v, fade); }

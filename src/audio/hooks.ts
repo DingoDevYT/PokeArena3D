@@ -41,7 +41,10 @@ export const CUE_SFX = {
 const S = CUE_SFX;
 /** the call volume for an assets/sfx file (the moves category) at `target` LUFS M max on the audit's §6 scale, where a move
  *  at 0.8 is -14 (engine.ts CAL then sets the whole fight 2.5 dB under that scale, these cues with it) */
-const V = (target: number) => 0.8 * db(target + 14);
+export const V = (target: number) => 0.8 * db(target + 14);
+/** AU2's sim-event cues (audit §6): Spikes biting on entry, and a heal */
+const SPIKE = 'assets/sfx/DUN_Throw_Spike.ogg';
+export const HOOK_SFX = [SPIKE];
 const jit = (k: number) => 1 + (Math.random() * 2 - 1) * k;
 const play = (src: string, vol: number, rate: number, x?: number) => AUDIO.play(src, vol, rate, x);
 
@@ -136,4 +139,30 @@ export function installHooks() {
     };
   }
   if (typeof w.hitSound === 'function') w.hitSound = hitSound;
+  // AU2 (audit §6): these run where the sim runs (offline, or the host), so AUDIO.play forwards them to a guest
+  // - heal(m, amt, x, y): a gain of 4% of max HP or more plays _heal at -18, at most once per 1.5 s per side
+  if (typeof w.heal === 'function') {
+    const heal0 = w.heal, last = [-9, -9];
+    w.heal = function (this: unknown, m: Mon) {
+      // eslint-disable-next-line prefer-rest-params
+      const g = heal0.apply(this, arguments);
+      try {
+        const b = typeof B !== 'undefined' ? B : null, i = b ? b.sides.findIndex((s) => activeMon(s) === m) : -1, now = performance.now() / 1000;
+        if (b && !b.demo && i >= 0 && g >= 0.04 * m.maxHp && now - last[i] >= 1.5) { last[i] = now; play(w.MOVE_SFX?.generic?.heal, V(-18), 1, b.sides[i].ent.x); }
+      } catch (err) { console.error(err); }
+      return g;
+    };
+  }
+  // - chip(side, m, amt, 'hazard'): Spikes (4% of max HP; Stealth Rock's share is 1.5-24% and has its own cue) on entry
+  if (typeof w.chip === 'function') {
+    const chip0 = w.chip;
+    w.chip = function (this: unknown, side: Side, m: Mon, amt: number, why: string) {
+      const hp = m?.hp;
+      // eslint-disable-next-line prefer-rest-params
+      const r = chip0.apply(this, arguments);
+      // (Magic Guard takes nothing: no sound)
+      try { if (why === 'hazard' && m && m.hp < hp && Math.abs(amt / m.maxHp - 0.04) < 1e-6 && !(typeof B !== 'undefined' && B?.demo)) play(SPIKE, V(-18), 1.1, side?.ent?.x); } catch (err) { console.error(err); }
+      return r;
+    };
+  }
 }

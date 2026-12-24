@@ -14,13 +14,17 @@
      the track's part of the wait is capped at 2 s (it starts late if its decode lands later) and the whole of it at 8 s.
    - Leaving a fight (a scene that is neither the battle, its loading screen nor the title's bouts comes up) lets its sounds
      go, the ones the cache pins excepted (audit §4.6).
-   - AUDIO.music / playMusic / musicSrc: music.ts. AUDIO.duck / locked / preload / panFor / bank / debug: the rest. */
+   - AUDIO.music / playMusic / musicSrc: music.ts. AUDIO.duck / locked / preload / panFor / bank / debug: the rest.
+   - AU2's director (director.ts) ticks after the rest each frame: the ducks, the scene flow's holds and the results bed, the
+     stingers and the battle cues, all local; AUDIO.muted is its M key's mute. */
 /* eslint-disable @typescript-eslint/no-explicit-any, prefer-rest-params */
-import { initEngine, ac, locked, duck, duckList, tick as engineTick, publishUiBus, VOL_DEFAULT, out, musicOut, limiter, vol as volNow, type Cat } from './engine';
+import { initEngine, ac, locked, duck, duckList, duckNow, tick as engineTick, publishUiBus, VOL_DEFAULT, out, musicOut, limiter, vol as volNow, muted, setMuted, type Cat } from './engine';
 import * as bank from './bank';
 import * as voices from './voices';
 import * as music from './music';
-import { installHooks, CUE_SFX } from './hooks';
+import * as synthKit from './synth';
+import { installHooks, CUE_SFX, HOOK_SFX } from './hooks';
+import { installDirector, tick as directorTick, debug as directorDebug, DIR_SFX, ambienceFor } from './director';
 
 declare const TitleScene: object | undefined;
 
@@ -48,6 +52,8 @@ export function battleSet(cfg: any): string[] {
   }
   const wm = WEATHER_MOVE[String(cfg?.weather ?? '')], ws = wm && MS?.moves?.[wm];
   if (ws) set.add(ws);
+  // the arena's ambience (AU2's director)
+  for (const s of ambienceFor(cfg?.arena?.id)) set.add(s);
   return [...set].filter((s) => bank.exists(s));
 }
 
@@ -109,7 +115,7 @@ export function installAudio() {
     return null;
   }
 
-  type Opt = { cat?: Cat; prio?: number; at?: number };
+  type Opt = { cat?: Cat; prio?: number; at?: number; pan?: number };
   /** play src now (or `at` s from now) through a voice; a sound not decoded yet starts from an element and decodes for next
    *  time; while the context is locked nothing plays (as with the element player before a click) */
   function sound(src: string, vol: number, rate: number, x: number | undefined, o: Opt = {}) {
@@ -149,6 +155,11 @@ export function installAudio() {
     /** the sounds of the fight loaded or on (released when it is left), and what the music cache holds */
     fight: () => [...fightSrcs],
     music: music.cached,
+    /** AU2: the director's state and cost, the music duck's level now, the synth builders (to render offline) */
+    director: directorDebug,
+    musicOps: music.ops,
+    duckNow,
+    synth: synthKit,
   };
   const note = (src: string, v: voices.Voice | null) => {
     if (!dbg.log) return;
@@ -164,9 +175,9 @@ export function installAudio() {
     }
     note(src, sound(src, vol ?? 1, rate ?? 1, x ?? undefined));
   };
-  A.fx = function (src: string, o: { vol?: number; rate?: number; x?: number; at?: number; bus?: Cat } = {}) {
+  A.fx = function (src: string, o: { vol?: number; rate?: number; x?: number; at?: number; bus?: Cat; pan?: number } = {}) {
     if (guest()) localAt.set(src, performance.now());
-    const v = sound(src, o.vol ?? 1, o.rate ?? 1, o.x, { cat: o.bus, at: o.at });
+    const v = sound(src, o.vol ?? 1, o.rate ?? 1, o.x, { cat: o.bus, at: o.at, pan: o.pan });
     note(src, v);
     return v ? { stop: (fade = 0.05) => { v.g.gain.setTargetAtTime(0, ac.currentTime, fade / 3); try { v.node?.stop(ac.currentTime + fade * 2); } catch { /* */ } } } : null;
   };
@@ -179,6 +190,7 @@ export function installAudio() {
   Object.defineProperty(A, 'music', { get: () => music.facade, set: () => {}, configurable: true, enumerable: true });
   Object.defineProperty(A, 'locked', { get: locked, configurable: true, enumerable: true });
   A.duck = duck;
+  Object.defineProperty(A, 'muted', { get: () => muted, set: (v: unknown) => setMuted(!!v), configurable: true, enumerable: true });
   A.preload = (srcs: Iterable<string>) => bank.preload(srcs);
   A.panFor = (x?: number) => voices.panAt(x);
   A.bank = { budget: bank.budget, get bytes() { return bank.stats.bytes; }, get count() { return bank.stats.count; }, get pending() { return bank.stats.pending; }, get failed() { return bank.stats.failed; }, get: (s: string) => bank.get(s), exists: bank.exists, meta: bank.meta };
@@ -186,6 +198,8 @@ export function installAudio() {
 
   // the sim's battle calls (hooks.ts), after za-theme.js has installed its own overrides (index.html loads it first)
   installHooks();
+  // AU2's director: its sounds are local (sound(), not A.fx: a guest's dedupe of the host's forwarded sounds stays untouched)
+  installDirector((src, vol, rate, x, o) => sound(src, vol, rate, x, o));
 
   // ---- each fight's sounds (every set R3D.load decoded since the last release), let go when the fight is left
   const fightSrcs = new Set<string>();
@@ -203,12 +217,12 @@ export function installAudio() {
   const pre = W.PRE_UPDATE as ((dt: number) => void) | undefined;
   W.PRE_UPDATE = (dt: number) => {
     pre?.(dt);
-    try { engineTick(); voices.tick(dt); music.tick(); leaveCheck(); } catch (e) { console.error(e); }
+    try { engineTick(); voices.tick(dt); music.tick(); directorTick(dt); leaveCheck(); } catch (e) { console.error(e); }
   };
   ac.addEventListener('statechange', () => { if (ac.state === 'running') music.onUnlock(); });
 
   // decode ahead: the generic and cue sounds now (pinned), each fight's set while its loading screen is up
-  bank.preload([...Object.values((W.MOVE_SFX?.generic ?? {}) as Record<string, string>), ...Object.values(CUE_SFX)], true);
+  bank.preload([...Object.values((W.MOVE_SFX?.generic ?? {}) as Record<string, string>), ...Object.values(CUE_SFX), ...DIR_SFX, ...HOOK_SFX], true);
   const R = W.R3D;
   if (R && typeof R.load === 'function') {
     const load0 = R.load;

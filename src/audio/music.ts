@@ -12,7 +12,8 @@
      sound, audit §5.1). A menu track keeps its place when another track takes over and comes back to it; a battle track
      starts from its top every time (audit §5.2). A phone with deviceMemory <= 4 streams every track this way.
    - Every track is trimmed to -14 LUFS (music.json's integrated loudness), so menu -> battle is level; engine.ts puts the
-     bed at -23. A change of track is a short fade, not a cut (AU2's director adds the real crossfades and ducks).
+     bed at -23. A change of track is a crossfade by the scene flow's rules (play(), PLAN AU2); the director (director.ts)
+     holds the music on the loading screen and after a fight, lays the results bed and drives the ducks.
    - AUDIO.music is a facade: its volume setter does nothing (the music bus follows AUDIO.vol.music, audit §4.8), and its
      paused / play() still let core.js unlockAudio() start the music on the first key or click. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -31,18 +32,32 @@ const isMenu = (k: string) => Object.values(((window as any).MUSIC ?? {}) as Rec
 
 interface Track {
   src: string; info: Info | undefined; out: GainNode;
+  /** a level on top of the trim (the results bed plays its track at -6 dB) */
+  lv: number;
   readonly playing: boolean; readonly ended: boolean;
-  play(fade: number, from?: number): void;
-  pause(fade: number): void;
+  /** ep: an equal-power fade (a crossfade's half), else linear */
+  play(fade: number, from?: number, ep?: boolean): void;
+  pause(fade: number, ep?: boolean): void;
+  /** to `lv` over fade s, if it plays */
+  level(lv: number, fade: number): void;
   time(): number;
   seek(t: number): void;
   tick(): void;
 }
 
-const ramp = (p: AudioParam, to: number, fade: number) => {
-  const t = ac.currentTime;
-  p.cancelScheduledValues(t); p.setValueAtTime(p.value, t);
-  p.linearRampToValueAtTime(to, t + Math.max(0.005, fade));
+/** dev (AUDIO.debug.musicOps()): the last 60 track operations, [context time, what, track] */
+const opLog: [number, string, string][] = [];
+const op = (what: string, src: string) => { opLog.push([+ac.currentTime.toFixed(3), what, src.slice(src.lastIndexOf('/') + 1)]); if (opLog.length > 60) opLog.shift(); };
+export const ops = () => opLog.slice();
+
+/** p from where it is now to `to` over fade s: linear, or (ep) the equal-power shape, sin up / cos down, in 8 linear steps (a
+ *  crossfade of two uncorrelated tracks then keeps its power: sin^2 + cos^2 = 1); setValueCurveAtTime can't be cut short cleanly */
+const ramp = (p: AudioParam, to: number, fade: number, ep = false, from0?: number) => {
+  const t = ac.currentTime, from = from0 ?? p.value;
+  p.cancelScheduledValues(t); p.setValueAtTime(from, t);
+  fade = Math.max(0.005, fade);
+  if (!ep || fade < 0.05) { p.linearRampToValueAtTime(to, t + fade); return; }
+  for (let i = 1; i <= 8; i++) { const u = i / 8, k = to > from ? Math.sin((u * Math.PI) / 2) : 1 - Math.cos((u * Math.PI) / 2); p.linearRampToValueAtTime(from + (to - from) * k, t + fade * u); }
 };
 
 /** A buffer track's loop on whole sample frames of its decoded buffer (sample rate sr, n frames long): loopStart rounded to a
@@ -99,22 +114,25 @@ class BufferTrack implements Track {
   private le = 0;
   private want = false;
   private failed: ElementTrack | null = null;
+  lv = 1;
   constructor(public src: string, public info: Info) { this.out = new GainNode(ac, { gain: 0 }); this.out.connect(musicIn); }
   get playing() { return this.failed ? this.failed.playing : this.want; }
   get ended() { return false; }
   /** it holds its decoded buffer (only while it plays) */
   get holds() { return !!this.buf; }
-  private trim() { return db(MUSIC_REF - this.info.lufs); }
-  play(fade: number, from = 0) {
-    if (this.failed) return this.failed.play(fade, from);
+  private trim() { return db(MUSIC_REF - this.info.lufs) * this.lv; }
+  play(fade: number, from = 0, ep = false) {
+    if (this.failed) return this.failed.play(fade, from, ep);
     this.want = true;
+    op(`play ${fade} from ${from}`, this.src);
     decode(this.src, this.info).then((b) => {
+      op(`decoded want=${this.want} node=${!!this.node} buf=${!!b}`, this.src);
       if (!this.want || this.node) return;
-      if (!b) { this.failed = new ElementTrack(this.src, this.info, this.out); this.failed.play(fade, from); return; }
-      this.buf = b; this.start(from, fade);
+      if (!b) { this.failed = new ElementTrack(this.src, this.info, this.out); this.failed.lv = this.lv; this.failed.play(fade, from, ep); return; }
+      this.buf = b; this.start(from, fade, ep);
     });
   }
-  private start(from: number, fade: number) {
+  private start(from: number, fade: number, ep = false) {
     const b = this.buf!;
     const [ls, le] = loopFrames(this.info, b.sampleRate, b.length);
     const s = new AudioBufferSourceNode(ac, { buffer: b, loop: true, loopStart: ls, loopEnd: le });
@@ -122,20 +140,23 @@ class BufferTrack implements Track {
     const at = ac.currentTime + 0.02;
     s.start(at, Math.min(from, b.duration - 0.01));
     this.node = s; this.from = from; this.t0 = at; this.ls = ls; this.le = le;
+    if (ep && fade >= 0.05) { ramp(this.out.gain, this.trim(), fade + 0.02, true, 0); return; }
     this.out.gain.cancelScheduledValues(ac.currentTime);
     this.out.gain.setValueAtTime(0, ac.currentTime);
     this.out.gain.linearRampToValueAtTime(this.trim(), at + Math.max(0.005, fade));
   }
-  pause(fade: number) {
-    if (this.failed) return this.failed.pause(fade);
+  pause(fade: number, ep = false) {
+    if (this.failed) return this.failed.pause(fade, ep);
+    op(`pause ${fade}`, this.src);
     this.want = false;
     const s = this.node; this.node = null;
     // the source keeps the buffer until it has stopped; the track lets go of it now, so a stopped track holds nothing
     // (play() gets it back from the cache, or decodes it again)
     this.buf = null;
-    ramp(this.out.gain, 0, fade);
+    ramp(this.out.gain, 0, fade, ep);
     if (s) try { s.stop(ac.currentTime + fade + 0.01); } catch { /* stopped */ }
   }
+  level(lv: number, fade: number) { this.lv = lv; if (this.failed) return this.failed.level(lv, fade); if (this.node) ramp(this.out.gain, this.trim(), fade); }
   /** where in the file it is now (inside the loop once it has wrapped) */
   time() {
     if (this.failed) return this.failed.time();
@@ -183,27 +204,36 @@ class ElementTrack implements Track {
     s.g.disconnect();
     this.els[i] = undefined as unknown as { a: HTMLAudioElement; g: GainNode };
   }
-  private trim() { return db(MUSIC_REF - (this.info?.lufs ?? MUSIC_REF)); }
-  play(fade: number, from?: number) {
+  lv = 1;
+  private trim() { return db(MUSIC_REF - (this.info?.lufs ?? MUSIC_REF)) * this.lv; }
+  play(fade: number, from?: number, ep = false) {
     this.want = true;
+    op(`play ${fade} from ${from}`, this.src);
     if (locked()) return; // started by the unlock (onUnlock)
     const e = this.el(this.cur);
     // where it was asked to start, else where it was left, else at its first sound (pmdo-shop opens on 0.5 s of silence,
-    // which played as dead air every time Teams opened: audit F5)
-    e.a.currentTime = from ?? (this.pos || this.info?.loopStart || 0);
+    // which played as dead air every time Teams opened: audit F5). One still sounding (asked back while it fades out) just
+    // turns round, with no seek
+    if (from !== undefined || e.a.paused) e.a.currentTime = from ?? (this.pos || this.info?.loopStart || 0);
     e.g.gain.cancelScheduledValues(ac.currentTime); e.g.gain.value = 1;
+    const go = () => { if (this.want) ramp(this.out.gain, this.trim(), fade, ep); };
+    // an element that can't play yet (a first visit: the file still loading) fades in from when it starts, not before it
+    // (its fade used to finish in silence, then the track popped in at full level)
+    if (e.a.readyState >= 3 || !e.a.paused) go();
+    else { ramp(this.out.gain, 0, 0.01); e.a.addEventListener('playing', go, { once: true }); }
     e.a.play().catch(() => {});
-    ramp(this.out.gain, this.trim(), fade);
   }
-  pause(fade: number) {
+  pause(fade: number, ep = false) {
+    op(`pause ${fade}`, this.src);
     this.want = false;
     const e = this.els[this.cur];
     if (!e) return;
     this.pos = e.a.currentTime;
-    ramp(this.out.gain, 0, fade);
+    ramp(this.out.gain, 0, fade, ep);
     setTimeout(() => { if (this.want) return; e.a.pause(); this.drop(1 - this.cur); }, fade * 1000 + 30);
     this.phase = 'idle';
   }
+  level(lv: number, fade: number) { this.lv = lv; if (this.want && !locked()) ramp(this.out.gain, this.trim(), fade); }
   time() { return this.els[this.cur]?.a.currentTime ?? 0; }
   seek(t: number) { const e = this.els[this.cur]; if (e) e.a.currentTime = t; }
   /** The loop, on two elements. A media element takes 20-100 ms to really start, so near loopEnd the partner starts silently
@@ -250,23 +280,84 @@ function make(src: string): Track {
   return i && i.kind === 'buffer' && !lowMem ? new BufferTrack(src, i) : new ElementTrack(src, i && i.kind === 'buffer' ? { ...i, xfade: 0.12 } : i);
 }
 
-/** AUDIO.playMusic */
+/** Flowery's own track (render.js FLOWERY_MUSIC): it takes over a fight with a 1.0 s crossfade (audit §5.2) */
+const FLOWERY = 'assets/music/flower-man.mp3';
+/** the director paused the music on purpose (the loading screen, the results): a key or click (core.js unlockAudio) mustn't
+ *  start it again; the next playMusic clears it */
+let held = false;
+/** the results bed: a menu track under the results at -6 dB, not the music proper (musicSrc stays the fight's) */
+let bedT: Track | null = null;
+/** the director's veto: playMusic(src) is ignored while it says so (Settings opened from the pause keeps the fight's music) */
+let guard: ((src: string) => boolean) | null = null;
+export function setGuard(g: (src: string) => boolean) { guard = g; }
+
+/** AUDIO.playMusic. The scene flow (audit §5.2): menu <-> menu (Menu <-> Teams) an equal-power crossfade over 0.8 s, each menu
+ *  track coming back where it left off; into Flowery's track 1.0 s both ways; a battle track in at its top over 50 ms (its
+ *  intro under 3, 2, 1) while the one before goes over 0.4 s; out of a fight to a menu track 0.4 s out, 0.8 s in. */
 export function play(src: string) {
   src = src || '';
-  const k = key(src);
-  if (cur && cur.src === k) { if (cur.ended) cur.play(0.05, 0); else if (!cur.playing) cur.play(0.05); return; }
-  if (cur) cur.pause(0.06);
+  const k = key(src), menu = isMenu(k);
+  op(`playMusic${guard?.(k) ? ' (vetoed)' : ''}`, k);
+  if (guard?.(k)) return;
+  plays++;
+  // the results bed is this track: it becomes the music, rising to full over 0.8 s (audit §5.2 Results -> Setup)
+  if (bedT && bedT.src === k) {
+    if (cur && cur !== bedT && cur.playing) cur.pause(0.4);
+    cur = bedT; bedT = null; held = false;
+    (AUDIO as any).musicSrc = src;
+    cur.level(1, 0.8);
+    prune();
+    return;
+  }
+  if (bedT) bedOff(0.4);
+  if (cur && cur.src === k) {
+    held = false;
+    // the same track again: a menu track resumes where it was (0.8 s in), a battle track starts from its top (a Rematch)
+    if (cur.ended) cur.play(0.05, 0); else if (!cur.playing) { if (menu) cur.play(0.8, undefined, true); else cur.play(0.05, 0); }
+    return;
+  }
+  const fl = k === FLOWERY, from = cur?.src ?? '', both = menu && !!from && isMenu(from);
+  if (cur) cur.pause(fl ? 1 : both ? 0.8 : 0.4, fl || both);
   (AUDIO as any).musicSrc = src;
-  cur = null;
+  cur = null; held = false;
   if (!src) { prune(); return; }
   let t = tracks.get(k);
   if (!t) { t = make(k); tracks.set(k, t); }
   cur = t;
+  t.lv = 1;
   if (upcoming === k) upcoming = '';
   prune();
   // a battle track starts from its top every time it is picked (audit §5.2); a menu track comes back to where it was
-  t.play(0.05, isMenu(k) ? undefined : 0);
+  if (fl) t.play(1, 0, true); else if (menu) t.play(0.8, undefined, true); else t.play(0.05, 0);
 }
+/** playMusic calls so far (the director tells a Restart, which asks for no music, from a Rematch, which does) */
+let plays = 0;
+export const playCount = () => plays;
+/** the director: the music out over fade s and held there (Setup -> Loading 0.6 s; after B.over's fade), keeping its place */
+export function fadeOut(fade: number) { op(`fadeOut ${fade}`, cur?.src ?? ''); if (cur?.playing) cur.pause(fade); held = true; }
+/** the director: the battle track from its top again (a Restart from the pause, which doesn't ask for music) */
+export function restart() {
+  const t = cur;
+  if (!t || !t.playing || isMenu(t.src)) return;
+  op('restart', t.src);
+  // out over 50 ms, then in from the top once that has finished (both go through the track's one gain)
+  t.pause(0.05);
+  setTimeout(() => { if (cur === t && !t.playing) t.play(0.05, 0); }, 70);
+}
+/** the director: the results bed, `src` at lv (linear) in over fade s, under the fight's (silent) track */
+export function bed(src: string, lv: number, fade: number) {
+  const k = key(src);
+  if (!k || (bedT && bedT.src === k)) return;
+  if (bedT) bedOff(0.4);
+  let t = tracks.get(k);
+  if (!t) { t = make(k); tracks.set(k, t); }
+  if (t === cur) { cur.level(lv, fade); return; }
+  bedT = t; t.lv = lv;
+  t.play(fade, isMenu(k) ? undefined : 0, true);
+}
+export function bedOff(fade: number) { const t = bedT; bedT = null; if (t && t !== cur) t.pause(fade); }
+/** what the director needs to know: the track playing (key) and whether it's a menu track; the bed's */
+export const state = () => ({ src: cur?.src ?? '', playing: !!cur?.playing, menu: !!cur && isMenu(cur.src), held, bed: bedT?.src ?? '', time: cur ? cur.time() : 0 });
 /** decode a battle track ahead (the loading screen); it is kept for that fight, and the last fight's goes */
 export function preload(src: string | undefined) {
   const i = src ? info(src) : undefined;
@@ -281,13 +372,15 @@ export function release() { upcoming = ''; prune(); }
 export const cached = () => ({ bufs: [...bufs.keys()], upcoming, held: [...tracks.values()].filter((t) => t instanceof BufferTrack && t.holds).map((t) => t.src) });
 export function tick() {
   cur?.tick();
+  bedT?.tick();
 }
-export function onUnlock() { if (cur instanceof ElementTrack) cur.resume(); }
+/** the context runs (its first unlock, or back from a hidden tab): start what was asked for while it couldn't */
+export function onUnlock() { if (cur instanceof ElementTrack) cur.resume(); if (bedT instanceof ElementTrack) bedT.resume(); }
 
 /** AUDIO.music */
 export const facade = {
-  get paused() { return locked() || !cur || !cur.playing; },
-  play() { if (ac.state === 'suspended') ac.resume().catch(() => {}); if (cur && !cur.playing) cur.play(0.05); return Promise.resolve(); },
+  get paused() { return locked() || !cur || (!cur.playing && !held); },
+  play() { if (ac.state === 'suspended') ac.resume().catch(() => {}); if (cur && !cur.playing && !held) cur.play(0.05); return Promise.resolve(); },
   pause() { cur?.pause(0.06); },
   get volume() { return (AUDIO as any).vol?.music ?? 0; },
   set volume(_v: number) { /* the music bus follows AUDIO.vol.music */ },

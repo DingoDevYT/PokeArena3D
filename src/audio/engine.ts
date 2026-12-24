@@ -120,7 +120,7 @@ const set = (n: GainNode, v: number, tc = 0.03) => {
 export function tick() {
   readVol();
   const sfx = slider(vol.sfx);
-  set(bus.master, slider(vol.master));
+  set(bus.master, muted ? 0 : slider(vol.master));
   set(bus.sfx, sfx); set(bus.ui, sfx); set(bus.amb, sfx);
   set(bus.cry, slider(vol.cry));
   set(musicBus, slider(vol.music) * db(MUSIC_CAL));
@@ -144,21 +144,45 @@ export function publishUiBus() {
   if (typeof ZS === 'undefined' && !(window as any).ZS) (window as any).ZS = { bus: bus.ui };
 }
 
-// ---- music ducks (audit §4.3; AU2's director drives most of them): each named duck holds a level and a low-pass; the music
-// plays at the sum of the levels under the lowest of the low-passes
+/** M in a fight (AU2's director): everything off at the master, until M again (this session only) */
+export let muted = false;
+export function setMuted(on: boolean) { muted = on; if (bus.master) set(bus.master, on ? 0 : slider(vol.master)); }
+
+// ---- music ducks (audit §4.3; AU2's director drives them from synced state): each named duck holds a level and a low-pass;
+// the music plays at the sum of the levels (at most -60) under the lowest of the low-passes. A change that takes the music
+// down moves at its attack, one that lets it back up at its release (time constant = the time / 3: setTargetAtTime is ~95% of
+// the way there by then). Several changes in one frame go out as one: duckSet() each, then duckCommit().
 type Duck = { db: number; lp: number };
 const ducks = new Map<string, Duck>();
 const PRESET: Record<string, Duck> = { pause: { db: -8, lp: 1200 }, mega: { db: -12, lp: 22000 }, ko: { db: -10, lp: 700 } };
+let duckSum = 0, duckLp = 22000, tcDown = 0, tcUp = 0;
+/** hold (dB < 0) or let go (0) one duck; nothing moves until duckCommit() */
+export function duckSet(name: string, dB: number, lp = 22000, attack = 0.2, release = 0.3) {
+  const was = ducks.get(name);
+  if (dB < 0) {
+    if (was && was.db === dB && was.lp === lp) return;
+    if (!was || dB < was.db || lp < was.lp) tcDown = tcDown ? Math.min(tcDown, attack / 3) : attack / 3;
+    if (was && (dB > was.db || lp > was.lp)) tcUp = Math.max(tcUp, release / 3);
+    ducks.set(name, { db: dB, lp });
+  } else if (was) { ducks.delete(name); tcUp = Math.max(tcUp, release / 3); }
+}
+export function duckCommit() {
+  if (!ac || (!tcDown && !tcUp)) return;
+  let sum = 0, lp = 22000;
+  for (const d of ducks.values()) { sum += d.db; lp = Math.min(lp, d.lp); }
+  sum = Math.max(-60, sum);
+  const t = ac.currentTime, tcG = sum < duckSum ? tcDown || tcUp : tcUp || tcDown, tcF = lp < duckLp ? tcDown || tcUp : tcUp || tcDown;
+  if (sum !== duckSum) musicIn.gain.setTargetAtTime(db(sum), t, Math.max(0.003, tcG));
+  if (lp !== duckLp) musicLP.frequency.setTargetAtTime(lp, t, Math.max(0.003, tcF));
+  duckSum = sum; duckLp = lp; tcDown = tcUp = 0;
+}
 /** AUDIO.duck(name, on | dB, { attack, release, lp }): on (true or a dB below 0) holds the duck; off (false or 0) lets it go */
 export function duck(name: string, amount: boolean | number, o: { attack?: number; release?: number; lp?: number } = {}) {
   if (!ac) return;
   const on = amount === true || (typeof amount === 'number' && amount < 0);
-  if (on) ducks.set(name, { db: typeof amount === 'number' ? amount : PRESET[name]?.db ?? -6, lp: o.lp ?? PRESET[name]?.lp ?? 22000 });
-  else ducks.delete(name);
-  let sum = 0, lp = 22000;
-  for (const d of ducks.values()) { sum += d.db; lp = Math.min(lp, d.lp); }
-  const t = ac.currentTime, tc = (on ? o.attack ?? 0.2 : o.release ?? 0.3) / 3;
-  musicIn.gain.setTargetAtTime(db(Math.max(-60, sum)), t, tc);
-  musicLP.frequency.setTargetAtTime(lp, t, tc);
+  duckSet(name, on ? (typeof amount === 'number' ? amount : PRESET[name]?.db ?? -6) : 0, o.lp ?? PRESET[name]?.lp ?? 22000, o.attack ?? 0.2, o.release ?? 0.3);
+  duckCommit();
 }
 export const duckList = () => [...ducks.entries()];
+/** the music duck's level now (dB, the gain param's current value) and its low-pass (Hz) */
+export const duckNow = () => ({ db: +(20 * Math.log10(Math.max(1e-6, musicIn.gain.value))).toFixed(2), lp: Math.round(musicLP.frequency.value) });

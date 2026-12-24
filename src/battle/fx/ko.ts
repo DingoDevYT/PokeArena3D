@@ -48,9 +48,7 @@ export class KoCine {
   private flip = 1;
   private celebrated = false;
   private confetti = 0;
-  private ducked = false;
   private midT = -1;
-  private midDuck = 0;
   private lastN = 0;
   private lastB: Battle | null = null;
   private drift = 0;
@@ -69,7 +67,7 @@ export class KoCine {
   update(dt: number, x: CineCtx, cam: TPSCamera) {
     const b = x.b;
     if (b !== this.lastB) { this.lastB = b; this.reset(b); }
-    this.midBeat(dt, b, x.me);
+    this.midBeat(dt, b);
     const ko = b.ko;
     if (!ko || b.demo) { this.cinema = this.midT >= 0 ? this.cinema : 1; this.dim = 0; return; }
     if (ko !== this.cur && this.cur === null) this.begin(x, ko);
@@ -78,8 +76,7 @@ export class KoCine {
     if (!vic) return;
     // ---- the fighters' clock and the music
     this.cinema = t < 0.08 ? 0 : t < 1 ? 0.25 : 0.25 + 0.75 * smooth(1, 1.3, t);
-    if (!this.ducked && t < 1) { this.ducked = true; aud()?.duck?.('ko', true, { attack: 0.12 }); }
-    if (this.ducked && t >= 1) { this.ducked = false; aud()?.duck?.('ko', false, { release: 0.6 }); }
+    // (the music's KO duck: src/audio/director.ts, from B.ko, held into B.over's fade)
     this.dim = 0.35 * smooth(0.08, 0.3, t) * (1 - smooth(1, 1.25, t));
     // ---- the orbit round the fainting Pokemon (the pair's middle on a double KO)
     const P = this.pose, C = this.v.copy(vic.centre);
@@ -160,11 +157,11 @@ export class KoCine {
     }
   }
 
-  /** a KO that doesn't end the match: 0.06 s of full freeze, then 0.5x, and a short music duck (the sim holds 0.18 s) */
-  private midBeat(dt: number, b: Battle, me: number) {
+  /** a KO that doesn't end the match: 0.06 s of full freeze, then 0.5x (the sim holds 0.18 s); its short music duck is the
+   *  audio director's (src/audio/director.ts) */
+  private midBeat(dt: number, b: Battle) {
     const L = b.jx as unknown as JuiceEvent[] | undefined;
-    if (L) for (const e of L) if (e.n > this.lastN) { this.lastN = e.n; if (e.k === 'hit' && e.ko && !e.last) { this.midT = 0; if (me >= 0) { aud()?.duck?.('ko', -4.4, { attack: 0.05, lp: 22000 }); this.midDuck = 0.6; } } }
-    if (this.midDuck > 0 && (this.midDuck -= dt) <= 0 && !b.ko) aud()?.duck?.('ko', false, { release: 0.3 });
+    if (L) for (const e of L) if (e.n > this.lastN) { this.lastN = e.n; if (e.k === 'hit' && e.ko && !e.last) this.midT = 0; }
     if (this.midT >= 0) {
       this.midT += dt;
       if (this.midT > 0.3 || !(b.hitstop > 0)) { this.midT = -1; this.cinema = 1; }
@@ -173,8 +170,7 @@ export class KoCine {
   }
 
   private reset(b: Battle) {
-    if (this.ducked || this.midDuck > 0) aud()?.duck?.('ko', false, { release: 0.3 });
-    this.cur = null; this.celebrated = false; this.confetti = 0; this.lastBurst = 0; this.ducked = false; this.midT = -1; this.midDuck = 0;
+    this.cur = null; this.celebrated = false; this.confetti = 0; this.lastBurst = 0; this.midT = -1;
     this.drift = 0; this.frameK = 0; this.cinema = 1; this.dim = 0;
     this.lastN = Math.max(0, ...(b.jx ?? []).map((e) => e.n));
   }

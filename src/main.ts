@@ -7,6 +7,7 @@ import { createR3D } from './r3d';
 import { loadSvIndex } from './engine/models';
 import { installAudio } from './audio/install';
 import { TeamShots, type TeamShotOpts } from './battle/teamshot';
+import { installAdventure } from './adventure/stub';
 
 const [R] = await Promise.all([createRenderer(document.getElementById('view3d') as HTMLCanvasElement), loadSvIndex()]);
 initInput(document.getElementById('game') as HTMLCanvasElement);
@@ -21,4 +22,5 @@ Object.assign(r3d, {
   teamShots: shots,
 });
 installAudio(); // the Web Audio engine takes over AUDIO (src/audio/install.ts), before the game boots and plays its first sound
+installAdventure(r3d, R); // adventure mode (src/adventure): R3D.adventure; the mode itself loads as its own chunk when entered
 window.BOOT!();

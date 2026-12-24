@@ -6,7 +6,7 @@ import { materials, prepFade, releaseDraws, setFade, toonifyCharacter, type Toon
 import { wx, wz } from '../game/coords';
 import { AvatarBody } from '../avatar/assemble';
 import { loadAvatarIndex } from '../avatar/index';
-import { cleanLook } from '../avatar/look';
+import { cleanLook, lookKey } from '../avatar/look';
 import { characterFor, characterLook, foldName } from '../avatar/presets';
 import type { Look } from '../avatar/types';
 import { groundY } from './terrain';
@@ -43,14 +43,29 @@ export function loadTrainer(id: string): Promise<GLTF> {
 }
 /** a Let's Go character worn by the creator's avatar (avatar/presets.ts): 'lgpe:<preset id>', e.g. 'lgpe:blue' */
 export const LGPE = 'lgpe:';
-const isAvatar = (id: string) => id === CUSTOM || id.startsWith(LGPE);
+/** an online opponent's own trainer from their creator: 'look:' + its lookKey, registered by peerTrainer as it arrives */
+export const PEER = 'look:';
+const PEER_LOOKS = new Map<string, Look | undefined>();
+/** The trainer a peer sent (za-theme.js NET: `tr3d` a Masters id, or 'custom' with `look3d` their creator look), or '' for
+ *  none. A look is only ever cleaned and looked up in the catalogue (cleanLook), never used as a path. */
+export function peerTrainer(tr3d: unknown, look3d?: unknown): string {
+  if (tr3d === CUSTOM) {
+    const look = look3d && typeof look3d === 'object' ? cleanLook(look3d) : undefined, id = PEER + (look ? lookKey(look) : 'default');
+    if (!PEER_LOOKS.has(id)) { if (PEER_LOOKS.size >= 16) PEER_LOOKS.delete(PEER_LOOKS.keys().next().value!); PEER_LOOKS.set(id, look); }
+    return id;
+  }
+  return typeof tr3d === 'string' && IDS.includes(tr3d) ? tr3d : '';
+}
+const isAvatar = (id: string) => id === CUSTOM || id.startsWith(LGPE) || id.startsWith(PEER);
 /** The download a trainer needs before the fight (an avatar: the creator's catalogue; its parts load with it). */
-export const preloadTrainer = (id: string): Promise<unknown> => (isAvatar(id) ? loadAvatarIndex() : loadTrainer(id));
+export const preloadTrainer = (id: string): Promise<unknown> => (!id ? Promise.resolve(null) : isAvatar(id) ? loadAvatarIndex() : loadTrainer(id));
 /** The look saved by the creator (Profile), or undefined for the default. */
 export function savedLook(): Look | undefined { const raw = STORE.get<unknown>('avatar3d', null); return raw ? cleanLook(raw) : undefined; }
 /** A trainer body: a Masters model, the player's own from the creator, or a Let's Go character in the creator's parts. */
 export const spawnTrainer = (id: string): Promise<TrainerBody> =>
-  id === CUSTOM ? AvatarTrainer.spawn(savedLook())
+  !id ? Promise.reject(new Error('no trainer on this side'))
+  : id === CUSTOM ? AvatarTrainer.spawn(savedLook())
+    : id.startsWith(PEER) ? AvatarTrainer.spawn(PEER_LOOKS.get(id))
     : id.startsWith(LGPE) ? characterLook(id.slice(LGPE.length)).then((l) => AvatarTrainer.spawn(l))
       : TrainerModel.spawn(id);
 /** The player's own pick on the Profile (a Masters id or 'custom'), or '' when they haven't picked. */
@@ -61,8 +76,14 @@ export function ownTrainer(): string { const c = STORE.get<string>('trainer3d', 
  *  2. the Masters trainer the fighter's sprite or name names (Red);
  *  3. the Let's Go character its name names, worn by the creator's avatar (Champion Blue, Green, Misty; avatar/presets.ts);
  *  4. a Masters trainer picked from its name.
- *  Online play sends no trainer: the other side picks one from the name, so a custom look stays local for now. */
-export function trainerFor(p: { cpu?: boolean; remote?: boolean; name?: string; sprite?: string; trainerSprite?: string }, avoid = ''): string {
+ *  Online, the other player's pick rides the hello / start messages as `tr3d` (+ `look3d`, their creator look) on their cfg and
+ *  side (za-theme.js NET), and wins over all of these; your own side never carries one, so it falls to 1. */
+export function trainerFor(p: { cpu?: boolean; remote?: boolean; name?: string; sprite?: string; trainerSprite?: string; tr3d?: unknown; look3d?: unknown }, avoid = ''): string {
+  // the adventure (src/adventure) names both sides' bodies while its fight loads and runs: the walker's own look, a townsperson's
+  // preset, or '' for none (a wild Pokemon has no trainer at the arena's edge)
+  const adv = (window as { ADV_TRAINERS?: { you: string; foe: string } | null }).ADV_TRAINERS;
+  if (adv) return p.cpu || p.remote ? adv.foe : adv.you;
+  if (p.tr3d) { const t = peerTrainer(p.tr3d, p.look3d); if (t) return t; }
   if (!p.cpu && !p.remote) { const c = ownTrainer(); if (c) return c; }
   const spr = String(p.sprite ?? p.trainerSprite ?? '').split('/').pop()!.replace(/\.\w+$/, '');
   if (IDS.includes(spr) && spr !== avoid) return spr;
@@ -314,6 +335,7 @@ export class TrainerView {
 
   async load() {
     // the last fight's body of this trainer, kept (release): back on its own idle, solid
+    if (!this.id) throw new Error('no trainer on this side');   // an adventure fight against a wild Pokemon
     const kept = this.pool?.get(this.id)?.pop();
     if (kept) {
       const ud = kept.root.userData as { rest0?: string };

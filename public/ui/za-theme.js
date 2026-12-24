@@ -363,11 +363,10 @@ hint = function (s, y0) {
   if (ZA.noHint) return;                    // a screen that draws its own prompts around an original draw (M: Online)
   const E = zaEdges(), u = E.u;
   if (ZA.descNow) {
-    // VISUAL-PLAN: wants F, P. Until they move onto the grid, the main menu's cards end at 85% of the height and Setup's lineup runs to
-    // VH − 70·S(); in a wide window both reach below y 754: keep the line clear of them
+    // VISUAL-PLAN: wants F. Until it moves onto the grid, the main menu's cards end at 85% of the height; in a wide window they reach
+    // below y 754: keep the line clear of them (Setup is on the design frame and draws its own line: P.P1)
     let dy = E.B - 110 * u;
     if (!E.framed && SCENE === MenuScene && typeof MenuScene.layout === 'function') { const L = MenuScene.layout(); dy = Math.max(dy, L.top + L.ch * 1.0175 + 30 * u); }   // the selected card's 1.035 scale
-    if (!E.framed && SCENE === SetupScene) dy = Math.max(dy, zaSetupFoot() + 30 * u);
     // over a fight (the pause) the HUD still shows under the scrim until the endcaps package hides it: no hairlines through it
     zaDesc(ZA.descNow, VW / 2, dy, E.L + 96 * u, E.R - 96 * u, u, 1, SCENE && SCENE.battle ? 0 : 1); ZA.descNow = ''; return;
   }
@@ -621,15 +620,6 @@ function zaEdges() {
 }
 // the prompt slot's right edge: 170u left of Back's right edge, or 24u clear of a long Back label (its left edge from the last frame)
 function zaSlotR(E) { return Math.min(E.R - 218 * E.u, ZA.backL == null ? Infinity : ZA.backL - 24 * E.u); }
-// VISUAL-PLAN: wants P. The bottom of the labels under Setup's second lineup row, from the same numbers SetupScene.draw and zaLineup use
-// (the lineup still runs to VH − 70·S()). hint() keeps the description under it in wide windows until P puts Setup on the 120-720 grid
-function zaSetupFoot() {
-  const s = S(), m = Math.max(26, VW * 0.04), lw = Math.min(560 * s, VW * 0.44), x0 = m + lw + 36 * s, pw = VW - x0 - m, top = Math.max(100, 120 * s);
-  const y0 = top + Math.min(pw * 0.3, (VH - top - 90 * s) * 0.27) + 16 * s, half = (VH - 70 * s - y0) / 2, gap = Math.max(5, 10 * s);
-  const head = Math.max(22, 30 * s), info = Math.max(24, 44 * s), fs = Math.max(9, 14 * s);
-  const ps = Math.max(34, Math.min(half - head - info - 6 * s, (pw - gap * 8) / 7, 144 * s)), tile = y0 + Math.min(half, head + ps + info + 40 * s) + head + ps;
-  return ps >= 72 ? tile + fs * 1.1 + 14 * s + Math.max(14, 21 * s) / 2 : tile + fs * 1.45;   // the level and type badges, or just the name
-}
 // "Pokémon", with the é, in every display string (§2.6). The kit's text paths run their strings through this; data and ZA_DESC
 // lookups keep the plain spelling
 function zaPk(s) { return typeof s === 'string' && (s.includes('okemon') || s.includes('OKEMON')) ? s.replace(/Pokemon/g, 'Pok\u00E9mon').replace(/POKEMON/g, 'POK\u00C9MON') : s; }
@@ -716,7 +706,7 @@ function zaRow(x, y, w, h, it, on, u) {
   const onW = on && !dis, cy = y + h / 2, lab = dis ? 'rgba(255,255,255,0.4)' : onW ? ZA.inkL : '#fff', val = dis ? 'rgba(255,255,255,0.35)' : onW ? ZA.inkT : ZA.val, car = onW ? ZA.inkL : 'rgba(255,255,255,0.7)';
   const fs = Math.min(24 * u, h * 0.5), lx = x + 28 * u, rx = x + w - 20 * u, cw = 18 * u, v = it.value === undefined || it.value === null ? '' : zaPk(String(it.value));
   ctx.save(); ctx.font = ZA.fB(fs); ctx.letterSpacing = '0px'; ctx.textBaseline = 'middle';
-  let vx = rx; const vmax = (w - 48 * u) * 0.62;
+  let vx = rx; const vmax = Math.max((w - 48 * u) * 0.62, w - 72 * u - zaW(zaPk(it.label), ctx.font));   // a short label lends the value its room
   if (kind === 'toggle') {
     const tx = x + w - 76 * u; zaToggle(tx, cy - 14 * u, zaToggleK(it.label, it.on ?? it.value === 'On'), onW, u); vx = tx;
   } else if (kind === 'meter') {
@@ -1688,189 +1678,413 @@ function zaNewsBar(x, y, w, h, gl, label, sub, flash, u) {
 const zaName = (sp) => { const n = String(sp?.name || ''), m = n.match(/^(.+?)(?:-(?:M|F|Curly|Droopy|Stretchy))?-(Mega|Primal)(?:-([XYZ]))?$/); return m ? m[2] + ' ' + m[1] + (m[3] ? ' ' + m[3] : '') : n; };
 const zaYouName = () => { const n = String(profileName() || '').trim(); return /^you$/i.test(n) ? '' : n; };
 
-// Loading (VISUAL-PLAN §3.2 P; P.P0 here, P.P2 rebuilds it as the matchup card). P.P0: the VS is the two trainers' LGPE busts through
-// zaBustSrc (so all 11 opponents show a face, or the silhouette where the data's sprite is someone else's: Steven never shows Giovanni)
-// with the hollow-gold VS between them; offline, Esc / B / Cancel before the fight has started goes back to Setup (Battle3D.load finishes
-// in the background; flow R14, bug-audit B06); after 45 s without a start the status line says so; STORE 'fights' counts every fight
-// that starts here (flow R4: P.P2's how-to-fight card reads it)
-const _LoadingScene = LoadingScene;
-const zaFoeTrainer = (name, sprite) => {   // the CPU trainer a fight is against (offline): Setup's opponent when it matches, else by name + sprite
-  const t = TRAINERS[SetupScene.st.opp];
-  return t && t.name === name && (!sprite || t.sprite === sprite) ? t : TRAINERS.find(x => x.name === name && (!sprite || x.sprite === sprite)) || null;
-};
-LoadingScene = function (cfg) {
-  const sc = _LoadingScene(cfg), up0 = sc.update; let f = 0, counted = false;
-  const tr = NET.role ? null : zaFoeTrainer(cfg.cpu.name, cfg.cpu.sprite);
-  const you = { src: zaBustSrc(cfg.player.avatar), name: zaYouName() || 'You', sub: zaYouName() ? 'YOU' : '' };
-  const foe = { src: zaBustSrc(cfg.cpu.avatar, NET.role ? null : cfg.cpu.sprite, tr && tr.id), name: cfg.cpu.name || 'Opponent', sub: NET.role ? 'LINK PLAY' : zaPk(tr ? tr.title : '').toUpperCase() };
-  sc.update = function (dt) {
-    if (!NET.role && !this.started && backHit()) { setScene(SetupScene); return; }
-    const r = up0.call(this, dt);
-    if (this.started && !counted) { counted = true; STORE.set('fights', (Number(STORE.get('fights', 0)) || 0) + 1); }
-    return r;
-  };
-  const draw0 = function () {
-    bgFill(); const s = S(); f = lerp(f, sc.frac, 0.25);
-    if (cfg.player.avatar && cfg.cpu.avatar) vsCards(VW / 2, VH / 2 - 190 * s, 90 * s, cfg.player, cfg.cpu);
-    const bw = Math.min(480 * s, VW - 40), bx = VW / 2 - bw / 2, by = VH / 2 + 4 * s;
-    if (cfg.arena && cfg.arena.name) text(cfg.arena.name.toUpperCase(), VW / 2, VH / 2 - 78 * s, Math.max(12, 18 * s), '#a8fbff', 'center', '#000');
-    // once everything is loaded the fighters are still being drawn once behind this screen (shader warm-up): say so
-    // rather than sit on a frozen "100%"
-    const prep = sc.started, pulse = 0.6 + 0.4 * Math.sin(performance.now() / 260);
-    ZA.track = 4; text(prep ? 'GET READY' : 'LOADING', VW / 2, VH / 2 - 34 * s, Math.max(16, 26 * s), '#fff', 'center', '#000'); ZA.track = 0;
-    zaBar(bx, by, bw, 16 * s + 2, Math.max(0.03, f), ['#8ff8ff', '#1fb8d8'], 0);
-    ctx.save(); if (prep) ctx.globalAlpha *= pulse;
-    text(prep ? 'Preparing the fighters' : Math.round(f * 100) + '%', VW / 2, by + 44 * s, Math.max(12, 16 * s), '#a8fbff', 'center', null);
-    ctx.restore();
-    zaBusy({ x: VW / 2, y: by + (NET.role ? 112 : 84) * s, size: Math.max(18, 24 * s) });
-    if (NET.role) text(`Opponent: ${Math.round(NET.peerLoad * 100)}%`, VW / 2, by + 74 * s, Math.max(11, 15 * s), ZA.mute, 'center', null);
-  };
-  sc.draw = function () {
-    if (zaC()) return draw0();   // phones keep their compact layout
-    bgFill(); f = lerp(f, sc.frac, 0.25);
-    const F = zaFrame(), u = F.u, V = zaVisit(sc), E = V.E, prep = sc.started;
-    zaHeader(NET.role ? 'LINK BATTLE' : 'TRAINER BATTLE', undefined, 'sword');
-    // the two busts, looking at each other across the VS (§1.7 art: y +40u, scale 0.96 -> 1, 320 ms easeOutBack 1.2)
-    [[you, 488, 'r', 0.06], [foe, 1048, 'l', 0.14]].forEach(([p, cx, toward, d]) => {
-      const k = E(d, 0.32), pop = ZA.calm ? 1 : ZA.eBack(ZA.c01((V.T - d) / 0.34), 1.2), bx = F.X(cx), by = F.Y(600) + (1 - k) * 40 * u, h = 400 * u;
-      ctx.save(); ctx.globalAlpha *= k; ctx.translate(bx, by); const sc2 = 0.96 + 0.04 * pop; ctx.scale(sc2, sc2); ctx.translate(-bx, -by);
-      if (!zaBust(p.src, bx, by, h, toward)) zaBustBlank(bx, by, h * 0.9);
-      ctx.restore();
-      ctx.save(); ctx.globalAlpha *= E(d + 0.12, 0.24); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px';
-      ctx.font = ZA.fB(40 * u); ctx.fillStyle = '#fff'; ctx.fillText(zaFit(zaPk(p.name), 440 * u), bx, F.Y(640));
-      if (p.sub) { ctx.font = ZA.fD(14 * u); ctx.letterSpacing = 3.5 * u + 'px'; ctx.globalAlpha *= 0.55; ctx.fillText(p.sub, bx + 1.75 * u, F.Y(680)); }
-      ctx.restore(); ctx.letterSpacing = '0px';
-    });
-    // the hollow-gold VS (§5 O21), stamped in after the busts
-    const vk = E(0.3, 0.2), vs = ZA.calm ? 1 : 1.3 - 0.3 * ZA.eBack(ZA.c01((V.T - 0.3) / 0.22), 1.6), c = zaHollowText('VS', 120 * u);
-    if (c && vk > 0) { ctx.save(); ctx.globalAlpha *= vk; ctx.translate(F.X(768), F.Y(400)); ctx.scale(vs, vs); ctx.drawImage(c, -c.w / 2 + 0.02 * 120 * u, 0.36 * 120 * u - c.base, c.w, c.h); ctx.restore(); }
-    if (cfg.arena && cfg.arena.name) { ctx.save(); ctx.globalAlpha *= E(0.4, 0.24) * 0.8; ctx.font = ZA.fB(24 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(cfg.arena.name, F.X(768), F.Y(490)); ctx.restore(); }
-    // the status line: its hairlines are the progress bar, filling outward in the accent
-    const msg = !prep && sc.t > 45 ? '' : prep ? 'Getting the fighters ready' : NET.role ? `Loading the arena \u00B7 opponent ${Math.round((NET.peerLoad || 0) * 100)}%` : 'Loading the arena';
-    if (msg) zaLoadLine(msg, Math.max(0.02, f), F, u, E(0.2, 0.2));
-    else zaMsgLine('Couldn\u2019t load this battle. Esc to go back.', F.X(768), F.Y(754), u);
-    zaBusy({ x: F.X(768), y: F.Y(800), size: 24 * u });
-    if (!NET.role && !prep) backButton(() => setScene(SetupScene), { label: 'Cancel' });
-  };
-  return sc;
-};
-// the loading line (prebattle §4c): s centred on y 754, the hairlines from 96 and 1440 to 17u from the text, the accent filling both
-// from the outside in as f goes 0 -> 1
-function zaLoadLine(s, f, F, u, a = 1) {
-  ctx.save(); ctx.globalAlpha *= a; ctx.font = ZA.fB(26 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const y = F.Y(754), x0 = F.X(96), x1 = F.X(1440), tw = zaW(s, ctx.font), l = F.X(768) - tw / 2 - 17 * u, r = F.X(768) + tw / 2 + 17 * u, k = ZA.c01(f);
-  ctx.fillStyle = ZA.hair; ctx.fillRect(x0, y - u, l - x0, 2 * u); ctx.fillRect(r, y - u, x1 - r, 2 * u);
-  ctx.fillStyle = ZA.accent; ctx.fillRect(x0, y - u, (l - x0) * k, 2 * u); ctx.fillRect(x1 - (x1 - r) * k, y - u, (x1 - r) * k, 2 * u);
-  ctx.fillStyle = '#fff'; ctx.fillText(s, F.X(768), y + u); ctx.restore();
+// ==== PREBATTLE (VISUAL-PLAN P) ====
+// The path into a fight (docs/improve/PLAN.md UI-8 P.P0, UI-12 P.P1-P2; VISUAL-PLAN §3.2 P, §4.2, §5 O8; visual-prebattle §3-§4; flow-audit
+// R2-R5, R14). Setup's rows (the items wrapper) and the battle start (zaIntro) are edited in place further down, where they have always lived.
+//   Setup    za_tm's list + detail on the design frame (zaFramed): six option rows on the 64u pitch (120-496), the stats footer (516-600),
+//            FIGHT! as the 80u primary bar (640-720); the arena card (720-1440 x 120-316) and the lineup, two Royale rows (340-520, 540-720)
+//            on one 7-column grid, both in fight order. The focused row lights the region it changes and the rest drops to 0.6
+//            (zaSetupFocus). No profile chip: your trainer card opens Profile. T (Y on a pad) edits the team; Q / E (LB / RB) step the
+//            opponent from any row; a click on one of your tiles makes it the lead; the arena card and the foe's trainer card step on a
+//            click or the wheel
+//   Loading  the matchup card (zaMatchup): the arena's own picture as the ground, the two lit fighter cards with their busts breaking out of
+//            the top, the hollow VS, the arena block, the team strips in fight order, how to fight (the first 3 fights) or a tip, and the
+//            status line whose hairlines are the progress bar. Static once in, so a frame the GPU holds still reads finished (the CSS
+//            spinner is its only motion then); the fight waits for the entrance to land. The switch into the fight happens behind the
+//            closing bands (the shutter), which zaIntro opens
+// Per-visit animation state lives in ZSU / the Loading's S0, never on SetupScene.st: go() saves st to localStorage.
+
+// ---- shared pieces
+const zaLvList = mons => (mons || []).map(m => +m.level || 50);
+function zaLvRange(mons) { const l = zaLvList(mons); if (!l.length) return '\u2013'; const a = Math.min(...l), b = Math.max(...l); return 'Lv. ' + (a === b ? a : a + '\u2013' + b); }
+const zaLvAvg = mons => { const l = zaLvList(mons); return l.length ? l.reduce((s, v) => s + v, 0) / l.length : 50; };
+const zaArenaStep = (st, d) => { const n = ARENAS.length; st.arena = ((st.arena + 1 + d + 2 * (n + 1)) % (n + 1)) - 1; zaSfx('cycle'); };
+// the weather chip (za_tm's "WATER" chip): navy, 26u tall, r 4u, a square in the weather's colour holding its white glyph, then the name
+// in the body face 15u. Right-aligned on rx, centred on cy; k scales it about its centre (the pop on a change). Returns its width
+function zaWxChip(w, rx, cy, u, k = 1) {
+  const e = ZA_WX[w]; if (!e) return 0;
+  const h = 26 * u, f = ZA.fB(15 * u), cw = h + 10 * u + zaW(e[1], f) + 12 * u, x = rx - cw;
+  ctx.save(); if (k !== 1) { ctx.translate(x + cw / 2, cy); ctx.scale(k, k); ctx.translate(-(x + cw / 2), -cy); }
+  zaRR(x, cy - h / 2, cw, h, 4 * u); ctx.fillStyle = ZA.chip; ctx.fill();
+  ctx.beginPath(); ctx.roundRect(x, cy - h / 2, h, h, [4 * u, 0, 0, 4 * u]); ctx.fillStyle = ZA.wx[w] || ZA.sys; ctx.fill();
+  ZI.draw(ctx, e[0], x + h / 2, cy, 16 * u, '#fff');
+  ctx.font = f; ctx.letterSpacing = '0px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(e[1], x + h + 10 * u, cy + u);
+  ctx.restore(); return cw;
+}
+// the shutter's bands (the kit's zaShutter) with the marquee riding their inner edges, the strings fading out as the bands meet over the
+// last 140u: the shut pose is clean black, never two strings crossed in the middle, and parting bands bring them in. Loading closes on it
+// and zaIntro opens from it, so the handoff into the fight is one motion
+function zaShutterP(h, top, bot, t) {
+  if (h <= 0.5) return; const u = zaFrame().u;
+  zaShutter(h, '', '', t);
+  const a = Math.min(1, h / (104 * u)) * ZA.c01((VH / 2 - h) / (140 * u)), drift = ZA.calm ? 0 : t * 70 * u;
+  if (a > 0.01) { zaMarquee(top, h + 60 * u, 186 * u, drift, a); zaMarquee(bot, VH - h + 94 * u, 186 * u, -drift, a); }
+}
+// The team group shot (src/battle/teamshot.ts, R3D.teamShot(slot, { trainer, team, mirror, rect, radius, bg, live })): the trainer in
+// front with the six posed around and behind, rendered live into a rect on the 3D canvas like the head-cams; true once this frame's
+// group is drawn (the caller then clears its hole in the overlay), false while its first team loads (the slot shows the side's lit card
+// with the bust). Setup and Loading share the slots 'you' and 'foe', so a group carries over from one to the other. o: { side, trainer:
+// { cpu?, remote?, sprite?, name? }, team: [sets, fight order], x, y, w, h (CSS px), radius, mirror }. Until it exists, or once it throws,
+// both screens keep the tiles
+const zaShotOn = () => !ZA.shotErr && !!(window.R3D && typeof R3D.teamShot === 'function');
+// the 3D trainer a side shows: trainer.ts's trainerFor (yours from STORE 'trainer3d', else the sprite's Masters id, else the name)
+function zaShotTrainer(p) {
+  const ids = ((window.R3D && R3D.trainers) || []).map(t => t.id);
+  if (!p.cpu && !p.remote) { const c = STORE.get('trainer3d', ''); if (c === 'custom' || ids.includes(c)) return c; }
+  const spr = String(p.sprite || '').split('/').pop().replace(/\.\w+$/, '');
+  return ids.includes(spr) ? spr : p.name || null;
+}
+function zaTeamShot(o) {
+  if (!zaShotOn()) return false;
+  try {
+    return !!R3D.teamShot(o.side, { trainer: zaShotTrainer(o.trainer || {}), team: (o.team || []).map(m => toId(m.species || m)), mirror: !!o.mirror,
+      rect: { x: o.x, y: o.y, w: o.w, h: o.h }, radius: o.radius, bg: o.side === 'foe' ? [ZA.foeA, ZA.foeB] : [ZA.youA, ZA.youB] });
+  } catch (e) { ZA.shotErr = true; console.error('[UI] R3D.teamShot failed; the tiles stand in', e); return false; }
+}
+function zaHole(x, y, w, h, r) { ctx.save(); zaRR(x, y, w, h, r); ctx.clip(); ctx.clearRect(x - 1, y - 1, w + 2, h + 2); ctx.restore(); }   // the 3D shows through
+// a team as a compact list beside the group shot, in fight order: type discs, the name, the level right-aligned; the lead with the mint
+// bar. cols per row, rows pitch apart from the first row's centre y. o: { a, click(k) (a row is a target), add() (a + row after a short
+// team), k (focus dim) }
+function zaTeamInfo(mons, x, y, w, cols, pitch, u, o = {}) {
+  const cw = w / cols, f = ZA.fB(15 * u), fl = ZA.fBR(13 * u), d = 16 * u, n = (mons || []).length;
+  ctx.save(); ctx.globalAlpha *= (o.a ?? 1) * (0.4 + 0.6 * (o.k ?? 1)); ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px';
+  for (let k = 0; k < 6; k++) {
+    const cx = x + (k % cols) * cw, cy = y + Math.floor(k / cols) * pitch, m = mons && mons[k], bw = cw - 8 * u, hov = (o.click || o.add) && overRect(cx, cy - pitch / 2, bw, pitch);
+    if (!m) {
+      if (o.add && k === n) {
+        if (hov) { zaRR(cx, cy - pitch / 2 + 2 * u, bw, pitch - 4 * u, 4 * u); ctx.fillStyle = ZA.row; ctx.fill(); }
+        ZI.draw(ctx, 'ph-plus', cx + 8 * u + d / 2, cy, 14 * u, '#fff', 0.7); ctx.font = f; ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText('Add a Pok\u00E9mon', cx + 14 * u + d, cy + u);
+        hot(cx, cy - pitch / 2, bw, pitch, { click: o.add });
+      }
+      continue;
+    }
+    const sp = DEX.species[toId(m.species)], types = sp?.types || [];
+    if (hov) { zaRR(cx, cy - pitch / 2 + 2 * u, bw, pitch - 4 * u, 4 * u); ctx.fillStyle = ZA.row; ctx.fill(); }
+    if (k === 0) { ctx.fillStyle = ZA.mint; ctx.fillRect(cx, cy - 9 * u, 3 * u, 18 * u); }
+    let tx = cx + 8 * u; types.forEach(t => { zaTypeBadge(t, tx + d / 2, cy, d); tx += d + 2 * u; }); tx += 4 * u;
+    const lv = 'Lv. ' + (m.level || 50); ctx.font = fl; ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText(lv, cx + bw - 6 * u, cy + u);
+    ctx.font = f; ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.fillText(zaFit(sp ? zaName(sp) : m.species, cx + bw - 12 * u - zaW(lv, fl) - tx), tx, cy + u);
+    if (o.click) hot(cx, cy - pitch / 2, bw, pitch, { click: () => o.click(k) });
+  }
+  ctx.restore();
+}
+// wrapped lines (zaWrap's breaking, cached) for text a caller places itself, e.g. centred
+const _zaLinesC = new Map();
+function zaLines(s, w, font, max = 99) {
+  s = zaPk(String(s ?? '')); if (!s) return [];
+  const key = font + '|' + Math.round(w) + '|' + max + '|' + ZA.fontGen + '|' + s; let lines = _zaLinesC.get(key); if (lines) return lines;
+  const f0 = ctx.font; ctx.font = font; ctx.letterSpacing = '0px'; lines = []; let line = ''; const words = s.split(' ');
+  for (let i = 0; i < words.length; i++) {
+    const t = line ? line + ' ' + words[i] : words[i];
+    if (zaW(t, font) > w && line) { if (lines.length === max - 1) { line = zaFit(line + ' ' + words.slice(i).join(' '), w); break; } lines.push(line); line = words[i]; } else line = t;
+  }
+  if (line) lines.push(zaW(line, font) > w ? zaFit(line, w) : line);
+  ctx.font = f0; if (_zaLinesC.size > 64) _zaLinesC.clear(); _zaLinesC.set(key, lines); return lines;
 }
 
-// arena card: a screenshot if the arena data has one (preview / thumb / image), else its floor plan drawn from the data
-function zaArenaPreview(ar, x, y, w, h) {
-  zaRR(x, y, w, h, 20); ctx.save(); ctx.clip();
-  const pv = ar && (ar.preview || ar.thumb || ar.image), im = pv && img(pv);
-  if (!ar && window.ARENAS && ARENAS.length) {   // Random: every arena side by side
-    const n = ARENAS.length, tw = w / n; ctx.fillStyle = '#0a3a86'; ctx.fillRect(x, y, w, h);
-    ARENAS.forEach((a2, i) => { const t = img(a2.preview || a2.thumb || a2.image); if (t) { const k = Math.max(tw / t.naturalWidth, h / t.naturalHeight); ctx.save(); ctx.beginPath(); ctx.rect(x + i * tw, y, tw, h); ctx.clip(); ctx.drawImage(t, x + i * tw + (tw - t.naturalWidth * k) / 2, y + (h - t.naturalHeight * k) / 2, t.naturalWidth * k, t.naturalHeight * k); ctx.restore(); ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(x + i * tw, y, 2, h); } });
-  } else if (im) { const k = Math.max(w / im.naturalWidth, h / im.naturalHeight); ctx.drawImage(im, x + (w - im.naturalWidth * k) / 2, y + (h - im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k); }
+// ================================================================ battle setup ================================================================
+const ZSU = { fo: null, tx: {}, txKey: '', fv: [], foeId: null, foeT: -1e9, wx: null, wxT: -1e9, lad: -1, rec: null, recN: -1, whT: 0, tK: false };
+// focus linkage (prebattle §3c): the region the focused row changes stays at 1, the others ease to 0.6 (τ 90 ms). vs: FIGHT! focused (the
+// VS rule turns gold); lift: Lead focused (the lead tile rises); foe: Opponent focused (the foe bust grows 4%)
+function zaSetupFocus(st) {
+  const now = zaUiNow(), f = ZSU.fo || (ZSU.fo = { A: 1, Y: 1, F: 1, vs: 0, lift: 0, foe: 0, t: now }), dt = Math.min(0.1, Math.max(0, (now - f.t) / 1000)), s = st.sel; f.t = now;
+  const k = ZA.calm ? 1 : 1 - Math.exp(-dt / 0.09), want = { A: s >= 4 ? 1 : 0.6, Y: s <= 1 || s === 6 ? 1 : 0.6, F: s === 2 || s === 3 || s === 6 ? 1 : 0.6, vs: s === 6 ? 1 : 0, lift: s === 1 ? 1 : 0, foe: s === 2 ? 1 : 0 };
+  for (const key in want) f[key] += (want[key] - f[key]) * k;
+  return f;
+}
+// leaving Setup for the editor or Profile keeps what was set: enter() reloads the saved setup
+const zaSetupSave = st => STORE.set('setup', st);
+const zaSetupEdit = st => { zaSfx('confirm'); zaSetupSave(st); setScene(EditScene(st.team, SetupScene)); };
+const zaSetupProfile = st => { zaSfx('confirm'); zaSetupSave(st); ProfileScene.back = SetupScene; setScene(ProfileScene); };
+
+// the arena's picture cover-fit, else its floor plan from the data
+function zaArenaPic(ar, x, y, w, h) {
+  const im = ar && img(ar.preview || ar.thumb || ar.image);
+  if (zaCover(im, x, y, w, h)) return;
+  const g = ctx.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, '#1a8fc8'); g.addColorStop(1, '#0a3a86'); ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  if (!ar || !ar.w || !ar.h) return;
+  const k = Math.min((w - 30) / ar.w, (h - 30) / ar.h), ox = x + (w - ar.w * k) / 2, oy = y + (h - ar.h * k) / 2;
+  ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(ox, oy, ar.w * k, ar.h * k); ctx.strokeStyle = 'rgba(200,250,255,0.7)'; ctx.lineWidth = 2; ctx.strokeRect(ox, oy, ar.w * k, ar.h * k);
+  for (const o of ar.obstacles || []) { ctx.beginPath(); ctx.arc(ox + o.x * k, oy + o.y * k, Math.max(2, (o.r || 30) * k), 0, 6.283); ctx.fillStyle = 'rgba(120,255,170,0.6)'; ctx.fill(); }
+}
+// The arena card (prebattle §3c; replaces zaArenaPreview): the picture cover-fit under a foot shade, the mint ARENA pennant, the name in the
+// wide caps 30u and two lines of its description. Random: a slow crossfade through every arena (1.6 s each), a shuffle glyph and "RANDOM
+// ARENA". A change crossfades the picture (200 ms) and slides the name in from +16u. The weather chip at the top right for anything but
+// None. o: { u, a (alpha), t (s, Random's clock), st (click / wheel step the arena), key (the crossfade's slot), compact (phones), wxK }
+const _zaArC = new Map();
+function zaArenaCard(ar, x, y, w, h, wx, o = {}) {
+  const C = !!o.compact, u = C ? 1 : o.u || zaFrame().u, r = (C ? 10 : 16) * u, t = o.t || 0, now = zaUiNow(), list = window.ARENAS || [];
+  const id = ar ? ar.id || ar.name : '*', slot = o.key || 'setup', S = _zaArC.get(slot) || { id, prev: id, t: -1e9 }; _zaArC.set(slot, S);
+  if (S.id !== id) { S.prev = S.id; S.id = id; S.t = now; }
+  const q = ZA.calm ? 1 : ZA.c01((now - S.t) / 200), byId = k => list.find(a => (a.id || a.name) === k) || null;
+  const pic = (k, al) => {
+    if (al <= 0) return; ctx.save(); ctx.globalAlpha *= al;
+    if (k === '*' && list.length) {
+      const n = list.length, i = Math.floor(t / 1.6) % n, fa = ZA.calm ? 0 : ZA.c01((t % 1.6 - 1.2) / 0.4);
+      zaArenaPic(list[i], x, y, w, h); if (fa > 0) { ctx.globalAlpha *= fa; zaArenaPic(list[(i + 1) % n], x, y, w, h); }
+    } else zaArenaPic(byId(k), x, y, w, h);
+    ctx.restore();
+  };
+  ctx.save(); ctx.globalAlpha *= o.a ?? 1;
+  ctx.save(); zaRR(x, y, w, h, r); ctx.clip(); ctx.fillStyle = '#0a3a86'; ctx.fillRect(x, y, w, h);
+  if (q < 1) pic(S.prev, 1); pic(S.id, q);
+  ctx.translate(x, y); ctx.fillStyle = zaGrad('arF' + Math.round(h), () => { const g = ctx.createLinearGradient(0, h * 0.35, 0, h); g.addColorStop(0, 'rgba(1,22,51,0)'); g.addColorStop(1, 'rgba(1,22,51,0.78)'); return g; });
+  ctx.fillRect(0, 0, w, h); ctx.restore();
+  const px = x + (C ? 10 : 24) * u, dx = ZA.calm ? 0 : (1 - ZA.ease(q)) * 16 * u, desc = ar ? ar.desc : `One of ${list.length} arenas, picked when the fight starts.`;
+  zaPennant(px, y + (C ? 8 : 20) * u, null, (C ? 18 : 22) * u, ZA.mint, 'ARENA', { u, fs: (C ? 11 : 12) * u, track: 0.125 });   // phones: real px, 11px+
+  ctx.save(); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff';
+  const fs = (C ? 16 : 30) * u, tb = C ? y + h - 12 * u : y + 134 * u; let tx = px + dx;
+  if (!ar) { ZI.draw(ctx, 'ph-shuffle', tx + 9 * u * (C ? 0.8 : 1), tb - fs * 0.36, (C ? 14 : 18) * u, '#fff'); tx += (C ? 20 : 28) * u; }
+  ctx.font = ZA.fD(fs); ctx.letterSpacing = fs * 0.04 + 'px'; ctx.shadowColor = 'rgba(1,22,51,0.5)'; ctx.shadowBlur = 10 * u;
+  ctx.fillText(zaFit(zaPk(ar ? ar.name : 'Random arena').toUpperCase(), x + w - (C ? 10 : 24) * u - tx), tx, tb); ctx.restore(); ctx.letterSpacing = '0px';
+  if (!C && desc) { ctx.save(); ctx.globalAlpha *= 0.8 * (ZA.calm ? 1 : ZA.c01(q * 1.4)); zaWrap(desc, px, y + 156 * u, Math.min(600 * u, w - 48 * u), ZA.fBR(17 * u), 22 * u, 2, '#fff'); ctx.restore(); }
+  if (wx) zaWxChip(wx, x + w - (C ? 8 : 24) * u, y + (C ? 18 : 31) * u, C ? 0.8 : u, o.wxK || 1);
+  ctx.restore();
+  if (o.st) hot(x, y, w, h, { click: () => zaArenaStep(o.st, 1), wheel: d => { if (now - ZSU.whT < 90) return; ZSU.whT = now; zaArenaStep(o.st, Math.sign(d)); } });
+}
+
+// one lineup tile (prebattle §3c Mon tile): the live head-cam (or the HOME art on the type pastel while the model loads), the focus dim as
+// an overlay (head-cams are on the 3D canvas, so alpha can't reach them), the ring (white on the lead), type discs, the level pill, the
+// Mega mark, the LEAD pennant hanging off the left edge, the name under it, ellipsized to the tile's pitch. o: { lead, mirror, k, hov, live }
+function zaSetupTile(m, x, y, ts, o, u) {
+  const id = toId(m.species), sp = DEX.species[id], types = sp?.types || [], r = 14 * u;
+  if (o.live && R3D.headcam(id, types[0] || 'Normal', x, y, ts, ts, r, !!o.mirror)) { ctx.save(); zaRR(x, y, ts, ts, r); ctx.clip(); ctx.clearRect(x - 1, y - 1, ts + 2, ts + 2); ctx.restore(); }
   else {
-    const g = ctx.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, '#1a8fc8'); g.addColorStop(1, '#0a3a86'); ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
-    if (ar && ar.w && ar.h) {
-      const k = Math.min((w - 30) / ar.w, (h - 30) / ar.h), ox = x + (w - ar.w * k) / 2, oy = y + (h - ar.h * k) / 2;
-      ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(ox, oy, ar.w * k, ar.h * k); ctx.strokeStyle = 'rgba(200,250,255,0.7)'; ctx.lineWidth = 2; ctx.strokeRect(ox, oy, ar.w * k, ar.h * k);
-      for (const o of ar.obstacles || []) { ctx.beginPath(); ctx.arc(ox + o.x * k, oy + o.y * k, Math.max(2, (o.r || 30) * k), 0, 6.283); ctx.fillStyle = 'rgba(120,255,170,0.6)'; ctx.fill(); }
-      (ar.spawns || []).forEach((p, i) => { ctx.beginPath(); ctx.arc(ox + p[0] * k, oy + p[1] * k, 6, 0, 6.283); ctx.fillStyle = i ? ZA.pink : '#fff'; ctx.fill(); });
-    } else text('?', x + w / 2, y + h / 2, h * 0.4, '#ffffff55', 'center', null);
+    zaRR(x, y, ts, ts, r); ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fill();
+    const tc = TYPE_COLOR[types[0]]; if (tc) { ctx.save(); ctx.globalAlpha *= 0.22; ctx.fillStyle = tc; ctx.fill(); ctx.restore(); }
+    const im = portrait(id);
+    if (im && im.naturalWidth) { ctx.save(); zaRR(x, y, ts, ts, r); ctx.clip(); if (o.mirror) { ctx.translate(2 * x + ts, 0); ctx.scale(-1, 1); } ctx.drawImage(im, x + 6 * u, y + 6 * u, ts - 12 * u, ts - 12 * u); ctx.restore(); }
   }
-  const gg = ctx.createLinearGradient(0, y + h * 0.5, 0, y + h); gg.addColorStop(0, 'rgba(0,10,40,0)'); gg.addColorStop(1, 'rgba(0,10,40,0.8)'); ctx.fillStyle = gg; ctx.fillRect(x, y, w, h);
-  ctx.restore(); zaRR(x, y, w, h, 20); ctx.lineWidth = 1.8; ctx.strokeStyle = ZA.line; ctx.stroke();
+  if (o.k < 0.995) { zaRR(x, y, ts, ts, r); ctx.fillStyle = `rgba(6,52,76,${((1 - o.k) * 0.85).toFixed(3)})`; ctx.fill(); }
+  const hi = o.lead || o.hov; zaRR(x, y, ts, ts, r); ctx.lineWidth = (hi ? 2.5 : 1.5) * u; ctx.strokeStyle = hi ? '#fff' : 'rgba(255,255,255,0.4)'; ctx.stroke();
+  ctx.save(); ctx.globalAlpha *= 0.4 + 0.6 * o.k;
+  const d = 18 * u; types.forEach((ty, j) => zaTypeBadge(ty, x + ts - 4 * u - d / 2 - j * (d + 3 * u), y + 4 * u + d / 2, d));
+  const lv = 'Lv. ' + (m.level || 50), lf = ZA.fB(13 * u), lw = zaW(lv, lf) + 12 * u, ly = y + ts - 22 * u;
+  zaRR(x + 4 * u, ly, lw, 18 * u, 4 * u); ctx.fillStyle = 'rgba(230,246,255,0.92)'; ctx.fill();
+  ctx.font = lf; ctx.letterSpacing = '0px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = ZA.ink; ctx.fillText(lv, x + 4 * u + lw / 2, ly + 9 * u + u);
+  const it = DEX.items[toId(m.item || '')], mim = img(_zaMegaIm);
+  if (it && it.megaStone && typeof ITEM_WORKS === 'function' && ITEM_WORKS(toId(m.item))) {
+    ctx.beginPath(); ctx.arc(x + ts - 16 * u, y + ts - 16 * u, 12 * u, 0, 6.283); ctx.fillStyle = ZA.chip; ctx.fill();
+    if (mim && mim.naturalWidth) ctx.drawImage(mim, x + ts - 25 * u, y + ts - 25 * u, 18 * u, 18 * u);
+  }
+  if (o.lead) zaPennant(x - 4 * u, y + 8 * u, null, 18 * u, ZA.mint, 'LEAD', { u, fs: 11 * u, track: 1 / 11 });
+  ctx.font = ZA.fB(16 * u); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+  ctx.fillText(zaFit(sp ? zaName(sp) : m.species, ts + 10 * u), x + ts / 2, y + ts + 18 * u);
+  ctx.restore();
 }
-// battle setup's teams, fighting-game style: you on the left (your trainer, then your six from the lead outward), the opponent
-// mirrored on the right. Each tile is a live head-cam of the Pokemon (R3D.headcam, portrait.ts's HUD shot: idling, blinking, on
-// its type's pastel) with its name, level and types under it; the 2D HOME art stands in while the model loads.
-function zaLineup(x0, y0, pw, yEnd, s, mine, lead, tr) {
-  const gap = Math.max(5, 10 * s), head = Math.max(22, 30 * s), info = Math.max(24, 44 * s), half = (yEnd - y0) / 2;
-  const ps = Math.max(34, Math.min(half - head - info - 6 * s, (pw - gap * 8) / 7, 144 * s)), big = ps >= 72;
-  const rowH = Math.min(half, head + ps + info + 40 * s);   // the two rows sit together, not split by a gulf on tall screens
-  const live = window.R3D && typeof R3D.headcam === 'function';
-  const tile = (m, x, y, on, i, flip) => {
-    const id = toId(m.species), sp = DEX.species[id], types = sp?.types || [], r = Math.max(5, ps * 0.16);
-    if (live && R3D.headcam(id, types[0] || 'Normal', x, y, ps, ps, r, flip)) {
-      ctx.save(); zaRR(x, y, ps, ps, r); ctx.clip(); ctx.clearRect(x - 1, y - 1, ps + 2, ps + 2); ctx.restore();   // the 3D tile shows through
-      zaRR(x, y, ps, ps, r); ctx.lineWidth = on ? 3 : 1.6; ctx.strokeStyle = on ? ZA.cyan : 'rgba(255,255,255,0.55)'; ctx.stroke();
-    } else portraitTile(id, x, y, ps, on ? ZA.cyan : 'rgba(255,255,255,0.3)');
-    if (on) { const bw = 38 * s + 10; zaRR(x + 4, y + ps - 18 * s, bw, 15 * s, 7 * s); ctx.fillStyle = ZA.cyan; ctx.fill(); text('LEAD', x + 4 + bw / 2, y + ps - 10.5 * s + 1, Math.max(8, 9 * s), '#04304a', 'center', null, 'Silkscreen'); }
-    const it = DEX.items[toId(m.item || '')];
-    if (it && it.megaStone && typeof ITEM_WORKS === 'function' && ITEM_WORKS(toId(m.item))) {   // holds its Mega Stone: a rainbow-rimmed badge in the corner
-      const bx = x + ps - 13 * s, by = y + 13 * s, br = Math.max(7, 11 * s), g = ctx.createConicGradient(0, bx, by);
-      ['#ff5a5a', '#ffe36b', '#6bff8a', '#6bd8ff', '#b98bff', '#ff5a5a'].forEach((c, k) => g.addColorStop(k / 5, c));
-      ctx.beginPath(); ctx.arc(bx, by, br, 0, 6.283); ctx.fillStyle = 'rgba(4,28,72,0.85)'; ctx.fill(); ctx.lineWidth = Math.max(2, 2.6 * s); ctx.strokeStyle = g; ctx.stroke();
-      if (typeof itemIcon === 'function') itemIcon(m.item, bx, by, br * 1.5);
-    }
-    const nm = sp?.name || m.species, fs = Math.max(9, 14 * s);
-    text(nm.length > 11 ? nm.slice(0, 10) + '.' : nm, x + ps / 2, y + ps + fs * 0.95, fs, on ? '#a8fbff' : '#fff', 'center', '#000', 'Silkscreen');
-    if (big) {   // level and type badges
-      const by = y + ps + fs * 1.1 + 14 * s, d = Math.max(14, 21 * s), lv = `Lv.${m.level || 50}`;
-      ctx.font = `${Math.max(9, 13 * s)}px Bungee, sans-serif`; const lw = ctx.measureText(lv).width + 4;
-      const tot = lw + types.length * (d + 3); let bx = x + ps / 2 - tot / 2;
-      text(lv, bx, by, Math.max(9, 13 * s), '#cfe6ff', 'left', null); bx += lw + 2;
-      for (const ty of types) { zaTypeBadge(ty, bx + d / 2, by, d); bx += d + 3; }
-    }
-  };
-  const trainer = (x, y, sz, src, avatarId, col) => {
-    if (avatarId) { avatarTile(avatarId, x, y, sz, col); return; }
-    const r = Math.max(5, sz * 0.16), im = img(src);
-    zaRR(x, y, sz, sz, r); const g = ctx.createLinearGradient(0, y, 0, y + sz); g.addColorStop(0, '#2a6cc0'); g.addColorStop(1, '#12407a'); ctx.fillStyle = g; ctx.fill();
-    if (im) { ctx.save(); zaRR(x + 1.5, y + 1.5, sz - 3, sz - 3, r); ctx.clip(); const k = Math.max(sz / im.naturalWidth, sz / im.naturalHeight) * 1.02; ctx.drawImage(im, x + (sz - im.naturalWidth * k) / 2, y + sz - im.naturalHeight * k, im.naturalWidth * k, im.naturalHeight * k); ctx.restore(); }
-    else { const cx = x + sz / 2; ctx.save(); zaRR(x + 1.5, y + 1.5, sz - 3, sz - 3, r); ctx.clip(); ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = Math.max(1.5, sz * 0.04); ctx.beginPath(); ctx.arc(cx, y + sz * 0.4, sz * 0.15, 0, 6.283); ctx.stroke(); ctx.beginPath(); ctx.arc(cx, y + sz * 0.95, sz * 0.3, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); ctx.restore(); }   // still loading
-    zaRR(x, y, sz, sz, r); ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.stroke();
-  };
-  const row = (y, mons, leadI, right, label, sub, col, avatarId, src) => {
-    const fsL = Math.max(12, 17 * s), ty = y + head * 0.45;
-    ctx.fillStyle = col;
-    if (!right) { zaRR(x0, ty - 10 * s, 6, Math.max(16, 20 * s), 3); ctx.fill(); text(label, x0 + 16 * s, ty, fsL, '#fff', 'left', '#000'); ctx.font = `${fsL}px Bungee, sans-serif`; text(sub, x0 + 16 * s + ctx.measureText(label).width + 12 * s, ty + 1, Math.max(10, 13 * s), ZA.mute, 'left', null, 'Silkscreen'); }
-    else { zaRR(x0 + pw - 6, ty - 10 * s, 6, Math.max(16, 20 * s), 3); ctx.fill(); text(label, x0 + pw - 16 * s, ty, fsL, '#fff', 'right', '#000'); ctx.font = `${fsL}px Bungee, sans-serif`; text(sub, x0 + pw - 16 * s - ctx.measureText(label).width - 12 * s, ty + 1, Math.max(10, 13 * s), ZA.mute, 'right', null, 'Silkscreen'); }
-    const yy = y + head, step = ps + gap;
-    // the trainer on the outside edge, then the team from the lead outward toward the middle
-    trainer(right ? x0 + pw - ps : x0, yy, ps, src, avatarId, col);
-    mons.slice(0, 6).forEach((m, i) => tile(m, right ? x0 + pw - ps - gap * 2 - step * (i + 1) + gap : x0 + ps + gap * 2 + step * i, yy, i === leadI, i, right));   // the opponent's face the other way
-  };
-  row(y0, mine, lead, false, 'YOU', zaYouName(), '#7cf0a4', profileAvatar(), null);
-  row(y0 + rowH, tr.team, -1, true, tr.name.toUpperCase(), tr.title.toUpperCase(), ZA.pink, null, tr.sprite);
+// a side's trainer card (column 0 / 6): the side gradient, the bust 124u tall breaking out of the top (clipped by the sides and the bottom
+// only), or the silhouette. o: { hov (your card: the ring and the pencil disc), sc (the foe's focus scale), dx, a }
+function zaTrainerCard(x, y, ts, you, src, k, o, u) {
+  const r = 14 * u;
+  ctx.save(); ctx.globalAlpha *= k * (o.a ?? 1);
+  ctx.save(); ctx.translate(x, y); zaRR(0, 0, ts, ts, r);
+  ctx.fillStyle = zaGrad('tc' + (you ? 'y' : 'f') + Math.round(ts), () => { const g = ctx.createLinearGradient(0, 0, 0, ts); g.addColorStop(0, you ? ZA.youA : ZA.foeA); g.addColorStop(1, you ? ZA.youB : ZA.foeB); return g; });
+  ctx.fill(); ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.roundRect(x, y - 40 * u, ts, ts + 40 * u, [0, 0, r, r]); ctx.clip();
+  const cx = x + ts / 2 + (o.dx || 0), by = y + ts, s = o.sc || 1;
+  if (s !== 1) { ctx.translate(cx, by); ctx.scale(s, s); ctx.translate(-cx, -by); }
+  if (!zaBust(src, cx, by, 124 * u, you ? 'r' : 'l')) zaBustBlank(cx, by, 104 * u);
+  ctx.restore();
+  if (o.hov) {
+    zaRR(x, y, ts, ts, r); ctx.lineWidth = 2 * u; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + ts - 4 * u, y + 4 * u, 10 * u, 0, 6.283); ctx.fillStyle = '#fff'; ctx.fill(); ZI.draw(ctx, 'ph-pencil-simple', x + ts - 4 * u, y + 4 * u, 12 * u, ZA.ink);
+  }
+  ctx.restore();
 }
+// The lineup (prebattle §3c-3d.5): your row and the foe's on one grid, x = 722 + c·104 (c 0..6), tiles 92u, so every column lines up.
+// You: the trainer at column 0, then the team in fight order (the lead at column 1, the rest in team order), the tiles sliding to their new
+// columns when the lead changes (τ 70 ms); the foe mirrored, its trainer at column 6 and its lead at 5. LEAD on both leads. Each row's
+// slab is the side colour fading toward the middle (zaSideSlab), its header the YOU / title pennant with the names; the VS rule sits
+// between them and turns gold while FIGHT! is focused. Empty slots show a + (yours open the editor)
+// Setup's lineup as two group shots (R3D.teamShot) on the two Royale rows, facing each other across the VS rule (y 530): your row (340-520)
+// has the header (centre y 352), the slot on the left (ZA_SHOT_SETUP.you, design px) and the team beside it as a compact list (one column,
+// fight order); the foe's row (540-720) mirrors it, the slot on the right. Wide slots, because a group of seven poses as a wide row. Your
+// slot opens Profile and a row of your list makes that Pokémon the lead; the foe's slot steps the opponent (click, wheel)
+const ZA_SHOT_SETUP = { you: [720, 368, 432, 150], foe: [1008, 568, 432, 150] };
+function zaLineupShot(F, st, team, lead, tr, fo, V) {
+  const u = F.u, X = F.X, Y = F.Y, E = V.E, now = zaUiNow(), mons = (team.mons || []).slice(0, 6), r = 14 * u;
+  const ord = mons.length ? [lead, ...mons.map((_, k) => k).filter(k => k !== lead)] : [];
+  const sides = [
+    { you: true, rc: ZA_SHOT_SETUP.you, list: 1168, k: fo.Y, a: E(0.12, 0.28), dx: -1, team: ord.map(i => mons[i]), trainer: { sprite: avatarSprite(profileAvatar()), name: profileName() }, bust: zaBustSrc(profileAvatar()) },
+    { you: false, rc: ZA_SHOT_SETUP.foe, list: 720, k: fo.F, a: E(0.18, 0.28), dx: 1, team: (tr.team || []).slice(0, 6), trainer: { cpu: true, sprite: tr.sprite, name: tr.name }, bust: zaBustSrc(cpuAvatar(tr.id), tr.sprite, tr.id) },
+  ];
+  for (const s of sides) {
+    const [rx, ry, rw, rh] = s.rc, x = X(rx) + s.dx * (1 - s.a) * 40 * u, y = Y(ry), w = rw * u, h = rh * u, hov = overRect(x, y, w, h);
+    ctx.save(); ctx.globalAlpha *= s.a; zaSideSlab(X(720) + s.dx * (1 - s.a) * 40 * u, Y(s.you ? 340 : 540), 720 * u, 180 * u, s.you ? ZA.youA : ZA.foeA, s.k, !s.you); ctx.restore();
+    // the header: YOU, your name and the team's; the foe's name and title pennant right-aligned, its AI tier at the left
+    ctx.save(); ctx.globalAlpha *= s.a * s.k; ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px';
+    const hy = Y(s.you ? 352 : 552), hl = X(728), hr = X(1432);
+    if (s.you) {
+      let hx = hl; hx += zaPennant(hx, hy - 10 * u, null, 20 * u, ZA.youA, 'YOU', { u, fs: 12 * u, ink: '#fff' }) + 10 * u;
+      const nm = zaYouName(); ctx.textAlign = 'left';
+      if (nm) { ctx.font = ZA.fB(22 * u); ctx.fillStyle = '#fff'; const t = zaFit(nm, 280 * u); ctx.fillText(t, hx, hy + u); hx += zaW(t, ctx.font) + 8 * u; }
+      ctx.font = ZA.fBR(16 * u); ctx.fillStyle = '#fff'; ctx.globalAlpha *= st.sel === 0 ? 1 : 0.65; ctx.fillText(zaFit((nm ? '\u00B7 ' : '') + zaPk(team.name || ''), hr - hx), hx, hy + u);
+    } else {
+      const title = zaPk(tr.title || '').toUpperCase(), tpw = title ? zaPennantW(20 * u, title, { u, fs: 11 * u }) : 0;
+      if (title) zaPennant(hr - tpw, hy - 10 * u, tpw, 20 * u, '#b8455a', title, { u, fs: 11 * u, ink: '#fff' });
+      ctx.font = ZA.fB(22 * u); ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; const nx = hr - tpw - 10 * u, nt = zaFit(zaPk(tr.name), 300 * u); ctx.fillText(nt, nx, hy + u);
+      ctx.font = ZA.fBR(16 * u); ctx.textAlign = 'left'; ctx.globalAlpha *= st.sel === 3 ? 1 : 0.65;
+      ctx.fillText(zaFit(zaTierName(st.diff ? DIFFS[st.diff] : tr.difficulty) + ' AI', nx - zaW(nt, ZA.fB(22 * u)) - 12 * u - hl), hl, hy + u);
+    }
+    ctx.restore();
+    // the slot: the side's lit card (the stand-in, with the bust, while the shot loads), the shot through a hole, the focus dim as an
+    // overlay (the shot is on the 3D canvas), the ring
+    ctx.save(); ctx.globalAlpha *= s.a; ctx.translate(x, y); zaRR(0, 0, w, h, r);
+    ctx.fillStyle = zaGrad('ss' + (s.you ? 'y' : 'f') + Math.round(h), () => { const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, s.you ? ZA.youA : ZA.foeA); g.addColorStop(1, s.you ? ZA.youB : ZA.foeB); return g; });
+    ctx.fill(); ctx.restore();
+    const drew = s.a > 0 && zaTeamShot({ side: s.you ? 'you' : 'foe', trainer: s.trainer, team: s.team, x, y, w, h, radius: r, mirror: !s.you });
+    if (drew) zaHole(x, y, w, h, r);
+    else { ctx.save(); zaRR(x, y, w, h, r); ctx.clip(); if (!zaBust(s.bust, x + w / 2, y + h + 6 * u, h * 1.3, s.you ? 'r' : 'l', s.a)) zaBustBlank(x + w / 2, y + h, h * 1.05, s.a); ctx.restore(); }
+    if (s.k < 0.995) { zaRR(x, y, w, h, r); ctx.fillStyle = `rgba(6,52,76,${((1 - s.k) * 0.85).toFixed(3)})`; ctx.fill(); }
+    ctx.save(); ctx.globalAlpha *= s.a; zaRR(x, y, w, h, r); ctx.lineWidth = (hov ? 2.5 : 1.5) * u; ctx.strokeStyle = hov ? '#fff' : 'rgba(255,255,255,0.4)'; ctx.stroke();
+    if (hov && s.you) { ctx.beginPath(); ctx.arc(x + w - 18 * u, y + 18 * u, 12 * u, 0, 6.283); ctx.fillStyle = '#fff'; ctx.fill(); ZI.draw(ctx, 'ph-pencil-simple', x + w - 18 * u, y + 18 * u, 14 * u, ZA.ink); }
+    ctx.restore();
+    if (s.you) hot(x, y, w, h, { click: () => zaSetupProfile(st) });
+    else { const step = d => { st.opp = (st.opp + d + TRAINERS.length) % TRAINERS.length; zaSfx('cycle'); }; hot(x, y, w, h, { click: () => step(1), wheel: d => { if (now - ZSU.whT < 90) return; ZSU.whT = now; step(Math.sign(d)); } }); }
+    // the team beside the slot, one Pokémon a row
+    zaTeamInfo(s.team, X(s.list), y + 12.5 * u, 272 * u, 1, 25 * u, u, { a: E((s.you ? 0.12 : 0.18) + 0.1, 0.2), k: s.k,
+      click: s.you ? k => { const i = ord[k]; if (i != null && st.lead !== i) { st.lead = i; zaSfx('cycle'); } } : null, add: s.you && mons.length < 6 ? () => zaSetupEdit(st) : null });
+  }
+  // the VS rule between the rows: hairlines grow out from "VS" (1080, 530); gold while FIGHT! is focused
+  const g = E(0.3, 0.3), gold = fo.vs, vy = Y(530), L0 = X(1050), R0 = X(1110), ln = (X(1050) - X(722)) * g;
+  ctx.save(); ctx.globalAlpha *= E(0.3, 0.2);
+  for (const [c, al] of [[ZA.hair, 1 - gold], [ZA.goldS, gold]]) { if (al <= 0.01) continue; ctx.save(); ctx.globalAlpha *= al; ctx.fillStyle = c; ctx.fillRect(L0 - ln, vy - u, ln, 2 * u); ctx.fillRect(R0, vy - u, ln, 2 * u); ctx.restore(); }
+  ctx.font = ZA.fD(16 * u); ctx.letterSpacing = 4 * u + 'px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.save(); ctx.globalAlpha *= 0.6 * (1 - gold); ctx.fillStyle = '#fff'; ctx.fillText('VS', X(1080) + 2 * u, vy + u); ctx.restore();
+  if (gold > 0.01) { ctx.save(); ctx.globalAlpha *= gold; ctx.fillStyle = ZA.gold; ctx.shadowColor = ZA.goldG; ctx.shadowBlur = 8 * u; ctx.fillText('VS', X(1080) + 2 * u, vy + u); ctx.restore(); }
+  ctx.restore(); ctx.letterSpacing = '0px';
+}
+function zaLineup(F, st, team, lead, tr, fo, V) {
+  if (zaShotOn()) return zaLineupShot(F, st, team, lead, tr, fo, V);
+  const u = F.u, X = F.X, Y = F.Y, ts = 92 * u, now = zaUiNow(), dt = zaDt(), calm = ZA.calm, E = V.E, T = V.T, pad = INPUT.usingPad;
+  const live = window.R3D && typeof R3D.headcam === 'function', mons = (team.mons || []).slice(0, 6), foeMons = (tr.team || []).slice(0, 6);
+  const key = st.team + '|' + mons.map(m => m.species).join(','); if (ZSU.txKey !== key) { ZSU.txKey = key; ZSU.tx = {}; }
+  const ord = mons.length ? [lead, ...mons.map((_, k) => k).filter(k => k !== lead)] : [];
+  const yA = E(0.12, 0.28), fA = E(0.18, 0.28), col = c => 722 + c * 104;
+  const pop = d => calm ? E(d, 0.12) : Math.max(V.k, ZA.eBack(ZA.c01((T - d) / 0.18), 1.3));
+  if (ZSU.lad !== ZA.sceneN) { ZSU.lad = ZA.sceneN; if (!V.back) for (let c = 0; c < 7; c++) zaSfx('move', 1, { at: 120 + zaStagger(c, 7, 1, 30, 240) * 1000, rate: Math.pow(2, c / 12), vol: 0.1 }); }   // the ladder (premium B3)
+  // the slabs
+  ctx.save(); ctx.globalAlpha *= yA; zaSideSlab(X(720) - (1 - yA) * 40 * u, Y(340), 720 * u, 180 * u, ZA.youA, fo.Y, false); ctx.restore();
+  ctx.save(); ctx.globalAlpha *= fA; zaSideSlab(X(720) + (1 - fA) * 40 * u, Y(540), 720 * u, 180 * u, ZA.foeA, fo.F, true); ctx.restore();
+  // your header: the YOU pennant, your name (unless it is the default), the team's name
+  ctx.save(); ctx.globalAlpha *= yA * fo.Y; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px';
+  let hx = X(col(1)); const hy = Y(358), nm = zaYouName(), hr = X(col(6) + 92);
+  hx += zaPennant(hx, hy - 10 * u, null, 20 * u, ZA.youA, 'YOU', { u, fs: 12 * u, ink: '#fff' }) + 10 * u;
+  if (nm) { ctx.font = ZA.fB(22 * u); ctx.fillStyle = '#fff'; const s = zaFit(nm, 280 * u); ctx.fillText(s, hx, hy + u); hx += zaW(s, ctx.font) + 8 * u; }
+  ctx.font = ZA.fBR(16 * u); ctx.fillStyle = '#fff'; ctx.globalAlpha *= st.sel === 0 ? 1 : 0.65; ctx.fillText(zaFit((nm ? '\u00B7 ' : '') + zaPk(team.name || ''), hr - hx), hx, hy + u);
+  ctx.restore();
+  // the foe's header: its name and title pennant right-aligned to column 5's right edge, the AI tier at the row's left end
+  ctx.save(); ctx.globalAlpha *= fA * fo.F; ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px';
+  const fy = Y(558), title = zaPk(tr.title || '').toUpperCase(), tpw = title ? zaPennantW(20 * u, title, { u, fs: 11 * u }) : 0, fr = X(col(5) + 92);
+  if (title) zaPennant(fr - tpw, fy - 10 * u, tpw, 20 * u, '#b8455a', title, { u, fs: 11 * u, ink: '#fff' });
+  ctx.font = ZA.fB(22 * u); ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.fillText(zaFit(zaPk(tr.name), 300 * u), fr - tpw - 10 * u, fy + u);
+  ctx.font = ZA.fBR(16 * u); ctx.textAlign = 'left'; ctx.globalAlpha *= st.sel === 3 ? 1 : 0.65;
+  ctx.fillText(zaTierName(st.diff ? DIFFS[st.diff] : tr.difficulty) + ' AI', X(col(0)), fy + u);
+  ctx.restore();
+  // the trainer cards: yours opens Profile; the foe's steps the opponent (click, wheel) and slides in on a change
+  {
+    const x = X(col(0)), y = Y(376), hov = overRect(x, y - 32 * u, ts, ts + 32 * u), a = pop(0.12);
+    zaTrainerCard(x, y, ts, true, zaBustSrc(profileAvatar()), fo.Y, { hov, a: E(0.12, 0.12), sc: 0.85 + 0.15 * a }, u);
+    hot(x, y - 32 * u, ts, ts + 32 * u, { click: () => zaSetupProfile(st) });
+  }
+  {
+    if (ZSU.foeId !== tr.id) { if (ZSU.foeId != null) ZSU.foeT = now; ZSU.foeId = tr.id; }
+    const x = X(col(6)), y = Y(576), sl = calm ? 1 : ZA.ease((now - ZSU.foeT) / 180), a = pop(0.18);
+    zaTrainerCard(x, y, ts, false, zaBustSrc(cpuAvatar(tr.id), tr.sprite, tr.id), fo.F, { a: E(0.18, 0.12) * sl, sc: (0.85 + 0.15 * a) * (1 + 0.04 * fo.foe), dx: (1 - sl) * 30 * u }, u);
+    const step = d => { st.opp = (st.opp + d + TRAINERS.length) % TRAINERS.length; zaSfx('cycle'); };
+    hot(x, y - 32 * u, ts, ts + 32 * u, { click: () => step(1), wheel: d => { if (now - ZSU.whT < 90) return; ZSU.whT = now; step(Math.sign(d)); } });
+  }
+  // your tiles: fight order, sliding to their columns; a click makes one the lead
+  for (let k = 0; k < 6; k++) {
+    const c = 1 + k, d = 0.12 + zaStagger(c, 7, 1, 30, 240), p = pop(d), sc = 0.85 + 0.15 * p, show = E(d, 0.06);
+    if (show <= 0) continue;
+    if (k >= ord.length) {   // an empty slot: + opens the editor
+      const x = X(col(c)), y = Y(376), hov = overRect(x, y, ts, ts);
+      ctx.save(); ctx.globalAlpha *= show * fo.Y; zaRR(x, y, ts, ts, 14 * u); ctx.fillStyle = hov ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.06)'; ctx.fill();
+      ZI.draw(ctx, 'ph-plus', x + ts / 2, y + ts / 2, 22 * u, '#fff', hov ? 0.7 : 0.35); ctx.restore();
+      hot(x, y, ts, ts, { click: () => zaSetupEdit(st) }); continue;
+    }
+    const i = ord[k], m = mons[i], tg = col(c), cur = ZSU.tx[i] ?? tg, nx = calm ? tg : cur + (tg - cur) * (1 - Math.exp(-dt / 0.07)); ZSU.tx[i] = Math.abs(tg - nx) < 0.05 ? tg : nx;
+    const x0 = X(ZSU.tx[i]), y0 = Y(376), hov = overRect(x0, y0, ts, ts), lift = (k === 0 ? 6 * u * fo.lift : 0) + (hov ? 3 * u : 0);
+    const w = ts * sc, x = x0 + (ts - w) / 2, y = y0 + (ts - w) / 2 - lift, kk = fo.Y * (k > 0 ? 1 - 0.3 * fo.lift : 1);
+    zaSetupTile(m, x, y, w, { lead: k === 0, k: kk, hov, live }, u * sc);
+    hot(x0, y0 - lift, ts, ts, { click: () => { if (st.lead !== i) { st.lead = i; zaSfx('cycle'); } } });
+  }
+  // the foe's tiles, mirrored: its lead at column 5, then outward
+  for (let k = 0; k < 6; k++) {
+    const c = 5 - k, d = 0.18 + zaStagger(6 - c, 7, 1, 30, 240), p = pop(d), sc = 0.85 + 0.15 * p, show = E(d, 0.06);
+    if (show <= 0) continue;
+    const x0 = X(col(c)), y0 = Y(576);
+    if (k >= foeMons.length) { ctx.save(); ctx.globalAlpha *= show * fo.F; zaRR(x0, y0, ts, ts, 14 * u); ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fill(); ctx.restore(); continue; }
+    const w = ts * sc; zaSetupTile(foeMons[k], x0 + (ts - w) / 2, y0 + (ts - w) / 2, w, { lead: k === 0, mirror: true, k: fo.F, live }, u * sc);
+  }
+  // the VS rule: hairlines grow out from "VS"; gold while FIGHT! is focused
+  {
+    const g = E(0.3, 0.3), vy = Y(530), gold = fo.vs, L0 = X(1050), R0 = X(1110), ln = (X(1050) - X(722)) * g;
+    ctx.save(); ctx.globalAlpha *= E(0.3, 0.2);
+    for (const [c, al] of [[ZA.hair, 1 - gold], [ZA.goldS, gold]]) { if (al <= 0.01) continue; ctx.save(); ctx.globalAlpha *= al; ctx.fillStyle = c; ctx.fillRect(L0 - ln, vy - u, ln, 2 * u); ctx.fillRect(R0, vy - u, ln, 2 * u); ctx.restore(); }
+    ctx.font = ZA.fD(16 * u); ctx.letterSpacing = 4 * u + 'px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.save(); ctx.globalAlpha *= 0.6 * (1 - gold); ctx.fillStyle = '#fff'; ctx.fillText('VS', X(1080) + 2 * u, vy + u); ctx.restore();
+    if (gold > 0.01) { ctx.save(); ctx.globalAlpha *= gold; ctx.fillStyle = ZA.gold; ctx.shadowColor = ZA.goldG; ctx.shadowBlur = 8 * u; ctx.fillText('VS', X(1080) + 2 * u, vy + u); ctx.restore(); }
+    ctx.restore(); ctx.letterSpacing = '0px';
+  }
+}
+// za_tm's stats footer: three label-over-value columns. Your team's levels, the foe's (gold when its average is 10+ above yours: flow R3.6),
+// and your record against this trainer at this tier (Results' STORE 'record', flow R10). A changed value crossfades over 120 ms
+function zaStatsFooter(F, st, team, tr, a) {
+  if (a <= 0) return;
+  const u = F.u, x = F.X(96), y = F.Y(516), w = 560 * u, h = 84 * u, now = zaUiNow(), tier = st.diff ? DIFFS[st.diff] : tr.difficulty, rk = tr.id + ':' + tier;
+  if (ZSU.recN !== ZA.sceneN) { ZSU.recN = ZA.sceneN; const all = STORE.get('record', {}); ZSU.rec = all && typeof all === 'object' && !Array.isArray(all) ? all : {}; }
+  const rc = ZSU.rec[rk], rec = rc && (rc.w || rc.l) ? `${rc.w | 0}W ${rc.l | 0}L` : 'First battle', gap = zaLvAvg(tr.team) - zaLvAvg(team.mons) >= 10;
+  const cols = [['Your team', zaLvRange(team.mons), '#fff'], [zaPk(tr.name), zaLvRange(tr.team), gap ? ZA.gold : '#fff'], ['Record', rec, '#fff']];
+  ctx.save(); ctx.globalAlpha *= a; if (!ZA.calm) ctx.translate(0, (1 - a) * 12 * u);
+  zaRR(x, y, w, h, 8 * u); ctx.fillStyle = 'rgba(1,40,60,0.28)'; ctx.fill();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px';
+  cols.forEach(([l, v, c], k) => {
+    const cx = x + w * (2 * k + 1) / 6, cw = w / 3 - 16 * u, S = ZSU.fv[k] || (ZSU.fv[k] = { v, old: v, t: -1e9 });
+    if (S.v !== v) { S.old = S.v; S.v = v; S.t = now; }
+    const q = ZA.calm ? 1 : ZA.c01((now - S.t) / 120);
+    ctx.font = ZA.fB(15 * u); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText(zaFit(l, cw), cx, y + 28 * u);
+    ctx.font = ZA.fB(24 * u); ctx.fillStyle = c;
+    if (q < 1) { ctx.save(); ctx.globalAlpha *= 1 - q; ctx.fillText(zaFit(S.old, cw), cx, y + 58 * u); ctx.restore(); }
+    ctx.save(); ctx.globalAlpha *= q; ctx.fillText(zaFit(v, cw), cx, y + 58 * u); ctx.restore();
+  });
+  ctx.restore();
+}
+// Battle setup, desktop (prebattle §3c; VISUAL-PLAN §4.2 Battle setup, §5 O8). The phone layout wraps this further down
+SetupScene.zaFramed = true;
 SetupScene.draw = function () {
-  bgFill(); const s = S(); zaHeader('BATTLE SETUP');
-  profileChip(VW - 220 * s - 26, Math.max(14, 18 * s), 204 * s, Math.max(36, 42 * s), SetupScene);
-  const lw = Math.min(560 * s, VW * 0.44), lx = Math.max(26, VW * 0.04) + lw / 2;
-  drawMenu(this.items(), this.st, lx, Math.max(100, 120 * s), lw, 62);
-  const x0 = lx + lw / 2 + 36 * s, pw = VW - x0 - Math.max(26, VW * 0.04), tr = TRAINERS[this.st.opp], mine = savedTeams()[this.st.team], lead = clamp(this.st.lead | 0, 0, mine.mons.length - 1);
-  const ar = this.st.arena < 0 ? null : ARENAS[this.st.arena], top = Math.max(100, 120 * s), availH = VH - top - 90 * s, ah = Math.min(pw * 0.3, availH * 0.27);
-  zaArenaPreview(ar, x0, top, pw, ah);
-  // P.P0 (ui-code #14): the description wraps to 2 lines inside the card (an ellipsis ends the second) and the name lifts with it
-  const dfs = Math.max(10, 14 * s), dlead = dfs * 1.3, dw = pw - 44 * s, dn = ar && ar.desc ? (zaW(zaPk(ar.desc), ZA.fB(dfs)) > dw ? 2 : 1) : 0;
-  if (dn) zaWrap(ar.desc, x0 + 22 * s, top + ah - 22 * s - (dn - 1) * dlead, dw, ZA.fB(dfs), dlead, 2, '#d8f4ff');
-  text((ar ? ar.name : 'RANDOM ARENA').toUpperCase(), x0 + 22 * s, top + ah - 22 * s - (dn ? 6 * s + dn * dlead : 0), Math.max(13, 24 * s), '#fff', 'left', '#000');
-  ZA.track = 2; text('ARENA', x0 + 22 * s, top + 22 * s, Math.max(10, 13 * s), '#a8fbff', 'left', '#000'); ZA.track = 0;
-  zaLineup(x0, top + ah + 16 * s, pw, VH - 70 * s, s, mine.mons, lead, tr);
-  // glyph + verb prompts (flow R3): Q / E (LB / RB) step the opponent from any row; a pad's Start fights from any row
-  hint(''); const E = zaEdges();
-  zaPrompts([[INPUT.usingPad ? ['xbox_lb', 'xbox_rb'] : ['key_q', 'key_e'], 'Opponent'], [[INPUT.usingPad ? 'xbox_start' : 'key_enter'], 'Fight']], zaSlotR(E), E.B - 34 * E.u, E.u);
+  zaBg('list'); const F = zaFrame(), u = F.u, st = this.st, V = zaVisit(ZSU), E = V.E, pad = INPUT.usingPad;
+  zaHeader('BATTLE SETUP');
+  const items = this.items(), teams = savedTeams(), team = teams[clamp(st.team, 0, teams.length - 1)], tr = TRAINERS[st.opp], lead = clamp(st.lead | 0, 0, Math.max(0, team.mons.length - 1));
+  const fo = zaSetupFocus(st);
+  st.place = i => i < 6 ? { y: F.Y(120 + i * 64), h: 56 * u } : { y: F.Y(640), h: 80 * u };
+  drawMenu(items, st, F.X(376), F.Y(120), 560 * u, 64);
+  zaStatsFooter(F, st, team, tr, E(0.28, 0.26));
+  const ar = st.arena < 0 ? null : ARENAS[st.arena], wx = WEATHERS[st.weather] || '';
+  if (ZSU.wx !== wx) { if (ZSU.wx != null) ZSU.wxT = zaUiNow(); ZSU.wx = wx; }
+  const wxK = ZA.calm ? 1 : 1 + 0.15 * (1 - ZA.ease((zaUiNow() - ZSU.wxT) / 200)), aa = E(0.06, 0.28);
+  ctx.save(); if (!ZA.calm) ctx.translate((1 - aa) * 32 * u, 0);
+  zaArenaCard(ar, F.X(720), F.Y(120), 720 * u, 196 * u, wx, { u, a: aa * fo.A, t: V.T, st, wxK });
+  ctx.restore();
+  zaLineup(F, st, team, lead, tr, fo, V);
+  zaDesc(ZA.descNow, F.X(768), F.Y(754), F.X(96), F.X(1440), u, E(0.32, 0.2), E(0.32, 0.3)); ZA.descNow = '';
+  const Ed = zaEdges();
   backButton(() => setScene(MenuScene));
+  zaPrompts([[pad ? ['xbox_lb', 'xbox_rb'] : ['key_q', 'key_e'], 'Opponent', () => { st.opp = (st.opp + 1) % TRAINERS.length; zaSfx('cycle'); }], [[pad ? 'xbox_y' : 'key_t'], 'Edit team', () => zaSetupEdit(st)]], zaSlotR(Ed), Ed.B - 34 * u, u);
 };
-profileChip = function (x, y, w, h, from) {
+profileChip = function (x, y, w, h, from) {   // phones only (the desktop's trainer card opens Profile)
   const s = S(), on = overRect(x, y, w, h);
   zaGlass(x, y, w, h, { r: h / 2, fill: on ? 'rgba(30,110,190,0.85)' : 'rgba(5,30,80,0.55)', glow: on ? ZA.cyan : null });
   avatarTile(profileAvatar(), x + 5, y + 4, h - 8, null);
   text(profileName(), x + h + 10, y + h / 2 + 1, Math.max(11, 15 * s), '#fff', 'left', null);
-  hot(x, y, w, h, { click: () => { ProfileScene.back = from; uiBlip(880, 0.05); setScene(ProfileScene); } });
+  hot(x, y, w, h, { click: () => { if (from === SetupScene) zaSetupSave(SetupScene.st); ProfileScene.back = from; uiBlip(880, 0.05); setScene(ProfileScene); } });
 };
-
-// ==== PREBATTLE (VISUAL-PLAN P) ====
-// Battle setup's state and input (docs/improve/PLAN.md UI-8 P.P0; flow-audit R2, R3; bug-audit B09). Setup's rows (the items wrapper)
-// and the battle start (zaIntro) are edited in place further down, where they have always lived.
+// Battle setup's state and input (P.P0; flow-audit R2, R3, R5; bug-audit B09):
 //   enter   a first run (no saved setup) meets Blue on Normal in a random arena, not a Champion mirror match; every visit clamps the
 //           saved values into range, so a bad save never throws; the cursor opens on FIGHT!
 //   update  Enter / A on a value row moves the cursor to FIGHT!; Q / E (LB / RB) step the opponent from any row; a pad's Start fights
-//           from any row (Esc and P are Start's keyboard keys: Esc is Back here)
+//           from any row (Esc and P are Start's keyboard keys: Esc is Back here); T (Y on a pad) edits the team (flow R5)
 { const enter0 = SetupScene.enter, upd0 = SetupScene.update;
   SetupScene.enter = function () {
     const first = !this._zaSeen && STORE.get('setup', null) == null; this._zaSeen = true;
@@ -1881,12 +2095,14 @@ profileChip = function (x, y, w, h, from) {
     st.weather = n(st.weather, 0, WEATHERS.length - 1, 0); st.team = n(st.team, 0, teams.length - 1, 0);
     st.lead = n(st.lead, 0, Math.max(0, ((teams[st.team] && teams[st.team].mons) || []).length - 1), 0);
     st.sel = Math.max(0, this.items().findIndex(x => x.primary));
+    ZSU.tK = !!KEYS.KeyT;
     return r;
   };
   SetupScene.update = function (dt) {
-    const st = this.st, items = this.items(), fi = items.findIndex(x => x.primary);
+    const st = this.st, items = this.items(), fi = items.findIndex(x => x.primary), tk = !!KEYS.KeyT, tHit = tk && !ZSU.tK; ZSU.tK = tk;
     if (!st._pressFn && fi >= 0) {
       if (INPUT.hit('START') && !KEYS.Escape && !KEYS.KeyP) { st.sel = fi; zaPress(st, () => this.go()); return; }
+      if (tHit || INPUT.hit('Y')) { zaSetupEdit(st); return; }
       if (INPUT.hit('TABL') || INPUT.hit('TABR')) { st.opp = (st.opp + (INPUT.hit('TABL') ? -1 : 1) + TRAINERS.length) % TRAINERS.length; zaSfx('cycle'); }
       const it = items[st.sel];
       if (okHit() && it && !it.act && st.sel !== fi) { st.sel = fi; zaSfx('move'); INPUT.prev.OK = INPUT.cur.OK; INPUT.prev.A = INPUT.cur.A; }
@@ -1894,6 +2110,271 @@ profileChip = function (x, y, w, h, from) {
     return upd0.call(this, dt);
   };
 }
+
+// ================================================================ loading ================================================================
+// The tips after the first 3 fights (flow R4), each checked against the sim: held moves fire on the cooldown's end (the input buffer),
+// lasers clash (updateClash), Tab / R3 lock on (ZA_CTL), a switching move's free swap (selfSwitch -> side.freeSwap), the wheel / D-pad
+// zoom (ZA_CTL), Esc frees the mouse and pauses (battle3d.ts takeLostLock). [keyboard and mouse, pad] (one entry: both)
+const ZA_TIPS = [
+  ['Hold a move\u2019s button to fire it the moment its cooldown ends.'],
+  ['Two lasers that meet head-on clash.'],
+  ['Tab locks the camera on your opponent.', 'Press the right stick in to lock the camera on your opponent.'],
+  ['U-turn and other switching moves give you a free swap.'],
+  ['The mouse wheel zooms the camera in and out.', 'D-pad up and down zooms the camera in and out.'],
+  ['Esc frees the mouse and pauses an offline fight.', 'Start pauses an offline fight.'],
+];
+// the arena's own picture as Loading's ground: baked once per arena and window size at half resolution, blurred 3px with a 4% overscan
+// (hides the blur's soft edge), under a navy wash that deepens toward the foot (prebattle §4d.3)
+const _zaArenaBg = new Map();
+function zaArenaBg(ar) {
+  const im = ar && img(ar.preview || ar.thumb || ar.image); if (!im || !im.naturalWidth) return;
+  const k = (ar.id || ar.name) + '|' + Math.ceil(VW) + 'x' + Math.ceil(VH); let c = _zaArenaBg.get(k);
+  if (!c) {
+    c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(VW / 2)); c.height = Math.max(1, Math.ceil(VH / 2)); const g = c.getContext('2d');
+    const s = Math.max(c.width / im.naturalWidth, c.height / im.naturalHeight) * 1.04;
+    g.filter = 'blur(3px)'; g.drawImage(im, (c.width - im.naturalWidth * s) / 2, (c.height - im.naturalHeight * s) / 2, im.naturalWidth * s, im.naturalHeight * s); g.filter = 'none';
+    const w = g.createLinearGradient(0, 0, 0, c.height); w.addColorStop(0, 'rgba(3,24,58,0.55)'); w.addColorStop(0.55, 'rgba(3,24,58,0.62)'); w.addColorStop(1, 'rgba(1,14,36,0.86)');
+    g.fillStyle = w; g.fillRect(0, 0, c.width, c.height);
+    if (_zaArenaBg.size > 10) _zaArenaBg.clear(); _zaArenaBg.set(k, c);
+  }
+  ctx.drawImage(c, 0, 0, VW, VH);
+}
+// a fighter's lit card (za_za-clubmenu's art cards; prebattle §4c): the side gradient, the bust 430u tall standing on the card's foot and
+// breaking 50u out of the top (clipped by the sides and the bottom), a foot shade, the name in the wide caps 36u and the tracked sub-line.
+// a: the card's entrance, ba: the bust's (it rises 28u), ph: the idle breathing's phase (s), dx: the card's travel
+function zaFighterCard(F, x, y, w, h, p, toward, a, ba, T, ph) {
+  if (a <= 0) return;
+  const u = F.u, r = 20 * u, you = p.side === 'you';
+  ctx.save(); ctx.globalAlpha *= a;
+  ctx.save(); ctx.translate(x, y); zaRR(0, 0, w, h, r);
+  ctx.fillStyle = zaGrad('fc' + (you ? 'y' : 'f') + Math.round(h), () => { const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, you ? ZA.youA : ZA.foeA); g.addColorStop(1, you ? ZA.youB : ZA.foeB); return g; });
+  ctx.fill(); ctx.restore();
+  const shade = () => { ctx.save(); zaRR(x, y, w, h, r); ctx.clip(); ctx.translate(x, y);
+    ctx.fillStyle = zaGrad('fcS' + Math.round(h), () => { const g = ctx.createLinearGradient(0, h * 0.5, 0, h); g.addColorStop(0, 'rgba(1,22,51,0)'); g.addColorStop(1, 'rgba(1,22,51,0.72)'); return g; });
+    ctx.fillRect(0, h * 0.5, w, h * 0.5); ctx.restore(); };
+  if (zaShotOn()) {   // the group shot's slot, framed inside the card above the name band (design px: you 104,148 444x288; the foe 988,148)
+    shade();
+    const sx = x + 8 * u, sy = y + 8 * u, sw = w - 16 * u, sh = h - 92 * u, sr = 14 * u;
+    if (zaTeamShot({ side: p.side, trainer: p.trainer, team: p.team, x: sx, y: sy, w: sw, h: sh, radius: sr, mirror: p.side === 'foe' })) zaHole(sx, sy, sw, sh, sr);
+    else if (ba > 0) { ctx.save(); zaRR(sx, sy, sw, sh, sr); ctx.clip(); if (!zaBust(p.bust, sx + sw / 2, sy + sh + 8 * u, sh * 1.3, toward, ba)) zaBustBlank(sx + sw / 2, sy + sh, sh * 1.1, ba); ctx.restore(); }
+  } else {
+    if (ba > 0) {
+      ctx.save(); ctx.beginPath(); ctx.roundRect(x, y - 70 * u, w, h + 70 * u, [0, 0, r, r]); ctx.clip();
+      const by = y + h + (ZA.calm ? 0 : (1 - ba) * 28 * u + (ZA.breathe(T + ph, 3.2) - 0.5) * 4 * u);
+      if (!zaBust(p.bust, x + w / 2, by, 430 * u, toward, ba)) zaBustBlank(x + w / 2, by, 380 * u, ba);
+      ctx.restore();
+    }
+    shade();
+  }
+  if (p.tag) zaPennant(x + 16 * u, y + 18 * u, null, 22 * u, '#b8455a', p.tag, { u, fs: 11 * u, ink: '#fff' });
+  ctx.save(); ctx.font = ZA.fD(36 * u); ctx.letterSpacing = 0.72 * u + 'px'; const nm = zaFit(p.title, w - 40 * u); ctx.restore(); ctx.letterSpacing = '0px';
+  zaTextB(nm, x + w / 2 + 0.36 * u, y + h - 53 * u, { font: ZA.fD(36 * u), color: '#fff', align: 'center', base: 'alphabetic', track: 0.72 * u, sh: ['rgba(1,22,51,0.55)', 8 * u, 3 * u] });
+  if (p.sub) { ctx.save(); ctx.globalAlpha *= 0.45; zaTextB(p.sub, x + w / 2 + 1.75 * u, y + h - 23 * u, { font: ZA.fD(14 * u), color: '#fff', align: 'center', base: 'alphabetic', track: 3.5 * u }); ctx.restore(); }
+  ctx.restore();
+}
+// glyph + verb pairs spread evenly between x0 and x1 on cy (the how-to-fight card): glyphs 24u, words in the body face 17u. A glyph
+// list may hold a '\u2013' between two caps ("[1]–[6] Swap")
+function zaPairsRow(pairs, x0, x1, cy, u) {
+  const gh = 24 * u, f = ZA.fB(17 * u), gw = g => ZK[g] ? iconW(g, gh) : zaW(g, f);
+  const ws = pairs.map(([gl, v]) => gl.reduce((s, g, k) => s + gw(g) + (k ? 4 * u : 0), 0) + (gl.length ? 8 * u : 0) + zaW(v, f));
+  const tot = ws.reduce((a, b) => a + b, 0), gap = pairs.length > 1 ? Math.max(24 * u, (x1 - x0 - tot) / (pairs.length - 1)) : 0;
+  let x = pairs.length > 1 ? x0 : (x0 + x1 - tot) / 2;
+  ctx.save(); ctx.letterSpacing = '0px'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  pairs.forEach(([gl, v]) => {
+    gl.forEach((g, k) => { if (k) x += 4 * u; if (ZK[g]) icon(g, x, cy, gh, 'left'); else { ctx.font = f; ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(g, x, cy + u); } x += gw(g); });
+    if (gl.length) x += 8 * u;
+    ctx.font = f; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(v, x, cy + u); x += zaW(v, f) + gap;
+  });
+  ctx.restore();
+}
+// the how-to-fight card's two rows, from the one controls table (zaControlRows; flow R4)
+function zaHowRows(dev) {
+  const R = zaControlRows(dev);
+  if (dev === 'touch') { const p = R.map(r => [[], r.label + ' \u00B7 ' + r.text]); return [p.slice(0, 3), p.slice(3)]; }
+  const g = l => (R.find(r => r.label === l) || { glyphs: [] }).glyphs, sw = g('Swap'), pad = dev === 'pad';
+  return [
+    [[g('Move'), 'Move'], [g('Camera + aim'), 'Aim'], [['Move 1', 'Move 2', 'Move 3', 'Move 4'].flatMap(g), 'Moves 1\u20134'], [g('Dodge jump'), 'Dodge']],
+    [[pad || sw.length < 2 ? sw : [sw[0], '\u2013', sw[sw.length - 1]], 'Swap'], [g('Lock-on'), 'Lock on'], [g('Zoom'), 'Zoom'], [g('Mega Evolve'), 'Mega Evolve'], [g('Pause'), 'Pause']],
+  ];
+}
+// za_tm's detail card as the first three fights' how to fight: a white header strip ("How to fight", "Fight 1 of 3"), a translucent body
+// with the two rows of glyph + verb pairs (x 96-1440, y 628-724)
+function zaHowCard(F, n, u) {
+  const x = F.X(96), y = F.Y(628), w = 1344 * u, sh = 28 * u, bh = 68 * u, r = 10 * u, dev = zaTouch() ? 'touch' : INPUT.usingPad ? 'pad' : 'kb';
+  ctx.beginPath(); ctx.roundRect(x, y, w, sh, [r, r, 0, 0]); ctx.fillStyle = '#fefefe'; ctx.fill();
+  ctx.beginPath(); ctx.roundRect(x, y + sh, w, bh, [0, 0, r, r]); ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fill();
+  ctx.save(); ctx.letterSpacing = '0px'; ctx.textBaseline = 'middle';
+  ctx.font = ZA.fB(18 * u); ctx.textAlign = 'left'; ctx.fillStyle = ZA.inkL; ctx.fillText('How to fight', x + 16 * u, y + sh / 2 + u);
+  ctx.font = ZA.fBR(14 * u); ctx.textAlign = 'right'; ctx.globalAlpha *= 0.6; ctx.fillText(`Fight ${n} of 3`, x + w - 16 * u, y + sh / 2 + u);
+  ctx.restore();
+  const rows = zaHowRows(dev);
+  zaPairsRow(rows[0], x + 24 * u, x + w - 24 * u, y + sh + 18 * u, u); zaPairsRow(rows[1], x + 24 * u, x + w - 24 * u, y + sh + 51 * u, u);
+}
+// after three fights, one tip in its place (x 96-1440, y 664-708): a mint TIP pennant and the sentence
+function zaTipLine(F, tip, u) {
+  const x = F.X(96), y = F.Y(664), w = 1344 * u, h = 44 * u, s = (INPUT.usingPad && tip[1]) || tip[0];
+  zaRR(x, y, w, h, 8 * u); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill();
+  const pw = zaPennant(F.X(112), y + h / 2 - 11 * u, null, 22 * u, ZA.mint, 'TIP', { u, fs: 12 * u });
+  ctx.save(); ctx.font = ZA.fBR(19 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+  const tx = F.X(112) + pw + 14 * u; ctx.fillText(zaFit(s, x + w - 16 * u - tx), tx, y + h / 2 + u); ctx.restore();
+}
+// The status line (prebattle §4c): s, then pct, centred on y 754, the spinner 22u left of the text. Its hairlines are the progress bar:
+// the 2u tracks from 96 and 1440 to 17u from the text fill with the 3u accent left to right, through the text, as f goes 0 -> 1. Widths
+// are taken with "100%" so the ends hold still while the number counts. Returns the spinner's centre
+function zaLoadLine(s, pct, f, F, u, a = 1) {
+  ctx.save(); ctx.globalAlpha *= a; const font = ZA.fB(26 * u); ctx.font = font; ctx.letterSpacing = '0px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const y = F.Y(754), x0 = F.X(96), x1 = F.X(1440), tw = zaW(s + (pct ? '  100%' : ''), font), sp = 31 * u, unit = sp + tw, c = F.X(768);
+  const tx = c - unit / 2 + sp, l = c - unit / 2 - 17 * u, r = c + unit / 2 + 17 * u, L1 = Math.max(0, l - x0), L2 = Math.max(0, x1 - r), fl = ZA.c01(f) * (L1 + L2);
+  ctx.fillStyle = ZA.hair; ctx.fillRect(x0, y - u, L1, 2 * u); ctx.fillRect(r, y - u, L2, 2 * u);
+  ctx.fillStyle = ZA.accent; ctx.fillRect(x0, y - 1.5 * u, Math.min(fl, L1), 3 * u); if (fl > L1) ctx.fillRect(r, y - 1.5 * u, fl - L1, 3 * u);
+  ctx.fillStyle = '#fff'; ctx.fillText(s, tx, y + u);
+  if (pct) { ctx.globalAlpha *= 0.75; ctx.fillText(pct, tx + zaW(s + '  ', font), y + u); }
+  ctx.restore(); return { x: tx - 22 * u, y };
+}
+// Loading's matchup card (prebattle §4c, VISUAL-PLAN §4.2 Loading), in draw order: the teal ground and the arena over it (Random runs three
+// others past first), the header and weather chip, the two fighter cards, the VS, the arena block, the team strips (online: each side's
+// load as a hairline), how to fight or the tip, the status line, Cancel / Leave, and last, while closing, the shutter
+function zaMatchup(cfg, sc, S0) {
+  const F = zaFrame(), u = F.u, X = F.X, Y = F.Y, V = zaVisit(S0), E = V.E, T = V.T, P = ZA.fight, calm = ZA.calm, now = zaUiNow(), net = P.online, prep = !!sc.started;
+  const out = S0.leave != null ? (calm ? ZA.c01((now - S0.leave) / 120) : ZA.eIn((now - S0.leave) / 160)) : 0;
+  let ar = cfg.arena;
+  if (S0.others.length && T < 0.45 && !calm && !V.k) ar = S0.others[Math.min(S0.others.length - 1, Math.floor(T / 0.15))];
+  else if (S0.others.length && S0.landT == null) { S0.landT = now; if (!calm) zaSfx('cycle'); }
+  zaBg('list'); ctx.save(); ctx.globalAlpha *= E(0, 0.2); zaArenaBg(ar); ctx.restore();
+  ctx.save(); ctx.globalAlpha *= 1 - out;
+  zaHeader(net ? 'LINK BATTLE' : 'TRAINER BATTLE', undefined, 'sword');
+  if (cfg.weather) zaWxChip(cfg.weather, X(1440), Y(55), u);
+  // the cards slide in from the sides (out again on Cancel); the busts rise, the foe's 60 ms later
+  const ca = E(0.05, 0.3), mv = (1 - ca) * 60 * u + out * 60 * u;
+  zaFighterCard(F, X(96) - mv, Y(140), 460 * u, 380 * u, P.you, 'r', ca, E(0.15, 0.32), T, 0);
+  zaFighterCard(F, X(980) + mv, Y(140), 460 * u, 380 * u, P.foe, 'l', ca, E(0.21, 0.32), T, 1.1);
+  // the hollow-gold VS (768, 300): lands from 1.5x (easeOutBack, 220 ms) with its sound and a gold flash; idle, a glow breathing over 1.8 s
+  {
+    const vt = T - 0.35, land = Math.max(V.k, ZA.c01(vt / 0.22)), vk = Math.max(V.k, calm ? E(0.35, 0.12) : ZA.c01(vt / 0.08)), c = zaHollowText('VS', 120 * u);
+    if (!S0.vsSnd && land >= 1) { S0.vsSnd = true; zaSfx('confirm', 0, { rate: 1.2, vol: 0.4 }); }
+    ctx.save(); ctx.globalAlpha *= E(0.35, 0.3) * 0.9; ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(X(768) - u, Y(150), 2 * u, (224 - 150) * u * E(0.35, 0.3)); ctx.restore();
+    if (c && vk > 0) {
+      const s = calm ? 1 : 1.5 - 0.5 * ZA.eBack(land, 1.4), dx = -c.w / 2 + 2.4 * u, dy = 0.36 * 120 * u - c.base;
+      ctx.save(); ctx.globalAlpha *= vk; ctx.translate(X(768), Y(300)); ctx.scale(s, s); ctx.drawImage(c, dx, dy, c.w, c.h);
+      const fl = calm || vt < 0.22 ? 0 : 0.6 * (1 - ZA.c01((vt - 0.22) / 0.3)), gl = calm ? 0 : 0.25 * ZA.breathe(T, 1.8), ga = Math.max(fl, gl);
+      if (ga > 0.01) { ctx.globalAlpha *= ga; ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(c, dx, dy, c.w, c.h); }
+      ctx.restore();
+    }
+  }
+  // the arena block (centre column 556-980): the ARENA pennant wiping in (a 160 ms white flash when Random lands), the name, the description
+  {
+    const aa = E(0.45, 0.2), rise = calm ? 0 : (1 - E(0.45, 0.3)) * 8 * u, pw = 76 * u, px = X(768) - pw / 2, py = Y(381);
+    ctx.save(); ctx.beginPath(); ctx.rect(px - 2, py - 2, (pw + 4) * aa, 22 * u + 4); ctx.clip();
+    zaPennant(px, py, pw, 22 * u, ZA.mint, 'ARENA', { u, fs: 12 * u, track: 0.125 });
+    const fl = S0.landT != null && !calm ? 1 - ZA.c01((now - S0.landT) / 160) : 0;
+    if (fl > 0) { ctx.save(); ctx.globalAlpha *= fl; zaPennant(px, py, pw, 22 * u, '#fff', ''); ctx.restore(); }
+    ctx.restore();
+    ctx.save(); ctx.globalAlpha *= E(0.45, 0.3); ctx.translate(0, rise); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+    ctx.font = ZA.fD(28 * u); ctx.letterSpacing = 1.1 * u + 'px'; ctx.fillText(zaFit(zaPk(ar ? ar.name : '').toUpperCase(), 408 * u), X(768) + 0.55 * u, Y(428));
+    ctx.letterSpacing = '0px'; const df = ZA.fBR(17 * u); ctx.font = df; ctx.globalAlpha *= 0.75;
+    zaLines(ar && ar.desc, 392 * u, df, 3).forEach((ln, i) => ctx.fillText(ln, X(768), Y(458) + i * 23 * u));
+    ctx.restore();
+  }
+  // the team strips (fight order, the leads at the outer ends), popping in from the lead inward; online, each side's load under its strip
+  const strip = (mons, you) => (mons || []).slice(0, 6).forEach((m, k) => {
+    const d = 0.4 + k * 0.035, a = E(d, 0.08); if (a <= 0) return;
+    const p = calm ? 1 : Math.max(V.k, ZA.eBack(ZA.c01((T - d) / 0.18), 1.3)), sc2 = 0.8 + 0.2 * p, s = 64 * u, x = X(you ? 104 + k * 76 : 1368 - k * 76), y = Y(540);
+    ctx.save(); ctx.globalAlpha *= a; ctx.translate(x + s / 2, y + s / 2); ctx.scale(sc2, sc2); ctx.translate(-(x + s / 2), -(y + s / 2));
+    zaRR(x, y, s, s, 10 * u); ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fill();
+    const im = portrait(toId(m.species));
+    if (im && im.naturalWidth) { ctx.save(); zaRR(x, y, s, s, 10 * u); ctx.clip(); if (!you) { ctx.translate(2 * x + s, 0); ctx.scale(-1, 1); } ctx.drawImage(im, x + 3 * u, y + 3 * u, s - 6 * u, s - 6 * u); ctx.restore(); }
+    if (k === 0) { zaRR(x, y, s, s, 10 * u); ctx.lineWidth = 2 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); zaPennant(x - 3 * u, y + 4 * u, null, 16 * u, ZA.mint, 'LEAD', { u, fs: 10 * u, track: 0.1 }); }
+    ctx.restore();
+  });
+  if (zaShotOn()) {   // with the group shots, the teams as compact lists (two columns, three rows) under the cards
+    const ia = E(0.4, 0.2); zaTeamInfo(P.you.team, X(96), Y(550), 460 * u, 2, 24 * u, u, { a: ia }); zaTeamInfo(P.foe.team, X(980), Y(550), 460 * u, 2, 24 * u, u, { a: ia });
+  } else { strip(P.you.team, true); strip(P.foe.team, false); }
+  if (net) {
+    const hl = (x, f, c) => { ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.fillRect(x, Y(616) - u, 444 * u, 2 * u); ctx.fillStyle = c; ctx.fillRect(x, Y(616) - 1.5 * u, 444 * u * ZA.c01(f), 3 * u); };
+    ctx.save(); ctx.globalAlpha *= E(0.5, 0.3); hl(X(104), sc.frac, ZA.accent); hl(X(988), NET.peerLoad || 0, ZA.foe); ctx.restore();
+  }
+  // how to fight (the first 3 fights) or a tip, rising in
+  {
+    const ha = E(0.55, 0.28); ctx.save(); ctx.globalAlpha *= ha; if (!calm) ctx.translate(0, (1 - ha) * 16 * u);
+    if (S0.fights < 3) zaHowCard(F, S0.fights + 1, u); else zaTipLine(F, S0.tip, u);
+    ctx.restore();
+  }
+  // the status line and the spinner; Cancel (offline, before the warm-up) or Leave (online)
+  S0.f += (sc.frac - S0.f) * (1 - Math.exp(-zaDt() / 0.08));
+  const msg = !prep && sc.t > 45 ? '' : prep ? (net && (NET.peerLoad ?? 1) < 1 ? `Waiting for ${P.foe.name}` : 'Preparing the fighters') : 'Loading the arena';
+  if (msg) { const sp = zaLoadLine(msg, prep ? '' : Math.round(ZA.c01(S0.f) * 100) + '%', prep ? 1 : Math.max(0.02, S0.f), F, u, E(0.5, 0.3)); if (S0.closeT == null && S0.leave == null) zaBusy({ x: sp.x, y: sp.y, size: 18 * u }); else zaBusy(null); }
+  else { zaBusy(null); zaMsgLine('Couldn\u2019t load this battle. Esc to go back.', X(768), Y(754), u); }
+  if (net) backButton(() => netLeave(''), { label: 'Leave' });
+  else if (!prep && S0.leave == null) backButton(() => zaLoadCancel(S0), { label: 'Cancel' });
+  ctx.restore();
+  zaLoadShutter(S0, now);
+}
+// the shutter into the fight: the bands close over 260 ms (easeInCubic) with "TRAINER BATTLE" and the arena riding their edges, and the
+// scene switches behind the black; zaIntro opens the same bands. Reduced motion: a 120 ms fade to the band colour
+function zaLoadShutter(S0, now) {
+  if (S0.closeT == null) return;
+  const e = (now - S0.closeT) / 1000, k = ZA.c01(e / S0.dur);
+  if (ZA.calm) { ctx.save(); ctx.globalAlpha *= k; ctx.fillStyle = ZA.band; ctx.fillRect(0, 0, VW, VH); ctx.restore(); return; }
+  zaShutterP((VH / 2) * ZA.eIn(k), ZA.fight && ZA.fight.online ? 'LINK BATTLE' : 'TRAINER BATTLE', String((ZA.fight && ZA.fight.arena && ZA.fight.arena.name) || '').toUpperCase(), e - S0.dur);
+}
+function zaLoadCancel(S0) { if (S0.leave != null || S0.closeT != null) return; S0.leave = zaUiNow(); zaSfx('back'); zaBusy(null); }
+// The LoadingScene wrapper. ZA.fight is the one source for the matchup card, the intro plates (P.P3) and the online wait. The original's
+// update runs with setScene captured: the switch into the fight waits behind the shutter, anything else (netLeave) passes straight through.
+// Offline, Esc / B / Cancel before the warm-up slides the cards out and goes back to Setup (Battle3D.load finishes in the background;
+// flow R14, bug-audit B06). The fight doesn't start before the entrance has landed (0.85 s, or sooner on a key), so the frames the GPU
+// holds during the warm-up show the finished card. STORE 'fights' counts every fight that starts here (the how-to-fight card reads it)
+const _LoadingScene = LoadingScene;
+const zaFoeTrainer = (name, sprite) => {   // the CPU trainer a fight is against (offline): Setup's opponent when it matches, else by name + sprite
+  const t = TRAINERS[SetupScene.st.opp];
+  return t && t.name === name && (!sprite || t.sprite === sprite) ? t : TRAINERS.find(x => x.name === name && (!sprite || x.sprite === sprite)) || null;
+};
+LoadingScene = function (cfg) {
+  const sc = _LoadingScene(cfg), up0 = sc.update, net = !!NET.role, tr = net ? null : zaFoeTrainer(cfg.cpu.name, cfg.cpu.sprite);
+  const rnd = !net && SetupScene.st.arena < 0 && (window.ARENAS || []).length > 1, others = rnd ? ARENAS.filter(a => a !== cfg.arena) : [];
+  const S0 = { f: 0, closeT: null, next: null, leave: null, dur: ZA.calm ? 0.12 : 0.26, counted: false, vsSnd: false, landT: null,
+    others: others.length ? [0, 1, 2].map(k => others[(k * 3 + Math.floor(Math.random() * others.length)) % others.length]) : [],
+    fights: Math.max(0, Number(STORE.get('fights', 0)) || 0), tip: ZA_TIPS[Math.floor(Math.random() * ZA_TIPS.length)] };
+  const yn = zaYouName(), tier = cfg.cpu.tier ? zaTierName(cfg.cpu.tier).toUpperCase() : '';
+  ZA.fight = {
+    online: net, arena: cfg.arena, weather: cfg.weather || '',
+    you: { side: 'you', name: yn || 'You', title: (yn || 'You').toUpperCase(), sub: ('Your team \u00B7 ' + zaLvRange(cfg.player.team)).toUpperCase(), bust: zaBustSrc(cfg.player.avatar), team: cfg.player.team,
+      trainer: { sprite: cfg.player.sprite, name: cfg.player.name } },
+    foe: { side: 'foe', name: cfg.cpu.name || 'Opponent', title: String(cfg.cpu.name || 'Opponent').toUpperCase(), sub: net ? 'ONLINE' : zaPk(tr ? tr.title : '').toUpperCase(), tag: net ? '' : tier,
+      tier: cfg.cpu.tier, bust: zaBustSrc(cfg.cpu.avatar, net ? null : cfg.cpu.sprite, tr && tr.id), team: cfg.cpu.team,
+      trainer: { cpu: !net, remote: net, sprite: cfg.cpu.sprite, name: cfg.cpu.name } },
+  };
+  sc.update = function (dt) {
+    const now = zaUiNow();
+    if (S0.closeT != null) { if (now - S0.closeT >= S0.dur * 1000) { const s = S0.next; S0.closeT = null; S0.next = null; setScene(s); } return; }
+    if (S0.leave != null) { if (now - S0.leave >= (ZA.calm ? 120 : 160)) { S0.leave = null; ZA.dir = 1; setScene(SetupScene); } return; }
+    if (backHit() && (net || !this.started)) { if (net) return netLeave(''); zaLoadCancel(S0); return; }
+    const V = zaVisit(S0);
+    if (!this.started && V.T < 0.85 && V.k < 1) { this.t = Math.min(0.3, this.t + dt); return; }   // the entrance lands before the warm-up
+    const set0 = setScene; let cap = null; setScene = s => { cap = s; };
+    try { up0.call(this, dt); } finally { setScene = set0; }
+    if (this.started && !S0.counted) { S0.counted = true; if (!(typeof B !== 'undefined' && B && B.demo)) STORE.set('fights', S0.fights + 1); }
+    if (cap) { if (cap.battle) { S0.next = cap; S0.closeT = zaUiNow(); zaBusy(null); } else setScene(cap); }
+  };
+  let f = 0;
+  const draw0 = function () {   // phones keep their compact layout (the shutter still closes over it)
+    bgFill(); f = lerp(f, sc.frac, 0.25);   // real px, stacked from y 56 so nothing meets (the names under the cards, then the arena)
+    const k = Math.min(1, VH / 390), top = 56 * k, sz = 64 * k;
+    if (cfg.player.avatar && cfg.cpu.avatar) vsCards(VW / 2, top, sz, cfg.player, cfg.cpu);
+    const bw = Math.min(420, VW - 80), bx = VW / 2 - bw / 2, by = top + sz + 104 * k;
+    if (cfg.arena && cfg.arena.name) text(cfg.arena.name.toUpperCase(), VW / 2, top + sz + 44 * k, 14, '#a8fbff', 'center', '#000');
+    const prep = sc.started, pulse = 0.6 + 0.4 * Math.sin(performance.now() / 260);
+    ZA.track = 4; text(prep ? 'GET READY' : 'LOADING', VW / 2, top + sz + 76 * k, 18, '#fff', 'center', '#000'); ZA.track = 0;
+    zaBar(bx, by, bw, 12, Math.max(0.03, f), ['#8ff8ff', '#1fb8d8'], 0);
+    ctx.save(); if (prep) ctx.globalAlpha *= pulse;
+    text(prep ? 'Preparing the fighters' : Math.round(f * 100) + '%', VW / 2, by + 30, 13, '#a8fbff', 'center', null);
+    ctx.restore();
+    if (S0.closeT == null) zaBusy({ x: VW / 2, y: by + (net ? 84 : 62), size: 20 });
+    if (net) text(`Opponent: ${Math.round(NET.peerLoad * 100)}%`, VW / 2, by + 54, 12, ZA.mute, 'center', null);
+    zaLoadShutter(S0, zaUiNow());
+  };
+  sc.draw = function () { if (zaC()) return draw0(); zaMatchup(cfg, sc, S0); };
+  return sc;
+};
 
 // ================================================================ battle HUD ================================================================
 const ZA_STATUS = { brn: '#ee6a22', par: '#d4af00', psn: '#a33fc0', tox: '#8a2aac', slp: '#7d8aa8', frz: '#3bb8e0' };
@@ -3394,32 +3875,34 @@ ControlsScene.draw = function () {
 };
 
 // ================================================================ battle setup, phone layout ================================================================
+// Real pixels (zaC): the rows left, the arena card (compact) and both teams right. Both rows in fight order with LEAD on both leads (as
+// on the desktop), the side colours, names ellipsized by width. The profile chip stays here: phones have no trainer card to open Profile
 const _SetupDraw = SetupScene.draw;
 SetupScene.draw = function () {
   if (!zaC()) return _SetupDraw.call(this);
+  const st = this.st; st.place = null;   // the desktop's row placement must not reach the phone's list
   bgFill(); zaHeader('BATTLE SETUP');
   const chipW = 132; profileChip(VW - chipW - 10, 5, chipW, 40, SetupScene);
   const mx = 10, lw = Math.min(330, VW * 0.46), top = 52;
-  this.st.bottom = 6;
-  drawMenu(this.items(), this.st, mx + lw / 2, top, lw, 56);
-  const x0 = mx + lw + 14, pw = VW - x0 - 10, tr = TRAINERS[this.st.opp], mine = savedTeams()[this.st.team], lead = clamp(this.st.lead | 0, 0, mine.mons.length - 1);
-  const ar = this.st.arena < 0 ? null : ARENAS[this.st.arena], ah = 80;
-  zaArenaPreview(ar, x0, top, pw, ah);
-  text((ar ? ar.name : 'RANDOM ARENA').toUpperCase(), x0 + 10, top + ah - 14, 14, '#fff', 'left', '#000');
-  ZA.track = 2; text('ARENA', x0 + 10, top + 12, 11, '#a8fbff', 'left', '#000'); ZA.track = 0;
+  st.bottom = 6;
+  drawMenu(this.items(), st, mx + lw / 2, top, lw, 56);
+  const x0 = mx + lw + 14, pw = VW - x0 - 10, tr = TRAINERS[st.opp], mine = savedTeams()[st.team], lead = clamp(st.lead | 0, 0, Math.max(0, mine.mons.length - 1));
+  const ar = st.arena < 0 ? null : ARENAS[st.arena], ah = 80;
+  zaArenaCard(ar, x0, top, pw, ah, WEATHERS[st.weather] || '', { compact: true, t: zaUiNow() / 1000, key: 'phone', st });
   const rowH = 86, step = Math.min(pw / 6, 60), ps = Math.min(step - 6, 46);
-  const row = (label, name, col, mons, y, leadI) => {
+  const row = (label, name, col, mons, y) => {
     ctx.fillStyle = col; zaRR(x0, y + 2, 5, 14, 2.5); ctx.fill();
     text(label, x0 + 12, y + 9, 13, '#fff', 'left', '#000'); text(name, x0 + pw, y + 9, 10, ZA.mute, 'right', null, 'Silkscreen');
-    mons.forEach((m, i) => {
-      const x = x0 + i * step, yy = y + 20, on = i === leadI;
-      portraitTile(toId(m.species), x, yy, ps, on ? ZA.cyan : 'rgba(255,255,255,0.3)');
-      if (on) { zaRR(x + 2, yy + ps - 12, 30, 11, 5.5); ctx.fillStyle = ZA.cyan; ctx.fill(); text('LEAD', x + 17, yy + ps - 6, 8, '#04304a', 'center', null, 'Silkscreen'); }
-      const nm = DEX.species[toId(m.species)]?.name || m.species; text(nm.length > 8 ? nm.slice(0, 7) + '.' : nm, x + ps / 2, yy + ps + 9, 10, on ? '#a8fbff' : '#e8f4ff', 'center', null, 'Silkscreen');
+    mons.slice(0, 6).forEach((m, i) => {
+      const x = x0 + i * step, yy = y + 20, on = i === 0, sp = DEX.species[toId(m.species)];
+      portraitTile(toId(m.species), x, yy, ps, on ? '#fff' : 'rgba(255,255,255,0.3)');
+      if (on) zaPennant(x - 2, yy + 3, null, 13, ZA.mint, 'LEAD', { u: 0.62, fs: 8, track: 0.1 });
+      ctx.save(); ctx.font = ZA.fB(11); ctx.letterSpacing = '0px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = on ? '#fff' : '#e8f4ff';
+      ctx.fillText(zaFit(sp ? zaName(sp) : m.species, step - 2), x + ps / 2, yy + ps + 9); ctx.restore();
     });
   };
-  row('YOU', zaYouName(), '#7cf0a4', mine.mons, top + ah + 8, lead);
-  row(tr.name.toUpperCase(), tr.title.toUpperCase(), ZA.pink, tr.team, top + ah + 8 + rowH, -1);
+  row('YOU', zaYouName(), ZA.youB, leadFirst(mine.mons, lead), top + ah + 8);
+  row(tr.name.toUpperCase(), zaPk(tr.title).toUpperCase(), ZA.foeA, tr.team, top + ah + 8 + rowH);
   backButton(() => setScene(MenuScene));
 };
 
@@ -4695,7 +5178,7 @@ function zaIntro() {
       // with the intro: shut -> 104u over 400 ms, the marquee ("TRAINER BATTLE" over, the arena under) riding the edges over the aerial,
       // then 104u -> 0 over cd 3.25-2.95 (prebattle §5c). Without it (Rematch, Restart): shut -> 0 over 420 ms
       band = Math.max(0, intro ? (el < 0.4 ? VH / 2 + (uOpen - VH / 2) * ZA.eInOut(el / 0.4) : cd > 3.25 ? uOpen : uOpen * (1 - ZA.eIn((3.25 - cd) / 0.3))) : (VH / 2) * (1 - ZA.eInOut(el / 0.42)));
-      if (band > 0.5) zaShutter(band, intro ? (NET.role ? 'LINK BATTLE' : 'TRAINER BATTLE') : '', intro ? String((B.arena && B.arena.name) || '').toUpperCase() : '', el);
+      if (band > 0.5) zaShutterP(band, intro ? (NET.role ? 'LINK BATTLE' : 'TRAINER BATTLE') : '', intro ? String((B.arena && B.arena.name) || '').toUpperCase() : '', el);
       vis = cd > 3.05 ? 0 : ZA.c01((F.Y(80) - band) / (24 * u));
     }
     if (intro && cd > 3 && !NET.role) zaPrompts([[[INPUT.usingPad ? 'xbox_a' : 'key_enter'], 'Skip']], F.X(1488), F.Y(840), u);   // G2 skips on OK / A

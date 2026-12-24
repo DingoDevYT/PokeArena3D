@@ -4,6 +4,9 @@ import { Battle3D } from './battle/battle3d';
 import { Stage } from './battle/stage';
 import { Lineup } from './battle/lineup';
 import { TRAINER_LIST } from './battle/trainer';
+import { avatarGPU, avatarIndex, loadAvatarIndex, thumbURL } from './avatar/index';
+import { cleanLook, lookKey, randomLook, resolveLook, tryPick } from './avatar/look';
+import type { Look, Slot } from './avatar/types';
 
 /* window.R3D: what the original PokeArena UI (public/ui/*.js, patched by tools/import-ui.mjs) calls to show its battle
    in 3D. The 2D game's scenes, menus, HUD and online code run unchanged on the overlay canvas above this one. */
@@ -36,7 +39,20 @@ export function createR3D(R: Renderer) {
     /** the 3D trainers (trainer.ts): their list, and one on a turntable in the rect playing clip (false while it loads) */
     trainers: TRAINER_LIST,
     trainer: (id: string, x: number, y: number, w: number, h: number, clip = '') => st().trainer(id, x, y, w, h, clip),
+    /** the trainer creator (Profile): the catalogue, the picking rules (look.ts) and the player's own trainer on the
+     *  turntable. index() is null until the catalogue has loaded (the first call starts it). */
+    avatar: {
+      index: () => { if (!avatarIndex()) void loadAvatarIndex().catch((e) => console.warn('[avatar]', e)); return avatarIndex(); },
+      pick: (look: Look, slot: Slot, id: string | null) => tryPick(look, avatarIndex()!, slot, id),
+      random: (seed?: number) => randomLook(avatarIndex()!, seed),
+      resolve: (raw: unknown, prefer?: Slot) => resolveLook(cleanLook(raw), avatarIndex()!, prefer),
+      key: (look: Look) => lookKey(look),
+      thumb: (id: string) => thumbURL(id),
+      show: (look: Look, x: number, y: number, w: number, h: number, clip = '', yaw = 0) => st().avatar(look, x, y, w, h, clip, yaw),
+    },
   };
+  // the creator's textures go to the GPU as soon as they load, not on the frame that first draws them
+  avatarGPU.upload = (t) => R.renderer.initTexture(t);
   window.PRE_UPDATE = (dt) => battle.preUpdate(dt);
   window.R3D = api;
   return api;

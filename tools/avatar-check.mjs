@@ -133,7 +133,8 @@ const ids = new Set(), texSeen = new Map(), maskSeen = new Set();
 // a top to 4,500 (Agatha's caped blouse is 4,132), the base body to 4,200, and player-kit skin sheets and NPC
 // clothing atlases to 1024² (they carry a whole outfit). The real limit is the look (15k triangles): the heaviest item
 // of every slot worn together is checked below, and stays under it.
-const TRIS = { face: 1500, hair: 3200, top: 4500, body: 4200 };
+// face: 1500 for the face itself plus ~400 for its scalp cap (the skin that closes the head under another character's hair)
+const TRIS = { face: 1950, hair: 3200, top: 4500, body: 4200 };
 const HEX = /^#[0-9a-f]{6}$/i;
 // names that are placeholders, not item names (the generic donors' own labels, a bare slot noun, a numbered repeat)
 const PLACEHOLDER = /^(top|bottoms?|shoes|bag|hat|cap)( (ii|iii|iv|v|\d+))?$|trainer (boy|girl)|\bII+\b|\b\d+$/i;

@@ -4,6 +4,10 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { materials, prepFade, setFade, toonifyCharacter, type ToonFx } from '../engine/toon';
 import { wx, wz } from '../game/coords';
+import { AvatarBody } from '../avatar/assemble';
+import { loadAvatarIndex } from '../avatar/index';
+import { cleanLook } from '../avatar/look';
+import type { Look } from '../avatar/types';
 import { groundY } from './terrain';
 
 type XZ = { x: number; z: number };
@@ -23,6 +27,8 @@ export const TRAINER_LIST: { id: string; name: string; idle?: string }[] = [
   { id: 'hexmaniac', name: 'Hex Maniac' }, { id: 'james', name: 'James' },
 ];
 const IDS = TRAINER_LIST.map((t) => t.id);
+/** the player's own trainer from the creator (Profile): STORE 'trainer3d' is this, the look is STORE 'avatar3d' */
+export const CUSTOM = 'custom';
 const TRAINER_SCALE = 1.4;
 const BASE = import.meta.env.BASE_URL;
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -33,11 +39,18 @@ export function loadTrainer(id: string): Promise<GLTF> {
   if (!p) { p = loader.loadAsync(`${BASE}trainers/${id}.glb`); p.catch(() => cache.delete(id)); cache.set(id, p); }
   return p;
 }
+/** The download a trainer needs before the fight (the custom one: the creator's catalogue; its parts load with it). */
+export const preloadTrainer = (id: string): Promise<unknown> => (id === CUSTOM ? loadAvatarIndex() : loadTrainer(id));
+/** The look saved by the creator (Profile), or undefined for the default. */
+export function savedLook(): Look | undefined { const raw = STORE.get<unknown>('avatar3d', null); return raw ? cleanLook(raw) : undefined; }
+/** A trainer body: a Masters model, or the player's own from the creator. */
+export const spawnTrainer = (id: string): Promise<TrainerBody> => (id === CUSTOM ? AvatarTrainer.spawn(savedLook()) : TrainerModel.spawn(id));
 
-/** Which trainer a fighter shows: the player's pick (Profile), a trainer named by the fighter's sprite (Red), or one picked
- *  from its name, never the same as `avoid` (the other side) when there's a choice. */
+/** Which trainer a fighter shows: the player's pick (Profile: a Masters trainer or their own), a trainer named by the
+ *  fighter's sprite (Red), or one picked from its name, never the same as `avoid` (the other side) when there's a choice.
+ *  Online play sends no trainer: the other side picks one from the name, so a custom look stays local for now. */
 export function trainerFor(p: { cpu?: boolean; remote?: boolean; name?: string; sprite?: string; trainerSprite?: string }, avoid = ''): string {
-  if (!p.cpu && !p.remote) { const c = STORE.get('trainer3d', ''); if (IDS.includes(c)) return c; }
+  if (!p.cpu && !p.remote) { const c = STORE.get<string>('trainer3d', ''); if (c === CUSTOM || IDS.includes(c)) return c; }
   const spr = String(p.sprite ?? p.trainerSprite ?? '').split('/').pop()!.replace(/\.\w+$/, '');
   if (IDS.includes(spr) && spr !== avoid) return spr;
   let h = 7; for (const ch of String(p.name ?? 'cpu')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -45,8 +58,45 @@ export function trainerFor(p: { cpu?: boolean; remote?: boolean; name?: string; 
   return pool[h % pool.length];
 }
 
+/** What the battle, the turntable and the warm-up need of a trainer body (a Masters model or the creator's avatar). */
+export interface TrainerBody {
+  readonly root: Group;
+  readonly height: number;
+  readonly fx: ToonFx;
+  rest: string;
+  current: string;
+  play(name: string, once?: boolean, fade?: number): void;
+  busy(k?: number): boolean;
+  update(dt: number): void;
+  dispose(): void;
+}
+
+/** the Let's Go teen rig stands 1.37 m: scaled to about the Masters trainers' height */
+const AVATAR_SCALE = 1.15;
+/** The player's own trainer: the creator's avatar (src/avatar) wearing the saved look, inside a root the battle places. */
+export class AvatarTrainer implements TrainerBody {
+  readonly root = new Group();
+  readonly height: number;
+  readonly fx: ToonFx;
+  get current() { return this.av.current; }
+  get rest() { return this.av.rest; }
+  set rest(v: string) { this.av.rest = v; }
+  constructor(readonly av: AvatarBody) {
+    av.root.scale.setScalar(AVATAR_SCALE);
+    this.root.add(av.root);
+    this.fx = av.fx;
+    this.height = av.height * AVATAR_SCALE;
+  }
+  static async spawn(look?: Look) { return new AvatarTrainer(await AvatarBody.create(look, { clips: true })); }
+  /** the same clip names as the Masters trainers; AvatarBody.play holds the clips (or stands relaxed without them) */
+  play(name: string, once = false, fade = 0.2) { this.av.play(name, once, fade); }
+  busy(k = 0.75) { return this.av.busy(k); }
+  update(dt: number) { this.av.update(dt); }
+  dispose() { this.av.dispose(); this.root.removeFromParent(); }
+}
+
 /** One trainer body with its clips: loops (idle, cheer...) and one-shots that hand back to `rest` when they end. */
-export class TrainerModel {
+export class TrainerModel implements TrainerBody {
   readonly root = new Group();
   readonly mixer: AnimationMixer;
   readonly actions = new Map<string, AnimationAction>();
@@ -118,7 +168,7 @@ export class TrainerModel {
 
 /* A fighter's trainer in the battle: at the arena's edge behind where its side started, watching its Pokemon. */
 export class TrainerView {
-  model?: TrainerModel;
+  model?: TrainerBody;
   private cur = -2;
   private hpRef = -1;
   private hpT = 0;
@@ -174,7 +224,7 @@ export class TrainerView {
   }
 
   async load() {
-    const m = await TrainerModel.spawn(this.id);
+    const m = await spawnTrainer(this.id);
     this.model = m;
     this.world.add(m.root);
     m.root.visible = false;

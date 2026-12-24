@@ -1,9 +1,9 @@
-import { Bone, BufferAttribute, BufferGeometry, Color, FrontSide, Group, Matrix4, MeshStandardMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3, type AnimationClip, type Material, type Mesh, type Texture } from 'three/webgpu';
+import { AnimationMixer, Bone, BufferAttribute, BufferGeometry, Color, FrontSide, Group, LoopOnce, LoopRepeat, Matrix4, MeshStandardMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3, type AnimationAction, type AnimationClip, type Material, type Mesh, type Texture } from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { toonifyCharacter, type AvatarDye, type ToonFx } from '../engine/toon';
 import { AvatarFace } from './face';
 import { Axes, applyAlong, applyMoves, clipHair, hairChains, hidesOf, inwardOf, movesOf, pullUnder, visibleIndex } from './fit';
-import { avatarGPU, blankMask, loadAvatarIndex, loadMask, loadMesh, loadTex, partById, type PreparedMesh } from './index';
+import { avatarGPU, blankMask, loadAvatarClips, loadAvatarIndex, loadMask, loadMesh, loadTex, partById, type PreparedMesh } from './index';
 import { resolveLook } from './look';
 import { testPose, type TestPose } from './pose';
 import type { AvatarIndex, HatClip, Look, MatDef, PartDef, Slot } from './types';
@@ -19,10 +19,14 @@ import type { AvatarIndex, HatClip, Look, MatDef, PartDef, Slot } from './types'
    Phase 1: the full base body loses the triangles its clothes cover (a per-trainer index), every worn layer sits inside
    the one over it and hair inside the hat's crown (per-trainer copies of the moved positions, fit.ts), and the dye
    colours (skin, hair, eyes) are three HSV uniforms shared by all of the trainer's materials.
-   No clips exist for this skeleton yet: the trainer stands in a relaxed pose set by bone rotations (pose.ts, which also
-   holds the six test poses), and `clips` / `play()` are the slot the native Let's Go clips (or the stopgap) drop into. */
+   Clips: create(look, { clips: true }) (the battle's trainer, the Profile's turntable) loads index.clips, the stopgap set
+   retargeted from Quaternius' libraries (tools/build-trainers.py --rig gf, tools/avatar/clips.mjs) under the Masters
+   trainers' names, and play() runs them; the native Let's Go clips can replace the file later with no change here.
+   Without clips (the lab, its QA poses) the trainer stands in a relaxed pose set by bone rotations (pose.ts, which also
+   holds the six test poses). */
 
 const SLOT_KEYS: Slot[] = ['body', 'face', 'hair', 'hat', 'top', 'bottom', 'shoes', 'bag'];
+const _q = new Quaternion(), _ax = new Vector3();
 type FadeFx = ToonFx & { meshes?: Mesh[] };
 type Kind = 'ink' | 'eye' | 'iris';
 interface PoolMat { mat: Material & { map: Texture | null }; fx: ToonFx; kind: Kind; key: string; dye: AvatarDye }
@@ -111,11 +115,12 @@ export class AvatarBody {
 
   /** A trainer wearing `look` (resolved against the index), with every part loaded and the pool warmed: its first
    *  rendered frame compiles every material kind any look can need, so later equips compile nothing. */
-  static async create(look?: Look): Promise<AvatarBody> {
+  static async create(look?: Look, opts: { clips?: boolean } = {}): Promise<AvatarBody> {
     const ix = await loadAvatarIndex();
     const a = new AvatarBody(ix);
-    await a.setLook(look ?? ix.defaultLook);
+    const [, clips] = await Promise.all([a.setLook(look ?? ix.defaultLook), opts.clips ? loadAvatarClips(ix) : Promise.resolve([])]);
     await a.warmPool();
+    a.useClips(clips);
     return a;
   }
 
@@ -330,11 +335,13 @@ export class AvatarBody {
   /** Free a part's own geometries: only what is its own (the shared attributes are taken off first, so disposing it
    *  doesn't drop the cached geometry's GPU buffers that other trainers draw). */
   private dropOwn(w: Worn) {
-    for (const g of w.own) {
-      if (!g) continue;
+    w.own.forEach((g, k) => {
+      if (!g) return;
+      const sm = w.meshes[k];
+      if (sm && sm.geometry === g) sm.geometry = w.prep.prims[w.prims[k]].geometry;
       for (const name of Object.keys(g.attributes)) if (name !== 'position') g.deleteAttribute(name);
       g.dispose();
-    }
+    });
     w.own = w.own.map(() => null);
   }
 
@@ -369,7 +376,12 @@ export class AvatarBody {
       const hat = slot === 'hair' ? w('hat') : undefined, clip = hat?.def.clip ? ix.hats[hat.def.clip] : undefined;
       // a face's scalp cap stays under the worn hair (4 mm) and the hat's crown (6 mm: the hair under it sits 3 mm in)
       const hatW = w('hat'), hairW = w('hair');
-      const capMaps = slot === 'face' && part.def.cap ? ([[hairW ? ix.hairs?.[hairW.def.mesh] : undefined, 0.004], [hatW?.def.clip ? ix.hats[hatW.def.clip] : undefined, 0.006]] as const).filter((x): x is [HatClip, number] => !!x[0]) : [];
+      const capMaps: [HatClip, number][] = [];
+      if (slot === 'face' && part.def.cap) {
+        const hm = hairW ? ix.hairs?.[hairW.def.mesh] : undefined, cm = hatW?.def.clip ? ix.hats[hatW.def.clip] : undefined;
+        if (hm) capMaps.push([hm, 0.004]);
+        if (cm) capMaps.push([cm, 0.006]);
+      }
       let moved = 0;
       part.meshes.forEach((sm, k) => {
         const pi = part.prims[k], pr = part.prep.prims[pi], base = pr.geometry;
@@ -377,7 +389,13 @@ export class AvatarBody {
         const hide = slot === 'body' ? garments.map((g) => hidesOf(ix, g.def.mesh, body)).filter((b): b is Uint8Array => !!b) : [];
         const cap = part.def.cap && part.def.cap.prim === pi ? part.def.cap : null, caps = cap ? capMaps : [];
         if (slot === 'body' && base.index) sm.userData.baseIndex = base.index.array;
-        if (!ms.length && !clip && !hide.length && !caps.length) { if (sm.geometry !== base) sm.geometry = base; return; }
+        if (!ms.length && !clip && !hide.length && !caps.length) {
+          if (sm.geometry !== base) sm.geometry = base;
+          // nothing to fit any more: its own copy goes (shared attributes off first, so their GPU buffers stay)
+          const g = part.own[k];
+          if (g) { for (const name of Object.keys(g.attributes)) if (name !== 'position') g.deleteAttribute(name); g.dispose(); part.own[k] = null; }
+          return;
+        }
         // this trainer's own copy, updated in place (no new buffers: only the changed data goes up)
         const geo = this.ownGeo(part, k, base);
         const pa = geo.getAttribute('position') as BufferAttribute, pos = pa.array as Float32Array, src = base.getAttribute('position');
@@ -461,10 +479,59 @@ export class AvatarBody {
   /** materials this trainer owns (in use and spare): each compiled once */
   get materials() { return this.allMats.length; }
 
-  /** Play a clip once clips exist (index.clips); false until then. */
-  play(_name: string): boolean { return false; }
+  // ---- clips: the Masters trainers' names (idle, idle_fold, throw, command, flinch, cheer, yes, sad) on this skeleton
+  private mixer: AnimationMixer | null = null;
+  private actions = new Map<string, AnimationAction>();
+  private cur?: AnimationAction;
+  private once = false;
+  /** the clip a one-shot hands back to (the battle sets cheer / sad at the end) */
+  rest = 'idle';
+  /** the clip playing ('' before any) */
+  current = '';
+  /** Give this trainer a clip set (loadAvatarClips: the stopgap clips, later the native Let's Go ones, same names). It
+   *  starts on its idle. Without one it stands in the relaxed pose and play() does nothing. */
+  useClips(clips: AnimationClip[]) {
+    if (this.mixer || !clips.length) return;
+    this.clips.push(...clips);
+    this.mixer = new AnimationMixer(this.root);
+    for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
+    this.mixer.addEventListener('finished', (e) => { if (e.action === this.cur && this.once) this.play(this.rest, false, 0.35); });
+    this.play(this.rest, false, 0);
+    this.mixer.update(Math.random() * 2);   // two of them side by side don't breathe in step
+  }
+  /** a wide robe or cape (top.spread, degrees) holds the clip's arms out by that much, as the relaxed pose does */
+  private spreadArms() {
+    const deg = partById(this.look.top)?.spread ?? 0;
+    if (!deg) return;
+    this.root.updateMatrixWorld(true);
+    for (const [side, k] of [['L', 1], ['R', -1]] as const) {
+      const b = this.bones.get(`${side}Arm`), p = b?.parent;
+      if (!b || !p) continue;
+      _ax.set(0, 0, 1).applyQuaternion(p.getWorldQuaternion(_q).invert());
+      b.quaternion.premultiply(_q.setFromAxisAngle(_ax, (k * deg * Math.PI) / 180));
+    }
+  }
+  /** Play a clip: looping, or once and back to `rest`. False when there is no such clip (no clip set yet: TODO, the
+   *  stopgap or the native Let's Go clips fill index.clips). */
+  play(name: string, once = false, fade = 0.2): boolean {
+    const a = this.actions.get(name);
+    if (!a) return false;
+    if (a === this.cur && !once) return true;
+    a.reset();
+    a.setLoop(once ? LoopOnce : LoopRepeat, Infinity);
+    a.clampWhenFinished = once;
+    a.enabled = true; a.setEffectiveWeight(1); a.setEffectiveTimeScale(1);
+    if (this.cur && this.cur !== a && fade > 0) a.crossFadeFrom(this.cur, fade, false);
+    else if (this.cur && this.cur !== a) this.cur.stop();
+    a.play();
+    this.cur = a; this.once = once; this.current = name;
+    return true;
+  }
+  /** a one-shot still in its first `k` of its length */
+  busy(k = 0.75) { return this.once && !!this.cur && this.cur.time < this.cur.getClip().duration * k; }
 
   update(dt: number) {
+    if (this.mixer) { this.mixer.update(dt); this.spreadArms(); this.root.updateMatrixWorld(true); }
     this.face.update(dt);
     const m = this.fx;
     for (const { fx: f } of this.allMats) {
@@ -487,6 +554,7 @@ export class AvatarBody {
 
   dispose() {
     this.disposed = true;
+    if (this.mixer) { this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root); }
     for (const k of [...this.worn.keys()]) this.unwear(k);
     if (this.warm) for (const sm of this.warm.meshes) sm.removeFromParent();
     for (const pm of this.allMats) {

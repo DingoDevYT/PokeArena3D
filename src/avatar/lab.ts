@@ -261,10 +261,11 @@ export async function avatarLab(c: LabCtx): Promise<(dt: number) => void> {
       const y = 540 + r * 34, pal = ix.palettes[dy.pal], cur = av.look[dy.key];
       g.fillStyle = zone === 'dye' && dyeRow === r ? Z.rowHov : Z.row; rr(X(888), Y(y), S(552), S(30), S(8)); g.fill();
       g.fillStyle = '#fff'; g.font = font('LabBody', 15); g.fillText(dy.label, X(902), Y(y + 15.5));
-      const n = Math.min(pal.length, 18), x1 = 958;
+      // every swatch of the palette in the row (20 hair colours: the pitch narrows to fit), then the custom colour
+      const n = pal.length, x1 = 958, pitch = Math.min(25, (1434 - x1) / (n + 1)), rad = Math.min(10, pitch * 0.42);
       for (let k = 0; k <= n; k++) {
-        const cx = X(x1 + k * 25 + 11), cy = Y(y + 15), on = k < n && pal[k].toLowerCase() === cur.toLowerCase(), foc = zone === 'dye' && dyeRow === r && dyeCol === k;
-        g.beginPath(); g.arc(cx, cy, S(10), 0, Math.PI * 2);
+        const cx = X(x1 + k * pitch + 11), cy = Y(y + 15), on = k < n && pal[k].toLowerCase() === cur.toLowerCase(), foc = zone === 'dye' && dyeRow === r && dyeCol === k;
+        g.beginPath(); g.arc(cx, cy, S(rad), 0, Math.PI * 2);
         if (k < n) { g.fillStyle = pal[k]; g.fill(); } else { g.fillStyle = !pal.some((p) => p.toLowerCase() === cur.toLowerCase()) ? cur : 'rgba(255,255,255,0.2)'; g.fill(); g.fillStyle = '#fff'; g.font = font('LabBody', 14); g.textAlign = 'center'; g.fillText('+', cx, cy + S(1)); g.textAlign = 'left'; }
         if (on) { g.strokeStyle = '#fff'; g.lineWidth = S(2.5); g.beginPath(); g.arc(cx, cy, S(12), 0, Math.PI * 2); g.stroke(); }
         if (foc) { g.strokeStyle = Z.lime; g.lineWidth = S(3); g.beginPath(); g.arc(cx, cy, S(14), 0, Math.PI * 2); g.stroke(); }
@@ -305,7 +306,7 @@ export async function avatarLab(c: LabCtx): Promise<(dt: number) => void> {
   const moveFocus = (dx: number, dy: number) => {
     if (zone === 'grid') {
       const n = tilesNow().length, col = focus % COLS;
-      if (dy > 0 && focus + COLS >= n) { zone = 'dye'; dyeRow = 0; dyeCol = Math.min(col * 2, 18); return; }
+      if (dy > 0 && focus + COLS >= n) { zone = 'dye'; dyeRow = 0; dyeCol = Math.min(col * 2, ix.palettes[DYES[0].pal].length); return; }
       if (dx) focus = Math.max(0, Math.min(n - 1, focus + dx));
       if (dy) focus = Math.max(0, Math.min(n - 1, focus + dy * COLS));
       const row = Math.floor(focus / COLS); if (row < scroll) scroll = row; if (row >= scroll + ROWS) scroll = row - ROWS + 1;
@@ -313,7 +314,7 @@ export async function avatarLab(c: LabCtx): Promise<(dt: number) => void> {
       if (dy < 0 && dyeRow === 0) { zone = 'grid'; return; }
       if (dy > 0 && dyeRow === DYES.length - 1) { zone = 'act'; actI = 0; return; }
       dyeRow = Math.max(0, Math.min(DYES.length - 1, dyeRow + dy));
-      dyeCol = Math.max(0, Math.min(Math.min(ix.palettes[DYES[dyeRow].pal].length, 18), dyeCol + dx));
+      dyeCol = Math.max(0, Math.min(ix.palettes[DYES[dyeRow].pal].length, dyeCol + dx));
     } else {
       if (dy < 0) { zone = 'dye'; dyeRow = DYES.length - 1; return; }
       actI = Math.max(0, Math.min(ACTIONS.length - 1, actI + dx));
@@ -321,7 +322,7 @@ export async function avatarLab(c: LabCtx): Promise<(dt: number) => void> {
   };
   const activate = () => {
     if (zone === 'grid') { const p = tilesNow()[focus]; void wear(SLOTS[slotI], p?.id ?? null); }
-    else if (zone === 'dye') { const dy = DYES[dyeRow], pal = ix.palettes[dy.pal]; if (dyeCol < Math.min(pal.length, 18)) void setDye(dy.key, pal[dyeCol]); else { pickingDye = dy.key; colourInput.value = av.look[dy.key]; colourInput.click(); } }
+    else if (zone === 'dye') { const dy = DYES[dyeRow], pal = ix.palettes[dy.pal]; if (dyeCol < pal.length) void setDye(dy.key, pal[dyeCol]); else { pickingDye = dy.key; colourInput.value = av.look[dy.key]; colourInput.click(); } }
     else void ACTIONS[actI].run();
   };
   const slotStep = (k: number) => { slotI = (slotI + k + SLOTS.length) % SLOTS.length; const s = SLOTS[slotI]; focus = Math.max(0, tilesOf(s).findIndex((p) => (p?.id ?? null) === wornId(s))); scroll = Math.max(0, Math.floor(focus / COLS) - 1); zone = 'grid'; };

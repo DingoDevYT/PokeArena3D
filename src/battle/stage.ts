@@ -4,7 +4,9 @@ import { spawnModel, type Model } from '../engine/models';
 import { toonRamp } from '../engine/toon';
 import { setArenaOrigin, wx, wz } from '../game/coords';
 import { MonView } from './mon';
-import { TrainerModel } from './trainer';
+import { AvatarTrainer, TrainerModel } from './trainer';
+import { lookKey } from '../avatar/look';
+import type { Look } from '../avatar/types';
 import { Vfx } from './vfx';
 
 /* A small studio for the team builder: the move preview (PokeArena's own mini battle on a Substitute doll, teambuilder.js
@@ -64,6 +66,7 @@ export class Stage {
   preview(b: Battle, x: number, y: number, w: number, h: number, dt: number) {
     if (this.show?.m) this.show.m.root.visible = false;
     if (this.tshow?.m) this.tshow.m.root.visible = false;
+    if (this.ashow?.m) this.ashow.m.root.visible = false;
     if (b !== this.lastB) {
       this.lastB = b;
       this.mons.length = 0;
@@ -97,6 +100,7 @@ export class Stage {
   showcase(id: string, x: number, y: number, w: number, h: number): boolean {
     for (const v of this.views.values()) v.root.visible = false;
     if (this.tshow?.m) this.tshow.m.root.visible = false;
+    if (this.ashow?.m) this.ashow.m.root.visible = false;
     this.lastB = null;
     if (this.show?.id !== id) {
       if (this.show?.m) this.show.m.root.removeFromParent();
@@ -119,10 +123,42 @@ export class Stage {
     return true;
   }
 
+  /** The player's own trainer on the turntable (the Profile's creator), wearing `look` (a change loads, then swaps in
+   *  one go), playing clip on a loop (its idle when ''); yaw turns it on top of the slow sway (a drag, the right stick). */
+  avatar(look: Look, x: number, y: number, w: number, h: number, clip = '', yaw = 0): boolean {
+    for (const v of this.views.values()) v.root.visible = false;
+    if (this.show?.m) this.show.m.root.visible = false;
+    if (this.tshow?.m) this.tshow.m.root.visible = false;
+    this.lastB = null;
+    if (!this.ashow) {
+      const s: { m?: AvatarTrainer; p: Promise<AvatarTrainer>; key: string } = { p: AvatarTrainer.spawn(look), key: lookKey(look) };
+      s.p.then((m) => { s.m = m; this.world.add(m.root); this.aclip = '-'; }, (e) => { console.error('[avatar]', e); if (this.ashow === s) this.ashow = undefined; });
+      this.ashow = s; this.spinT = -0.35;
+    }
+    const s = this.ashow, m = s.m, key = lookKey(look);
+    if (m && key !== s.key) { s.key = key; void m.av.setLook(look); }
+    this.frame(x, y, w, h);
+    if (!m) { this.view.render(); return false; }
+    m.root.visible = true;
+    if (clip !== this.aclip) { this.aclip = clip; m.play(clip || m.rest, false, 0.25); }
+    const dt = dtS;
+    this.spinT += dt;
+    m.root.rotation.y = 0.3 + Math.sin(this.spinT * 0.5) * 0.45 + yaw;
+    m.update(dt);
+    const H = m.height, fit = Math.max(H * 1.12, (H * 0.75) * (h / w));
+    const dist = fit / (2 * Math.tan((this.cam.fov * Math.PI) / 360));
+    this.place(new Vector3(0, H * 0.5, 0), dist, H * 0.55 + dist * 0.06);
+    this.view.render();
+    return true;
+  }
+  private ashow?: { m?: AvatarTrainer; p: Promise<AvatarTrainer>; key: string };
+  private aclip = '';
+
   /** A trainer on the turntable (the Profile's trainer picker), playing clip on a loop (its idle when ''). */
   trainer(id: string, x: number, y: number, w: number, h: number, clip = ''): boolean {
     for (const v of this.views.values()) v.root.visible = false;
     if (this.show?.m) this.show.m.root.visible = false;
+    if (this.ashow?.m) this.ashow.m.root.visible = false;
     this.lastB = null;
     if (this.tshow?.id !== id) {
       this.tshow?.m?.dispose();

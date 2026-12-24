@@ -108,6 +108,7 @@ const ZK = {
   xbox_lb: ['bump', 'LB'], xbox_rb: ['bump', 'RB'], xbox_lt: ['bump', 'LT'], xbox_rt: ['bump', 'RT'], xbox_ls: ['stick', 'L'], xbox_rs: ['stick', 'R'],
   xbox_dpad: ['ico', null, 'arrows-out-cardinal'], xbox_start: ['bump', null, 'list'], xbox_back: ['bump', null, 'squares-four'],
   key_w: ['key', 'W'], key_a: ['key', 'A'], key_s: ['key', 'S'], key_d: ['key', 'D'], key_q: ['key', 'Q'], key_e: ['key', 'E'], key_f: ['key', 'F'],
+  key_r: ['key', 'R'], key_z: ['key', 'Z'], key_p: ['key', 'P'],
   key_1: ['key', '1'], key_2: ['key', '2'], key_3: ['key', '3'], key_4: ['key', '4'], key_5: ['key', '5'], key_6: ['key', '6'],
   key_space: ['key', 'SPACE', null, 2.5], key_shift: ['key', null, 'arrow-fat-line-up', 1.7], key_enter: ['key', null, 'arrow-elbow-down-left', 1.7], key_delete: ['key', null, 'backspace', 1.7],
   key_tab: ['key', null, 'arrow-line-right', 1.7], key_esc: ['key', 'ESC', null, 1.6], key_f2: ['key', 'F2', null, 1.4],
@@ -2669,57 +2670,319 @@ ProfileScene.draw = function () {
   backButton(() => setScene(this.back || MenuScene), { top: true });
 };
 
-// ================================================================ 3D trainer picker ================================================================
-// The trainer who stands at your side of the arena (src/battle/trainer.ts): pick one on a turntable and try its poses.
+// ================================================================ your trainer: the creator ================================================================
+// Profile → the trainer who stands at your side of the arena (src/battle/trainer.ts). Tabs: Presets (your own trainer and the 17
+// ready-made Masters trainers: focus one to see it on the turntable, choose it to use it) and the creator's slots, Body to Bag: Let's Go
+// parts mixed freely (src/avatar through R3D.avatar), with dye rows for skin, hair and eyes and Randomise / Undo / Default. The look
+// saves as it changes (STORE 'avatar3d', look.ts's record); Choose makes it your trainer (STORE 'trainer3d' = 'custom'). Laid out on
+// the 1536x864 frame like lab.html?avatar: the turntable at x 96-856, y 120-720, the Z-A list ground on the right. Mouse (hover
+// focuses, click wears, wheel scrolls, drag turns), keys (arrows, Enter, Q / E tab, R randomise, Z undo, P pose) and pad (d-pad, A,
+// LB / RB, Y, X, LT / RT pose, right stick turns) reach everything. Phones get a compact pixel layout of the same parts.
 const TRAINER_POSES = [['', 'Idle'], ['throw', 'Throw'], ['command', 'Command'], ['cheer', 'Cheer'], ['yes', 'Thumbs up'], ['flinch', 'Flinch'], ['sad', 'Defeat'], ['idle_fold', 'Arms folded']];
+const ZA_CR_TABS = [['presets', 'Presets'], ['body', 'Body'], ['face', 'Face'], ['hair', 'Hair'], ['hat', 'Hat'], ['top', 'Top'], ['bottom', 'Bottom'], ['shoes', 'Shoes'], ['bag', 'Bag']];
+const ZA_CR_DYES = [['skin', 'Skin', 'skin'], ['hairColour', 'Hair', 'hair'], ['iris', 'Eyes', 'iris']];
+const _zaThumbs = new Map();
+// an item's baked tile (public/avatar/thumb), null while it loads
+function zaThumb(id) {
+  let im = _zaThumbs.get(id);
+  if (!im) { im = new Image(); im.src = R3D.avatar.thumb(id); _zaThumbs.set(id, im); }
+  return im.complete && im.naturalWidth ? im : null;
+}
+// plain text in a kit face (no outline, whatever is behind it), ellipsized to maxW
+function zaTxt(s, x, y, px, col = '#fff', align = 'left', face = ZA.fB, maxW) {
+  ctx.save(); ctx.font = face(px); ctx.letterSpacing = '0px'; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillStyle = col;
+  const t = zaPk(String(s)); ctx.fillText(maxW ? zaFit(t, maxW) : t, x, y); ctx.restore();
+}
 const TrainerScene = {
-  back: null, sel: 0, pose: 0,
-  list() { return (window.R3D && R3D.trainers) || []; },
+  back: null, zaFramed: true,
+  tab: 1, focus: 0, scroll: 0, zone: 'grid', dyeRow: 0, dyeCol: 0, act: 0, pose: 0, yaw: 0, drag: null,
+  look: null, undo: [], msg: '', msgT: -1e9, kp: {}, okC: null, geo: null,
+  presets() { return [{ id: 'custom', name: 'Your trainer' }, ...((window.R3D && R3D.trainers) || [])]; },
+  ix() { return window.R3D && R3D.avatar ? R3D.avatar.index() : null; },
+  slot() { return ZA_CR_TABS[this.tab][0]; },
   enter() {
     AUDIO.playMusic(MUSIC.menu);
-    const L = this.list(), cur = STORE.get('trainer3d', '');
-    this.sel = Math.max(0, L.findIndex(t => t.id === cur)); this.pose = 0;
+    const mine = STORE.get('trainer3d', '');
+    Object.assign(this, { look: null, undo: [], msg: '', msgT: -1e9, pose: 0, yaw: 0, zone: 'grid', scroll: 0, okC: null, kp: {}, drag: null });
+    // a ready-made pick opens on Presets, at it; otherwise the creator, on the body
+    this.tab = mine && mine !== 'custom' ? 0 : 1;
+    this.focus = this.tab ? 0 : Math.max(0, this.presets().findIndex(t => t.id === mine));
+    if (this.ensure()) this.syncFocus();
   },
-  pick() { const t = this.list()[this.sel]; if (t) { STORE.set('trainer3d', t.id); uiBlip(880, 0.05); } },
-  step(d) { const n = this.list().length; if (!n) return; this.sel = (this.sel + d + n) % n; this.pose = 0; uiBlip(600, 0.03); },
-  update() {
-    const dir = INPUT.menu, n = TRAINER_POSES.length;
-    if (dir === 'left') this.step(-1);
-    else if (dir === 'right') this.step(1);
-    else if (dir === 'up') { this.pose = (this.pose + n - 1) % n; uiBlip(600, 0.03); }
-    else if (dir === 'down') { this.pose = (this.pose + 1) % n; uiBlip(600, 0.03); }
-    if (okHit()) this.pick();
-    if (backHit()) setScene(this.back || ProfileScene);
+  /** the look being made: the saved one (or the default), once the catalogue has loaded */
+  ensure() {
+    if (this.look) return this.look;
+    const ix = this.ix(); if (!ix) return null;
+    this.look = R3D.avatar.resolve(STORE.get('avatar3d', null) || ix.defaultLook);
+    if (this.tab) this.syncFocus();
+    return this.look;
+  },
+  /** a slot's tiles: its parts, with None first where the slot may be empty (hat, bag; the bottom under a dress) */
+  tiles(slot = this.slot()) {
+    const ix = this.ix(); if (!ix || slot === 'presets') return [];
+    const list = ix.parts.filter(p => p.slot === slot), s = ix.slots.find(x => x.id === slot), top = this.look && ix.parts.find(p => p.id === this.look.top);
+    if (s && (!s.required || (slot === 'bottom' && top && top.dress))) list.unshift(null);
+    return list;
+  },
+  worn(slot) { const L = this.look; return !L ? null : slot === 'body' ? 'body.' + L.body : L[slot]; },
+  nameOf(id) { const ix = this.ix(), p = id && ix && ix.parts.find(x => x.id === id); return p ? p.name : 'None'; },
+  /** the focus on the worn item of the tab, its row in view */
+  syncFocus() {
+    if (!this.tab) return;
+    const t = this.tiles(), w = this.worn(this.slot()), cols = this.geo ? this.geo.cols : 7;
+    this.focus = Math.max(0, t.findIndex(p => (p ? p.id : null) === w));
+    this.scroll = Math.max(0, Math.floor(this.focus / cols) - 1);
+  },
+  /** which tiles the rules allow over the current look (cached per look and tab) */
+  okMap(tiles) {
+    const k = this.tab + '|' + R3D.avatar.key(this.look);
+    if (this.okC && this.okC.k === k) return this.okC.v;
+    const slot = this.slot(), w = this.worn(slot), v = tiles.map(p => !p || p.id === w || R3D.avatar.pick(this.look, slot, p.id).ok);
+    this.okC = { k, v }; return v;
+  },
+  // ---- actions
+  say(s) { this.msg = s; this.msgT = performance.now(); },
+  change(L, note) {
+    this.undo.push(this.look); if (this.undo.length > 30) this.undo.shift();
+    this.look = L; STORE.set('avatar3d', L); this.okC = null;
+    this.say(note || '');
+  },
+  wear(slot, id) {
+    const ix = this.ix(), L = this.ensure(); if (!L) return;
+    const r = R3D.avatar.pick(L, slot, id);
+    if (!r.ok) { this.say(`Can't wear ${this.nameOf(id)}: ${r.why}.`); zaSfx('deny'); return; }
+    if (R3D.avatar.key(r.look) === R3D.avatar.key(L)) { zaSfx('move'); return; }
+    const also = r.changed.map(s => `${(ix.slots.find(x => x.id === s) || {}).name || s}: ${this.nameOf(r.look[s])}`);
+    this.change(r.look, [also.length ? `Also changed ${also.join(', ')}.` : '', ...r.notes].filter(Boolean).join(' '));
+    zaSfx('confirm');
+  },
+  dye(key, hex) { const L = this.ensure(); if (!L || L[key] === hex) return; this.change({ ...L, [key]: hex }); zaSfx('cycle'); },
+  randomise() { if (!this.ensure()) return; this.change(R3D.avatar.random(), 'A random look. Undo brings the last one back.'); zaSfx('confirm'); this.syncFocus(); },
+  undoLast() {
+    const L = this.undo.pop();
+    if (!L) { this.say('Nothing to undo.'); zaSfx('deny'); return; }
+    this.look = L; STORE.set('avatar3d', L); this.okC = null; this.say('Undone.'); zaSfx('back'); this.syncFocus();
+  },
+  reset() { const ix = this.ix(); if (!ix || !this.ensure()) return; this.change(R3D.avatar.resolve(ix.defaultLook), 'Back to the default look.'); zaSfx('confirm'); this.syncFocus(); },
+  choose(id) {
+    if (id === 'custom') { const L = this.ensure(); if (!L) return; STORE.set('avatar3d', L); }
+    STORE.set('trainer3d', id); zaSfx('primary');
+    const t = this.presets().find(x => x.id === id);
+    this.say(id === 'custom' ? 'Your own trainer will stand at your side of the arena.' : `${t ? t.name : id} will stand at your side of the arena.`);
+  },
+  setTab(i) {
+    this.tab = (i + ZA_CR_TABS.length) % ZA_CR_TABS.length; this.zone = 'grid'; this.scroll = 0; zaSfx('tab');
+    if (this.tab) this.syncFocus(); else this.focus = Math.max(0, this.presets().findIndex(t => t.id === STORE.get('trainer3d', '')));
+  },
+  setPose(i) { const n = TRAINER_POSES.length; this.pose = (i + n) % n; zaSfx('cycle'); },
+  /** the action row: Randomise, Undo, Default on the creator's tabs, then Choose (the screen's one primary bar) */
+  acts() {
+    const c = [this.chosen() ? 'Chosen' : 'Choose', () => this.choose(this.shownId())];
+    return this.tab ? [['Randomise', () => this.randomise()], ['Undo', () => this.undoLast()], ['Default', () => this.reset()], c] : [c];
+  },
+  /** the trainer on the turntable: the creator's look, or the focused preset */
+  shownId() { if (this.tab) return 'custom'; const t = this.presets()[this.focus]; return t ? t.id : 'custom'; },
+  chosen() { return STORE.get('trainer3d', '') === this.shownId(); },
+  // ---- input
+  key(code) { const on = !!KEYS[code], was = !!this.kp[code]; this.kp[code] = on; return on && !was; },
+  count() { return this.tab ? this.tiles().length : this.presets().length; },
+  view() {   // keep the focused row in view
+    const G = this.geo; if (!G) return;
+    const row = Math.floor(this.focus / G.cols), rows = this.tab ? G.rows : G.prow;
+    if (row < this.scroll) this.scroll = row; if (row >= this.scroll + rows) this.scroll = row - rows + 1;
+  },
+  move(dx, dy) {
+    const G = this.geo; if (!G || !this.ensure()) return;
+    const n = this.count(), cols = this.tab ? G.cols : 2, nA = this.acts().length;
+    if (this.zone === 'grid') {
+      if (dy > 0 && Math.floor(this.focus / cols) >= Math.floor((n - 1) / cols)) { if (this.tab) { this.zone = 'dye'; this.dyeRow = 0; this.dyeCol = Math.min(this.dyeCol, this.ix().palettes.skin.length - 1); } else { this.zone = 'act'; this.act = 0; } return; }
+      if (dx) this.focus = clamp(this.focus + dx, 0, n - 1);
+      if (dy) this.focus = clamp(this.focus + dy * cols, 0, n - 1);
+      this.view();
+    } else if (this.zone === 'dye') {
+      if (dy < 0 && this.dyeRow === 0) { this.zone = 'grid'; return; }
+      if (dy > 0 && this.dyeRow === ZA_CR_DYES.length - 1) { this.zone = 'act'; this.act = Math.min(this.act, nA - 1); return; }
+      this.dyeRow = clamp(this.dyeRow + dy, 0, ZA_CR_DYES.length - 1);
+      this.dyeCol = clamp(this.dyeCol + dx, 0, this.ix().palettes[ZA_CR_DYES[this.dyeRow][2]].length - 1);
+    } else {
+      // desktop: Randomise / Undo / Default sit in a row over Choose
+      const two = this.tab && !G.C, last = nA - 1;
+      if (two && dy > 0 && this.act < last) { this.act = last; return; }
+      if (two && dy < 0 && this.act === last) { this.act = 1; return; }
+      if (dy < 0) { if (this.tab) { this.zone = 'dye'; this.dyeRow = ZA_CR_DYES.length - 1; } else this.zone = 'grid'; return; }
+      this.act = clamp(this.act + dx, 0, nA - 1);
+    }
+  },
+  activate() {
+    if (!this.ensure()) return;
+    if (this.zone === 'grid') {
+      if (this.tab) { const p = this.tiles()[this.focus]; if (p !== undefined) this.wear(this.slot(), p ? p.id : null); }
+      else { const t = this.presets()[this.focus]; if (t) this.choose(t.id); }
+    } else if (this.zone === 'dye') { const [k, , pk] = ZA_CR_DYES[this.dyeRow], c = this.ix().palettes[pk][this.dyeCol]; if (c) this.dye(k, c); }
+    else { const a = this.acts()[this.act]; if (a) a[1](); }
+  },
+  update(dt) {
+    this.ensure();
+    const d = INPUT.menu;
+    if (d) { this.move(d === 'left' ? -1 : d === 'right' ? 1 : 0, d === 'up' ? -1 : d === 'down' ? 1 : 0); zaSfx('move'); }
+    if (INPUT.hit('TABL')) this.setTab(this.tab - 1);
+    if (INPUT.hit('TABR')) this.setTab(this.tab + 1);
+    const kR = this.key('KeyR'), kZ = this.key('KeyZ'), kP = this.key('KeyP');
+    if (this.tab && (kR || INPUT.hit('Y'))) this.randomise();
+    if (this.tab && (kZ || INPUT.hit('X'))) this.undoLast();
+    if (kP || INPUT.hit('RT')) this.setPose(this.pose + 1);
+    if (INPUT.hit('LT')) this.setPose(this.pose - 1);
+    if (okHit()) this.activate();
+    if (backHit()) { zaSfx('back'); setScene(this.back || ProfileScene); return; }
+    // turning: a drag on the stage, or the right stick
+    const S = this.geo && this.geo.stage;
+    if (MOUSE.hit && S && MOUSE.x > S.x && MOUSE.x < S.x + S.w && MOUSE.y > S.y && MOUSE.y < S.y + S.h) this.drag = MOUSE.x;
+    if (this.drag !== null) { if (MOUSE.down) { this.yaw += (MOUSE.x - this.drag) * 0.012; this.drag = MOUSE.x; } else this.drag = null; }
+    if (INPUT.aimActive) this.yaw += INPUT.ax * dt * 3;
+  },
+  /** where everything goes: the design frame in u, or a phone's pixels */
+  layout(C) {
+    if (!C) {
+      const F = zaFrame(), u = F.u, X = F.X, Y = F.Y;
+      // tabs 120-154, grid 176-462 (3 rows of tiles and names), dye rows 474-572, Randomise / Undo / Default 586-632, Choose 652-708
+      return { C, u, F, stage: { x: X(96), y: Y(120), w: 760 * u, h: 600 * u }, x0: X(888), pw: 552 * u, ty: Y(120), th: 34 * u, tf: 15 * u,
+        gy: Y(178), cols: 7, rows: 3, t: 70 * u, px: 80 * u, py: 96 * u, names: true,
+        pgy: Y(178), prow: 9, prh: 40 * u, ppy: 44.5 * u, dy: Y(474), dp: 34 * u, dh: 30 * u, df: 15 * u, dl: 72 * u, sy: Y(586), sh: 46 * u, ay: Y(652), ah: 56 * u };
+    }
+    const top = 52, sw = Math.floor(VW * 0.36), x0 = 8 + sw + 10, pw = VW - x0 - 10, ay = VH - 46, ah = 40, dp = 27, dh = 23, dy = ay - 6 - 3 * dp, gy = top + 40;
+    const cols = Math.max(4, Math.floor((pw + 4) / 48)), rows = Math.max(1, Math.floor((dy - 4 - gy) / 48));
+    return { C, u: 1, stage: { x: 8, y: top, w: sw, h: VH - top - 8 }, x0, pw, ty: top, th: 32, tf: 13, gy, cols, rows, t: 44, px: (pw + 4) / cols, py: 48, names: false,
+      pgy: gy, prow: Math.max(1, Math.floor((ay - 6 - gy) / 38)), prh: 34, ppy: 38, dy, dp, dh, df: 11, dl: 40, ay, ah, aw: Math.floor(pw * 0.19) };
+  },
+  descOf() {
+    if (this.msg && performance.now() - this.msgT < 4500) return this.msg;
+    const ix = this.ix();
+    if (!this.tab) { const t = this.presets()[this.focus]; return !t ? '' : t.id === 'custom' ? 'Your own trainer: mix Let\u2019s Go parts in the other tabs.' : `${t.name}, ready-made. Choose to have them at your side.`; }
+    if (this.zone === 'dye') return ['Skin tone.', 'Hair colour.', 'Eye colour.'][this.dyeRow];
+    if (this.zone === 'act') { const a = this.acts()[this.act]; return a ? { Randomise: 'Roll a whole new look.', Undo: 'Take back the last change.', Default: 'Start again from the default look.', Choose: 'Have this trainer at your side of the arena.', Chosen: 'This is your trainer.' }[a[0]] : ''; }
+    const p = this.tiles()[this.focus], s = this.slot();
+    if (p === null) return s === 'bottom' ? 'Nothing under the dress.' : `No ${s}.`;
+    if (!p || !ix) return '';
+    if (p.slot === 'body') return `${p.name}: ${p.body === 'm' ? 'Chase\u2019s' : 'Elaine\u2019s'} build.`;
+    return `${p.name}. From ${p.src.replace(/^Let's Go: /, '')}'s wardrobe in Let\u2019s Go.`;
   },
   draw() {
     bgFill(); zaHeader('YOUR TRAINER');
-    const C = zaC(), s = S(), L = this.list(), t = L[this.sel], mine = STORE.get('trainer3d', '');
-    const pad = C ? 8 : Math.max(26, VW * 0.04), top = C ? 52 : Math.max(92, 104 * s), bot = VH - (C ? 10 : Math.max(56, 64 * s));
-    const pw = C ? 190 : Math.min(400, Math.max(280, VW * 0.25)), px = VW - pad - pw, sx = pad, sw = px - sx - (C ? 8 : 20), sh = bot - top;
-    // the turntable: the 3D canvas shows through this rect
-    const ok = !!t && !!(window.R3D && R3D.trainer(t.id, sx, top, sw, sh, TRAINER_POSES[this.pose][0]));
-    if (!ok) { ZA.track = 3; text('LOADING', sx + sw / 2, top + sh / 2, C ? 14 : 18 * s, '#fff', 'center', '#000'); ZA.track = 0; }
-    zaRR(sx, top, sw, sh, 18); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.stroke();
-    const ab = C ? 40 : 54 * s;
-    zaBtn(sx + 12, top + sh / 2 - ab / 2, ab, ab, '', () => this.step(-1), { icon: 'ph-caret-left', iconOnly: true, r: ab / 2 });
-    zaBtn(sx + sw - 12 - ab, top + sh / 2 - ab / 2, ab, ab, '', () => this.step(1), { icon: 'ph-caret-right', iconOnly: true, r: ab / 2 });
-    if (t) {
-      // name top-left of the stage, clear of the trainer
-      const nx = sx + (C ? 14 : 24 * s), ny = top + (C ? 24 : 40 * s), nf = C ? 26 : Math.max(30, 44 * s);
-      zaSplash(t.name.toUpperCase(), nx, ny, nf, { glow: ZA.cyan, align: 'left' });
-      text(`${this.sel + 1} / ${L.length}`, nx + 2, ny + nf * 0.72, C ? 10 : Math.max(11, 13 * s), '#fff', 'left', '#000', 'Silkscreen');
-      if (t.id === mine) { const bw = C ? 86 : 120 * s, bh = C ? 22 : 30 * s, bx = sx + sw - bw - (C ? 12 : 20 * s), by = top + (C ? 12 : 22 * s); zaGlass(bx, by, bw, bh, { r: bh / 2, fill: 'rgba(30,130,210,0.92)', glow: ZA.cyan }); text('YOURS', bx + bw / 2, by + bh / 2 + 1, C ? 11 : Math.max(12, 14 * s), '#fff', 'center', null); }
+    const C = zaC(), ix = this.ix(), L = this.ensure(), G = this.geo = this.layout(C), u = G.u, S = G.stage, mine = STORE.get('trainer3d', '');
+    // ---- the turntable: the creator's look, or the focused preset
+    const id = this.shownId(), clip = TRAINER_POSES[this.pose][0];
+    const ok = !!window.R3D && (id === 'custom' ? !!L && R3D.avatar.show(L, S.x, S.y, S.w, S.h, clip, this.yaw) : R3D.trainer(id, S.x, S.y, S.w, S.h, clip));
+    if (!ok) zaTxt('LOADING', S.x + S.w / 2, S.y + S.h / 2, C ? 14 : 20 * u, '#fff', 'center', ZA.fD);
+    zaRR(S.x, S.y, S.w, S.h, C ? 12 : 18 * u); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.stroke();
+    {
+      const t = this.presets().find(x => x.id === id), nx = S.x + (C ? 12 : 28 * u), ny = S.y + (C ? 22 : 44 * u), nf = C ? 22 : 44 * u;
+      zaSplash((id === 'custom' ? zaYouName() || 'Custom trainer' : t ? t.name : id).toUpperCase(), nx, ny, nf, { align: 'left' });
+      zaTxt(id === 'custom' ? 'Made from Let\u2019s Go parts' : 'Ready-made trainer', nx + 2, ny + nf * 0.78, C ? 10 : 15 * u, '#fff', 'left', ZA.fBR);
+      if (id === mine) { const bw = C ? 70 : 110 * u, bh = C ? 22 : 30 * u, bx = S.x + S.w - bw - (C ? 10 : 20 * u), by = S.y + (C ? 10 : 22 * u); zaRR(bx, by, bw, bh, bh / 2); ctx.fillStyle = ZA.rowOn; ctx.fill(); zaTxt('YOURS', bx + bw / 2, by + bh / 2 + 1, C ? 11 : 14 * u, ZA.inkL, 'center'); }
+      // the pose control on the stage's foot
+      const pw = C ? Math.min(S.w - 16, 150) : 300 * u, ph = C ? 32 : 50 * u, px = S.x + S.w / 2 - pw / 2, py = S.y + S.h - ph - (C ? 8 : 16 * u);
+      zaRR(px, py, pw, ph, 8 * u); ctx.fillStyle = 'rgba(1,22,51,0.55)'; ctx.fill();
+      zaTxt(TRAINER_POSES[this.pose][1], px + pw / 2, py + ph / 2 + u, C ? 12 : 19 * u, '#fff', 'center', ZA.fB, pw - ph * 2);
+      ZI.draw(ctx, 'ph-caret-left', px + ph * 0.5, py + ph / 2, ph * 0.42); ZI.draw(ctx, 'ph-caret-right', px + pw - ph * 0.5, py + ph / 2, ph * 0.42);
+      hot(px, py, ph, ph, { click: () => this.setPose(this.pose - 1) }); hot(px + pw - ph, py, ph, ph, { click: () => this.setPose(this.pose + 1) });
     }
-    // poses + choose
-    zaGlass(px, top, pw, sh, { r: 16 });
-    const ix = px + 14, iw = pw - 28;
-    ZA.track = 2; text('POSES', ix, top + (C ? 16 : 24 * s), C ? 10 : 12 * s, ZA.cyan, 'left', null); ZA.track = 0;
-    const bh = C ? 30 : Math.min(46 * s, (sh - 170 * s) / TRAINER_POSES.length - 8), gap = C ? 5 : 8;
-    TRAINER_POSES.forEach(([, label], i) => zaBtn(ix, top + (C ? 28 : 42 * s) + i * (bh + gap), iw, bh, label.toUpperCase(), () => { this.pose = i; uiBlip(600, 0.03); }, { on: i === this.pose, size: C ? 11 : Math.max(12, 15 * s) }));
-    const cbh = C ? 38 : 54 * s, chosen = t && t.id === mine;
-    zaBtn(ix, bot - cbh - 14, iw, cbh, chosen ? 'YOUR TRAINER' : 'CHOOSE', () => this.pick(), { on: chosen, icon: chosen ? 'ph-check' : 'ph-user', size: C ? 13 : Math.max(14, 18 * s) });
-    hint(INPUT.usingPad ? '\u2190 \u2192 trainer   \u2191 \u2193 pose   A choose   B back' : 'Arrows: trainer and pose   Enter: choose   Esc: back');
-    backButton(() => setScene(this.back || ProfileScene), { top: C });
+    if (!ix || !L) { zaTxt('LOADING THE WARDROBE', G.x0 + G.pw / 2, G.gy + 40 * u, C ? 13 : 20 * u, '#fff', 'center'); backButton(() => setScene(this.back || ProfileScene), { top: C }); return; }
+    // ---- tabs: a row of chips (a phone: one tab between carets)
+    if (!C) {
+      ctx.font = ZA.fB(G.tf); ctx.letterSpacing = '0px';
+      const n = ZA_CR_TABS.length, ws = ZA_CR_TABS.map(t => ctx.measureText(t[1]).width), gap = 5 * u;
+      const pad = clamp((G.pw - ws.reduce((a, b) => a + b, 0) - gap * (n - 1)) / (2 * n), 4 * u, 18 * u);
+      let x = G.x0;
+      ZA_CR_TABS.forEach(([, lab], i) => {
+        const w = ws[i] + pad * 2, on = i === this.tab;
+        zaRR(x, G.ty, w, G.th, G.th / 2); ctx.fillStyle = on ? ZA.rowOn : overRect(x, G.ty, w, G.th) ? ZA.rowHov : ZA.row; ctx.fill();
+        zaTxt(lab, x + w / 2, G.ty + G.th / 2 + u, G.tf, on ? ZA.inkL : '#fff', 'center');
+        hot(x, G.ty, w, G.th, { click: () => this.setTab(i) }); x += w + gap;
+      });
+    } else {
+      zaRR(G.x0, G.ty, G.pw, G.th, G.th / 2); ctx.fillStyle = ZA.row; ctx.fill();
+      zaTxt(ZA_CR_TABS[this.tab][1].toUpperCase(), G.x0 + G.pw / 2, G.ty + G.th / 2 + 1, G.tf, '#fff', 'center', ZA.fD);
+      ZI.draw(ctx, 'ph-caret-left', G.x0 + 18, G.ty + G.th / 2, 16); ZI.draw(ctx, 'ph-caret-right', G.x0 + G.pw - 18, G.ty + G.th / 2, 16);
+      hot(G.x0, G.ty, 44, G.th, { click: () => this.setTab(this.tab - 1) }); hot(G.x0 + G.pw - 44, G.ty, 44, G.th, { click: () => this.setTab(this.tab + 1) });
+    }
+    const wheel = dd => { this.scroll += dd; };
+    if (this.tab) {
+      // ---- the item grid: thumbnails, names under them (the description line names the focused one and its wardrobe)
+      const slot = this.slot(), tiles = this.tiles(), n = tiles.length, rowsT = Math.ceil(n / G.cols), okM = this.okMap(tiles), w = this.worn(slot);
+      this.scroll = clamp(this.scroll, 0, Math.max(0, rowsT - G.rows));
+      let cur = null;
+      for (let r = 0; r < G.rows; r++) for (let k = 0; k < G.cols; k++) {
+        const i = (this.scroll + r) * G.cols + k; if (i >= n) continue;
+        const p = tiles[i], x = G.x0 + k * G.px, y = G.gy + r * G.py, t = G.t, worn = (p ? p.id : null) === w, foc = this.zone === 'grid' && i === this.focus, ok2 = okM[i];
+        zaRR(x, y, t, t, 8 * u); ctx.fillStyle = worn ? ZA.rowOn : foc ? ZA.rowHov : ok2 ? ZA.row : ZA.dis; ctx.fill();
+        const im = p ? zaThumb(p.id) : null;
+        if (im) { ctx.save(); zaRR(x + 4 * u, y + 4 * u, t - 8 * u, t - 8 * u, 6 * u); ctx.clip(); ctx.globalAlpha *= ok2 ? 1 : 0.35; ctx.drawImage(im, x + 4 * u, y + 4 * u, t - 8 * u, t - 8 * u); ctx.restore(); }
+        else if (!p) ZI.draw(ctx, 'ph-x', x + t / 2, y + t / 2, t * 0.4, worn ? ZA.inkL : 'rgba(255,255,255,0.7)');
+        if (worn) { ctx.beginPath(); ctx.arc(x + t - 10 * u, y + 10 * u, Math.max(6, 9 * u), 0, 6.283); ctx.fillStyle = ZA.mint; ctx.fill(); ZI.draw(ctx, 'ph-check', x + t - 10 * u, y + 10 * u, Math.max(8, 12 * u), ZA.ink); }
+        if (foc) { ctx.lineWidth = Math.max(2, 3 * u); ctx.strokeStyle = ZA.lime; zaRR(x - 2 * u, y - 2 * u, t + 4 * u, t + 4 * u, 10 * u); ctx.stroke(); cur = { x: x + t / 2, y: y - 3 * u }; }
+        if (G.names) {
+          ctx.font = ZA.fBR(11 * u); const words = (p ? p.name : 'None').split(' '), lines = [];
+          for (const wd of words) { const l = lines.length ? lines[lines.length - 1] + ' ' + wd : wd; if (lines.length && ctx.measureText(l).width <= G.px - 4 * u) lines[lines.length - 1] = l; else lines.push(wd); }
+          if (lines.length > 2) { lines.length = 2; lines[1] = lines[1] + '\u2026'; }
+          lines.forEach((l, j) => zaTxt(l, x + t / 2, y + t + 9 * u + j * 11 * u, 11 * u, ok2 ? '#fff' : 'rgba(255,255,255,0.45)', 'center', ZA.fBR, G.px - 2 * u));
+        }
+        hot(x, y, t, G.py - 2 * u, { hover: () => { this.zone = 'grid'; this.focus = i; }, click: () => { this.zone = 'grid'; this.focus = i; this.wear(slot, p ? p.id : null); }, wheel });
+      }
+      zaScrollRail(G.x0 + G.pw + (C ? 3 : 8 * u), G.gy, G.rows * G.py - 8 * u, this.scroll, G.rows, rowsT, v => { this.scroll = v; });
+      // ---- dye rows: skin, hair, eyes
+      ZA_CR_DYES.forEach(([key, lab, pk], r) => {
+        const y = G.dy + r * G.dp, pal = ix.palettes[pk], curC = String(L[key]).toLowerCase(), focR = this.zone === 'dye' && this.dyeRow === r;
+        zaRR(G.x0, y, G.pw, G.dh, 8 * u); ctx.fillStyle = focR ? ZA.rowHov : ZA.row; ctx.fill();
+        zaTxt(lab, G.x0 + (C ? 8 : 14 * u), y + G.dh / 2 + u, G.df, '#fff');
+        const sx = G.x0 + G.dl, pitch = Math.min(26 * u, (G.x0 + G.pw - 6 * u - sx) / pal.length), rad = Math.min(10 * u, pitch * 0.42, G.dh * 0.38);
+        pal.forEach((c, k) => {
+          const cx = sx + k * pitch + pitch / 2, cy = y + G.dh / 2;
+          ctx.beginPath(); ctx.arc(cx, cy, rad, 0, 6.283); ctx.fillStyle = c; ctx.fill();
+          if (c.toLowerCase() === curC) { ctx.lineWidth = Math.max(1.5, 2.5 * u); ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, rad + 2.5 * u, 0, 6.283); ctx.stroke(); }
+          if (focR && this.dyeCol === k) { ctx.lineWidth = Math.max(2, 3 * u); ctx.strokeStyle = ZA.lime; ctx.beginPath(); ctx.arc(cx, cy, rad + 5 * u, 0, 6.283); ctx.stroke(); }
+          hot(cx - pitch / 2, y, pitch, G.dh, { hover: () => { this.zone = 'dye'; this.dyeRow = r; this.dyeCol = k; }, click: () => this.dye(key, c) });
+        });
+      });
+    } else {
+      // ---- presets: your own trainer and the ready-made ones, two columns of rows
+      const list = this.presets(), cols = 2, gap = C ? 8 : 18 * u, rw = (G.pw - gap) / cols, rowsT = Math.ceil(list.length / cols);
+      this.scroll = clamp(this.scroll, 0, Math.max(0, rowsT - G.prow));
+      let cur = null;
+      list.forEach((t, i) => {
+        const row = Math.floor(i / cols) - this.scroll; if (row < 0 || row >= G.prow) return;
+        const x = G.x0 + (i % cols) * (rw + gap) + 8 * u, y = G.pgy + row * G.ppy, foc = this.zone === 'grid' && i === this.focus;
+        zaRow(x, y, rw - 8 * u, G.prh, { label: t.name, value: t.id === mine ? 'Yours' : '' }, foc, C ? 0.62 : u);
+        if (foc) cur = { x: x + 4 * u, y: y + G.prh / 2 };
+        hot(x, y, rw - 8 * u, G.prh, { hover: () => { this.zone = 'grid'; this.focus = i; }, click: () => { this.zone = 'grid'; this.focus = i; this.choose(t.id); }, wheel });
+      });
+      if (cur) zaCursor(Math.max(cur.x, 24 * u), cur.y, 'right', C ? 22 : 34 * u);
+      zaScrollRail(G.x0 + G.pw + (C ? 3 : 8 * u), G.pgy, G.prow * G.ppy - 6 * u, this.scroll, G.prow, rowsT, v => { this.scroll = v; });
+    }
+    // ---- actions: Randomise, Undo, Default, and Choose (the primary bar)
+    // (desktop: the three small ones in a row over a full-width Choose; a phone: all four in one row)
+    {
+      const acts = this.acts(), nA = acts.length, gap = C ? 5 : 8 * u, sw = C ? Math.floor(G.pw * 0.19) : (G.pw - gap * 2) / 3;
+      let ax = G.x0;
+      acts.forEach(([lab, fn], i) => {
+        const last = i === nA - 1, foc = this.zone === 'act' && this.act === i, hover = () => { this.zone = 'act'; this.act = i; };
+        const x = last && !C ? G.x0 : ax, y = last || C ? G.ay : G.sy, w = last ? G.x0 + G.pw - x : sw, h = last || C ? G.ah : G.sh;
+        if (last) {
+          if (C) zaBtn(x, y, w, h, lab.toUpperCase(), fn, { on: true, icon: this.chosen() ? 'ph-check' : 'ph-user', hover });
+          else { zaPrimaryBar(x, y, w, h, this.chosen() ? 'Your trainer' : 'Choose', { u, flash: 0 }); hot(x, y, w, h, { click: fn, hover }); }
+        } else zaBtn(x, y, w, h, lab.toUpperCase(), fn, { size: C ? 10 : 16 * u, hover });
+        if (foc) zaCursor(x + w / 2, y - 3 * u, 'down', C ? 18 : 26 * u);
+        ax += w + gap;
+      });
+    }
+    backButton(() => { zaSfx('back'); setScene(this.back || ProfileScene); }, { top: C });
+    if (!C) {
+      const E = zaEdges(), pad = INPUT.usingPad, ok = this.tab ? 'Wear' : 'Choose';
+      zaDesc(this.descOf(), (E.L + E.R) / 2, E.B - 110 * u, E.L + 96 * u, E.R - 96 * u, u);
+      zaPrompts(pad
+        ? [[['xbox_a'], ok], [['xbox_lb', 'xbox_rb'], 'Tab'], ...(this.tab ? [[['xbox_y'], 'Randomise'], [['xbox_x'], 'Undo']] : [[['xbox_rt'], 'Pose']])]
+        : [[['key_enter'], ok], [['key_q', 'key_e'], 'Tab', () => this.setTab(this.tab + 1)], ...(this.tab ? [[['key_r'], 'Randomise', () => this.randomise()], [['key_z'], 'Undo', () => this.undoLast()]] : [[['key_p'], 'Pose', () => this.setPose(this.pose + 1)]])],
+        zaSlotR(E), E.B - 34 * u, u);
+    }
   },
 };
 // the Profile opens it: a button under the name, or Y on a pad
@@ -2728,8 +2991,8 @@ const TrainerScene = {
   ProfileScene.update = function () { if (INPUT.hit('Y')) { TrainerScene.back = this; uiBlip(880, 0.05); setScene(TrainerScene); return; } _pu.call(this); };
   ProfileScene.draw = function () {
     _pd.call(this);
-    const L = (window.R3D && R3D.trainers) || [], cur = L.find(t => t.id === STORE.get('trainer3d', ''));
-    const label = '3D TRAINER' + (cur ? ': ' + cur.name.toUpperCase() : '');
+    const L = (window.R3D && R3D.trainers) || [], mine = STORE.get('trainer3d', ''), cur = L.find(t => t.id === mine);
+    const label = 'YOUR TRAINER' + (mine === 'custom' ? ': CUSTOM' : cur ? ': ' + cur.name.toUpperCase() : '');
     const open = () => { TrainerScene.back = this; uiBlip(880, 0.05); setScene(TrainerScene); };
     if (zaC()) { const lw = 214, ny = 52 + 92 + 40; zaBtn(16, ny + 100, lw - 16, 38, label, open, { icon: 'ph-user', size: 11 }); return; }
     const { X, Y, L: LL } = layout();

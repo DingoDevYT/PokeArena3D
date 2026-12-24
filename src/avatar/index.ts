@@ -1,4 +1,4 @@
-import { BufferAttribute, DataTexture, ImageBitmapLoader, RGBAFormat, SRGBColorSpace, Texture, type Bone, type BufferGeometry, type Matrix4, type Object3D, type Quaternion, type SkinnedMesh, type Vector3 } from 'three/webgpu';
+import { BufferAttribute, DataTexture, ImageBitmapLoader, RGBAFormat, SRGBColorSpace, Texture, type AnimationClip, type Bone, type BufferGeometry, type Matrix4, type Object3D, type Quaternion, type SkinnedMesh, type Vector3 } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { AvatarIndex, PartDef } from './types';
@@ -105,5 +105,12 @@ export function blankMask(): Texture {
   if (!noMask) { noMask = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, RGBAFormat); noMask.needsUpdate = true; noMask.name = 'mask:none'; }
   return noMask;
 }
+/** The clip set for the rig (index.clips: clips.glb, tools/avatar/clips.mjs), shared by every trainer; [] without one. */
+let clipsP: Promise<AnimationClip[]> | null = null;
+export function loadAvatarClips(ix: AvatarIndex): Promise<AnimationClip[]> {
+  if (!ix.clips) return Promise.resolve([]);
+  return (clipsP ??= loader.loadAsync(`${ROOT}${ix.clips}`).then((g) => g.animations, (e) => { clipsP = null; console.warn('[avatar] clips', e); return []; }));
+}
+
 /** thumb/<id>.webp: the item's tile, baked in the lab (null while it hasn't been) */
 export const thumbURL = (id: string) => `${ROOT}thumb/${id}.webp`;

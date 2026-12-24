@@ -6,7 +6,7 @@ import { PX, sx, sy, wx, wz } from '../game/coords';
 import { buildArena, type ArenaView } from './arena';
 import { TPSCamera } from './camera';
 import { MonView } from './mon';
-import { TrainerModel, TrainerView, loadTrainer, trainerFor } from './trainer';
+import { TrainerView, preloadTrainer, spawnTrainer, trainerFor } from './trainer';
 import { Portrait } from './portrait';
 import { Vfx, moveColor } from './vfx';
 import { Juice } from './juice';
@@ -92,7 +92,7 @@ export class Battle3D {
       void Promise.all([old, this.arenaP]).then(([o, n]) => { if (o && o !== n) o.dispose(); }, () => {});
     }
     const mine = this.arenaP!;
-    await Promise.all([mine.then((a) => { if (mine === this.arenaP) this.arena = a; tick(); }), ...ids.map((id) => loadSpecies(id).catch(() => null).then(tick)), ...tids.map((id) => loadTrainer(id).catch(() => null).then(tick))]);
+    await Promise.all([mine.then((a) => { if (mine === this.arenaP) this.arena = a; tick(); }), ...ids.map((id) => loadSpecies(id).catch(() => null).then(tick)), ...tids.map((id) => preloadTrainer(id).catch(() => null).then(tick))]);
     this.vfx ??= new Vfx(this.scene, this.mons, this.view);
     // warm the shader pipelines for the arena, the effects and one body of every species now, behind the loading bar
     // (each copy's materials compile to the same pipelines), so attach() and the first frames have nothing left to build
@@ -101,7 +101,7 @@ export class Battle3D {
       const tmp = new Group(); this.scene.add(tmp);
       const models = await Promise.all(fresh.map((id) => spawnModel(id).catch(() => null)));
       models.forEach((m, i) => { if (m) { m.root.position.set(i * 3, 0, 0); tmp.add(m.root); } });
-      const tms = await Promise.all(freshT.map((id) => TrainerModel.spawn(id).catch(() => null)));
+      const tms = await Promise.all(freshT.map((id) => spawnTrainer(id).catch(() => null)));
       tms.forEach((m, i) => { if (m) { m.root.position.set(-2 - i * 1.5, 0, 0); tmp.add(m.root); } });
       try { await this.R.renderer.compileAsync(this.scene, this.camera.cam); } catch { /* compiles on first draw instead */ }
       // real frames for what compileAsync can't see: shadow-depth and ink-outline variants, the post chain. One at the

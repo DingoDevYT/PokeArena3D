@@ -5,6 +5,10 @@ onto each trainer's own skeleton and baked into one GLB per trainer.
       --out <build-dir> --ual1 <AnimationLibrary_Godot_Standard.glb> --ual2 <UAL2_Standard.glb> id=path/to/model.dae ...
   then node tools/slim-models.mjs --level high --out public/trainers <build-dir> (slim each fresh build once: a second
   pass over already-slimmed files quantises them again), and check with node tools/arm-clip-check.mjs public/trainers
+The customiser's stopgap clips (the same 8 on its Let's Go rig, see RIG below):
+  blender ... --python tools/build-trainers.py -- --rig gf --out <build-dir> --ual1 ... --ual2 ... \
+      avatar=../PokeSolo/assets/converted/tr0001_00_hero.glb
+  then node tools/avatar/clips.mjs <build-dir>/avatar-clips.json (writes public/avatar/clips.glb)
 
 The rips share one humanoid core (Hips, Spine0/1, Neck, Head, arms, five-finger hands, legs) but each was re-exported with
 different tools, so their bone axes differ: a clip can't be copied across as local rotations. Each bone is retargeted in
@@ -88,10 +92,36 @@ COLLIDE = opts.get('collide') != '0'
 # elbow skin collapses and the sleeve folds through itself. The forearm carries this share of the upper-arm-to-hand
 # twist; the hand keeps its world rotation, so the wrist takes the rest.
 TWIST_SHARE = None if opts.get('twist') == 'off' else float(opts.get('twist', 0.5))
+# the bone that carries the body's travel (and the arm collision's low carriers, whose hands are pushed out sideways)
+ROOT, LOW = 'Hips', ('Hips', 'LThigh', 'RThigh')
+CARRIERS = ('Spine1', 'Spine0', 'Hips', 'LThigh', 'RThigh')  # body bones whose geometry the arms must clear
+
+# --rig gf: the customiser's Let's Go rig (src/avatar, public/avatar/index.json: Chase's 82 joints), the job a Let's Go
+# model on it (../PokeSolo/assets/converted/tr0001_00_hero.glb). Its body root is Waist (Hips is only the legs' pelvis,
+# at the same point), the spine has three bones, fingers count 1-3, and the arms have twist bones: LArmEX at the shoulder
+# and LForeArmEX at the wrist. The same retarget, DELTA bones and arm collision run; the forearm keeps no twist of its own
+# (--twist 0: tools/avatar/clips.mjs drives the twist bones from the hand and upper arm instead). Nothing is exported as
+# glTF: each clip's per-frame world rotation change of every mapped bone (and the root's travel) goes to
+# <out>/avatar-clips.json, which tools/avatar/clips.mjs turns into local clips for the rig (public/avatar/clips.glb).
+RIG = opts.get('rig', 'masters')
+if RIG == 'gf':
+    SPINE2 = {'ual1': 'DEF-spine.002', 'ual2': 'spine_02'}
+    for lib_, m_ in MAP.items():
+        hips_, s0_, s1_ = m_.pop('Hips'), m_.pop('Spine0'), m_.pop('Spine1')
+        m_.update({'Waist': hips_, 'Spine1': s0_, 'Spine2': SPINE2[lib_], 'Spine3': s1_})
+    for k_ in ('Hips', 'Spine0', 'Spine1'):
+        AIM.pop(k_)
+    AIM.update({'Waist': 'Spine2', 'Spine1': 'Spine2', 'Spine2': 'Spine3', 'Spine3': 'Neck'})
+    if DELTA:
+        DELTA = (DELTA - {'Hips', 'Spine0'}) | {'Waist', 'Spine1', 'Spine2', 'Spine3'}
+    ROOT, LOW = 'Waist', ('Waist', 'Hips', 'LThigh', 'RThigh')
+    CARRIERS = ('Spine3', 'Spine2', 'Spine1', 'Waist', 'Hips', 'LThigh', 'RThigh')
+    if 'twist' not in opts:
+        TWIST_SHARE = 0.0
+GF_OUT = {}
 
 # ---- arm collision: the arms must clear the trainer's own torso, hips, skirt and bags (the Quaternius mannequin they
 # were authored on has shoulders 1.2x its hip width; a Masters trainer's are 0.3-1.1x) ----
-CARRIERS = ('Spine1', 'Spine0', 'Hips', 'LThigh', 'RThigh')  # body bones whose geometry the arms must clear
 SKIP_UNDER = ('Head', 'LArm', 'RArm', 'LShoulder', 'RShoulder', 'LLeg', 'RLeg')  # hair, the arms, shoulder caps, shins
 SLICE, MIN_PEN = 0.02, 0.002
 BUDGET = {'Arm': math.radians(35), 'ForeArm': math.radians(30)}   # most the shoulder / elbow may move per frame
@@ -266,7 +296,7 @@ def arm_setup(T, mesh, fingers, held=frozenset()):
     chains = {s + j: sorted(under[s + j]) for s in 'LR' for j in ('Arm', 'ForeArm')}
     # which way is "out" for each arm (rest world X): hands in the hips, thighs or skirt are pushed straight out to the
     # side (an arm spread), so a hand swinging past the hip never flips between being pushed forward and backward
-    lat = {s: 1.0 if (Tmw @ bones[s + 'Arm'].head_local).x > (Tmw @ bones['Hips'].head_local).x else -1.0 for s in 'LR'}
+    lat = {s: 1.0 if (Tmw @ bones[s + 'Arm'].head_local).x > (Tmw @ bones[ROOT].head_local).x else -1.0 for s in 'LR'}
     log('collision', ' '.join(f"{v['carrier']}/{v['kind']}" for v in vols), 'radii', [round(x['r'], 3) for x in samples['L']])
     return dict(vols=vols, samples=samples, chains=chains, lat=lat)
 
@@ -292,7 +322,7 @@ def pen_worst(P, setup, side, Tmw, cache):
                 continue
             d, (nx, ny) = poly_signed(g['slices'][i], q.x, q.y)
             pen = s['r'] - d
-            if d < 0 and car in ('Hips', 'LThigh', 'RThigh'):
+            if d < 0 and car in LOW:
                 nx, ny = setup['lat'][side], 0.0
                 pen = s['r'] + poly_exit(g['slices'][i], q.x, q.y, nx, ny)
             if pen > (best[0] if best else MIN_PEN):
@@ -350,7 +380,7 @@ def rechain(P, order, mapped):
     """re-derive each bone's head from its parent (and ride-along bones' whole pose) after an edit"""
     for tb in order:
         n = tb.name
-        if not tb.parent or n == 'Hips':
+        if not tb.parent or n == ROOT:
             continue
         c = P[tb.parent.name] @ tb.parent.matrix_local.inverted() @ tb.matrix_local
         P[n] = Matrix.Translation(c.translation) @ P[n].to_quaternion().to_matrix().to_4x4() if n in mapped else c
@@ -490,18 +520,20 @@ def world_rest(arm):
 
 
 def finger_names(arm, side):
-    """trainer finger chains of one hand: thumb, index, middle, ring, pinky -> [base, mid, tip] bone names"""
-    letters = sorted({m.group(1) for b in arm.data.bones for m in [re.match(side + r'Finger([A-Z])0$', b.name)] if m})
+    """trainer finger chains of one hand: thumb, index, middle, ring, pinky -> [base, mid, tip] bone names (Masters count
+    them 0-2, Let's Go 1-3)"""
+    b0 = 1 if RIG == 'gf' else 0
+    letters = sorted({m.group(1) for b in arm.data.bones for m in [re.match(side + r'Finger([A-Z])' + str(b0) + '$', b.name)] if m})
     if len(letters) < 5:
         return {}
     mw = arm.matrix_world
     hand = mw @ arm.data.bones[side + 'Hand'].head_local
-    bases = {L: mw @ arm.data.bones[f'{side}Finger{L}0'].head_local for L in letters}
+    bases = {L: mw @ arm.data.bones[f'{side}Finger{L}{b0}'].head_local for L in letters}
     # the thumb sits furthest toward the front (the trainer faces -Y once oriented), the rest run index -> pinky
     thumb = min(letters, key=lambda L: bases[L].y)
     rest = sorted([L for L in letters if L != thumb], key=lambda L: (bases[L] - bases[thumb]).length)
     names = ['thumb', 'index', 'middle', 'ring', 'pinky']
-    return {n: [f'{side}Finger{L}{j}' for j in range(3)] for n, L in zip(names, [thumb] + rest[:4])}
+    return {n: [f'{side}Finger{L}{j + b0}' for j in range(3)] for n, L in zip(names, [thumb] + rest[:4])}
 
 
 def facing_fix(arm, foot, toe, roots):
@@ -652,7 +684,7 @@ def build(tid, path, libs):
 
     Trest = world_rest(T)
     # which trainer side is the character's left: Rigify/UE "left" bones sit at +X when facing -Y
-    flip = Trest['LArm'][0].x < Trest['Hips'][0].x
+    flip = Trest['LArm'][0].x < Trest[ROOT][0].x
     fingers = {s_: finger_names(T, s_) for s_ in ('L', 'R')}
 
     order = []  # trainer bones parent-first
@@ -703,9 +735,8 @@ def build(tid, path, libs):
                     return ch[0] if ch else None
                 return a
             m = re.match(r'([LR])Finger([A-Z])(\d)$', tb)
-            if m and int(m.group(3)) < 2:
-                return f'{m.group(1)}Finger{m.group(2)}{int(m.group(3)) + 1}'
-            return None
+            nxt = m and f'{m.group(1)}Finger{m.group(2)}{int(m.group(3)) + 1}'
+            return nxt if nxt and nxt in T.data.bones else None
         align = {}
         for tb in order:
             n = tb.name
@@ -728,8 +759,8 @@ def build(tid, path, libs):
             f0, f1 = int(act.frame_range[0]), int(act.frame_range[1])
             for f in range(f0, f1 + 1):
                 frames.append((act, f))
-        hip_src = mp['Hips']
-        k = (Trest['Hips'][0].z) / max(1e-6, Srest[hip_src][0].z)
+        hip_src = mp[ROOT]
+        k = (Trest[ROOT][0].z) / max(1e-6, Srest[hip_src][0].z)
         keys = {n: [] for n in mp}
         hip_loc = []
         poses = []
@@ -754,9 +785,9 @@ def build(tid, path, libs):
                 qw = qs @ Srest[sn][1].inverted() @ (Quaternion() if n in DELTA else align[n].inverted()) @ Trest[n][1]
                 q_arm = (Trot.inverted() @ qw).normalized()
                 pos = chain.translation.copy()
-                if n == 'Hips':
+                if n == ROOT:
                     d = Sw[sn].translation - Srest[sn][0]
-                    wpos = Trest['Hips'][0] + d * k
+                    wpos = Trest[ROOT][0] + d * k
                     pos = Tmw.inverted() @ wpos
                 P[n] = Matrix.Translation(pos) @ q_arm.to_matrix().to_4x4()
             if TWIST_SHARE is not None:
@@ -766,6 +797,18 @@ def build(tid, path, libs):
             poses.append(P)
         if setup:
             log(tid, clip, fix_arms(poses, setup, T, clip in LOOPS, {**BUDGET, **BUDGET_BY_ID.get(tid, {})}))
+        if RIG == 'gf':
+            # per frame: each mapped bone's world rotation change from its rest (w, x, y, z; Blender's Z-up world, which is
+            # independent of how the importer turned the bones' own axes), and the root's travel in metres
+            names = [tb.name for tb in order if tb.name in mp]
+            rec = {'fps': bpy.context.scene.render.fps, 'loop': clip in LOOPS, 'bones': {n: [] for n in names}, 'root': []}
+            for P in poses:
+                for n in names:
+                    d = (Trot @ P[n].to_quaternion() @ T.data.bones[n].matrix_local.to_quaternion().inverted() @ Trot.inverted()).normalized()
+                    rec['bones'][n].append([round(d.w, 5), round(d.x, 5), round(d.y, 5), round(d.z, 5)])
+                rec['root'].append([round(v, 5) for v in (Tmw @ P[ROOT].translation - Tmw @ T.data.bones[ROOT].head_local)])
+            GF_OUT[clip] = rec
+            continue
         for P in poses:
             for tb in order:
                 n = tb.name
@@ -798,6 +841,14 @@ def build(tid, path, libs):
         for c in range(3):
             curve('pose.bones["Hips"].location', c, [v[c] for v in hip_loc], 'Hips')
         made.append(A)
+    if RIG == 'gf':
+        import json
+        out = os.path.join(OUT, 'avatar-clips.json')
+        with open(out, 'w') as fh:
+            # rootH: the root's rest height in this build's metres (the job may have been scaled): travel scales by it
+            json.dump({'rig': 'gf', 'source': tid, 'rootH': round(world_rest(T)[ROOT][0].z, 5), 'clips': GF_OUT}, fh)
+        log(tid, f'height {height:.2f} m, {len(GF_OUT)} clips -> {out}')
+        return
     # one NLA track per clip, so the exporter writes each as its own animation
     T.animation_data.action = None
     for A in made:

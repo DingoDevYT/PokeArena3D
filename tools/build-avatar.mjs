@@ -1709,7 +1709,8 @@ const lookIds = (L) => ['face', 'hair', 'hat', 'top', 'bottom', 'shoes', 'bag'].
 const index = {
   v: 2, kit: 'lgpe', generator: 'tools/build-avatar.mjs',
   rig: { name: 'gf-teen-1', joints: rigJoints, cap: CAP, chainBase, chainMax, height: 0 },
-  clips: null,   // the clip slot: 'clips-ual.glb' (README 0.3) or 'clips-lgpe.glb' (Phase 3) once they exist
+  // the clip set: clips.glb, the stopgap from tools/avatar/clips.mjs (README 0.3; the native Let's Go clips can replace it)
+  clips: fs.existsSync(path.join(DST, 'clips.glb')) ? 'clips.glb' : null,
   headC: headC.map((v) => +v.toFixed(5)),
   palettes,
   slots: SLOTS,
@@ -1750,7 +1751,7 @@ try {
   }
   const thumbs = path.join(DST, 'thumb'), ids = new Set(PARTS.map((p) => p.id));
   if (fs.existsSync(thumbs)) for (const f of fs.readdirSync(thumbs)) if (!ids.has(f.replace(/\.webp$/, ''))) await retry(() => fs.rmSync(path.join(thumbs, f)));
-  for (const e of fs.readdirSync(DST)) if (![...SUBS, 'thumb', 'index.json'].includes(e)) await retry(() => fs.rmSync(path.join(DST, e), { recursive: true, force: true }));
+  for (const e of fs.readdirSync(DST)) if (![...SUBS, 'thumb', 'index.json', 'clips.glb'].includes(e)) await retry(() => fs.rmSync(path.join(DST, e), { recursive: true, force: true }));
 } catch (e) {
   if (fs.existsSync(OLD)) fs.cpSync(OLD, DST, { recursive: true, force: true });
   throw e;

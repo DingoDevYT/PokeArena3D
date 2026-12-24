@@ -61,11 +61,17 @@ export class TPSCamera {
     else if (this.zoomSaveT > 0 && (this.zoomSaveT -= dt) <= 0) { const v = Math.round(this.zoom * 100) / 100; this.zoomSeen = v; setOpt('camZoom', v); }
   }
 
+  /** The framing A/B (visual-hud §5d.5, §9 Q4): the chase camera's shoulder at 0.8 + 0.3·H instead of 0.45 + 0.22·H, so your
+   *  Pokemon sits at about 35% of the width and the centre line to the foe stays clear. STORE 'camShoulder' (true = wide),
+   *  default off until the user picks; read at the start of each fight. The aim is unaffected: it casts from the camera. */
+  wideShoulder = false;
+
   /** Face the foe at the start of a fight. */
   reset(me: MonView, foe: MonView) {
     this.yaw = Math.atan2(foe.root.position.x - me.root.position.x, foe.root.position.z - me.root.position.z);
+    this.wideShoulder = STORE.get<unknown>('camShoulder', false) === true;
     this.syncZoom();
-    this.pitch = 0.28; this.place(me, 1, this.zoom); this.orbitInit = false;
+    this.pitch = 0.28; this.place(me, 1, this.zoom); this.orbitInit = false; this.aerOn = false;
   }
 
   toggleLock() { this.locked = !this.locked; this.lockOff = 0; }
@@ -74,7 +80,7 @@ export class TPSCamera {
    *  padIn: how far while the boom runs along that edge rather than out through it (the arena's lensPadIn: a wall there). */
   update(dt: number, me: MonView, foe: MonView, b: Battle, half: { x: number; z: number }, freeLook: boolean, pad = { x: 1.2, z: 1.2 }, padIn = pad) {
     const L = Input.look;
-    this.cineW = 0;
+    this.cineW = 0; this.aerOn = false;
     this.zoomStep(dt);
     const foeAlive = !activeMon(foe.side).fainted && foe.side.ent.hidden <= 0;
     if (this.locked && !foeAlive) this.locked = false;
@@ -110,6 +116,7 @@ export class TPSCamera {
     this.cam.updateMatrixWorld();
     const mp = me.root.position;
     if (this.locked) {
+      this.onFoe = false;
       const a = Math.atan2(foe.root.position.x - mp.x, foe.root.position.z - mp.z) - this.lockOff;
       this.aimWorld.set(mp.x + Math.sin(a) * 10, 0.9, mp.z + Math.cos(a) * 10);
       if (Math.abs(this.lockOff) < 0.02) this.aimWorld.copy(foe.root.position).setY(0.9);
@@ -177,13 +184,16 @@ export class TPSCamera {
   /** World point under the crosshair while aiming freely (valid when hasAimPoint). */
   readonly aimPoint = new Vector3();
   hasAimPoint = false;
+  /** the free-aim crosshair is on the foe's body this frame (its arcs turn ZA.crossOn, visual-hud §4c.12); false while locked */
+  onFoe = false;
   private crosshairPoint(foe: MonView, foeAlive: boolean, out: Vector3) {
     const o = this.cam.position, d = this.ray.direction.set(0, 0, -1).applyQuaternion(this.cam.quaternion);
     let t = -1;
+    this.onFoe = false;
     if (foeAlive) { // the foe as an upright cylinder
       const fp = foe.root.position, r = foe.radius, y0 = foe.centre.y - foe.height / 2, y1 = y0 + foe.height;
       const ox = o.x - fp.x, oz = o.z - fp.z, a = d.x * d.x + d.z * d.z, b2 = ox * d.x + oz * d.z, c = ox * ox + oz * oz - r * r, disc = b2 * b2 - a * c;
-      if (a > 1e-6 && disc >= 0) { const th = (-b2 - Math.sqrt(disc)) / a, y = o.y + d.y * th; if (th > 0 && y >= y0 && y <= y1) t = th; }
+      if (a > 1e-6 && disc >= 0) { const th = (-b2 - Math.sqrt(disc)) / a, y = o.y + d.y * th; if (th > 0 && y >= y0 && y <= y1) { t = th; this.onFoe = true; } }
     }
     if (t < 0) { const tg = rayGround(o, d, 120); if (tg >= 0) t = tg; }
     if (t < 0) t = 120;
@@ -211,7 +221,7 @@ export class TPSCamera {
   /** Title-screen demo: a slow side-on orbit framing both fighters. */
   orbit(dt: number, a: MonView, b: MonView) {
     this.orbitT = (this.orbitT ?? 0) + dt;
-    this.cineW = 0;
+    this.cineW = 0; this.aerOn = false;
     const pa = a.root.position, pb = b.root.position, mid = this.tmp.copy(pa).add(pb).multiplyScalar(0.5);
     const d = Math.hypot(pb.x - pa.x, pb.z - pa.z), r = Math.min(15, 4.5 + d * 0.75), g0 = (a.gy + b.gy) / 2, h = g0 + 1.4 + d * 0.12 + Math.max(a.height, b.height) * 0.3;
     // film from whichever side of the pair has the clearer view (rocks and trees between the lens and the fight)
@@ -239,6 +249,39 @@ export class TPSCamera {
     this.setFov(this.fov0 * this.fovMul);
     this.yaw = Math.atan2(this.look.x - this.pos.x, this.look.z - this.pos.z);
   }
+
+  /** The title's matchup splash (visual-front §3d.4, PLAN contract `camera.aerial()`; Battle3D runs it while B.demoAerial is
+   *  set): high over the pair and side-on, about 50 degrees down, drifting 4 deg/s. It stays over the arena as orbit() does, out
+   *  of the terrain (a cliff between pulls it in, and it never sits lower than 0.8 m over the ground under it), and leaves
+   *  orbitInit set, so orbit() glides down from here when the bout starts instead of snapping. The first frame of a bout snaps. */
+  aerial(dt: number, a: MonView, b: MonView) {
+    // its own drift clock, from 0 each time the aerial takes over: the orbit's runs on across bouts, and 4 deg/s of it turned
+    // the pair from across the screen to down it (out past the splash's bands) within a title loop
+    this.aerT = this.aerOn ? this.aerT + dt : 0; this.aerOn = true;
+    this.cineW = 0; this.onFoe = false;
+    const pa = a.root.position, pb = b.root.position, d = Math.hypot(pb.x - pa.x, pb.z - pa.z);
+    const mid = this.sT.copy(pa).add(pb).multiplyScalar(0.5), g0 = groundY(mid.x, mid.z);
+    mid.y = g0 + 0.5;
+    const R = 8 + d * 0.5, ang = Math.atan2(pb.x - pa.x, pb.z - pa.z) + this.orbitSide * Math.PI / 2 + this.aerT * 0.07;
+    const want = this.sD.set(mid.x + Math.sin(ang) * R, 0, mid.z + Math.cos(ang) * R);
+    const ar = B?.arena as { w: number; h: number } | undefined;
+    if (ar) { const hx = ar.w / 2 / PX + 2, hz = ar.h / 2 / PX + 2; want.x = clamp(want.x, -hx, hx); want.z = clamp(want.z, -hz, hz); }
+    // held at about 50 degrees down however far the arena's edge pulled it in (straight down reads as a map, not a shot)
+    const flat = Math.max(4, Math.hypot(want.x - mid.x, want.z - mid.z));
+    want.y = mid.y + Math.min(11 + d * 0.6, flat * 1.25);
+    keepClear(mid, want);
+    want.y = Math.max(want.y, groundY(want.x, want.z) + 0.8);
+    const k = dt >= 1 || !this.orbitInit ? 1 : 1 - Math.exp(-dt * 2.5);
+    this.orbitInit = true;
+    this.pos.lerp(want, k); this.look.lerp(mid, k);
+    this.cam.position.copy(this.pos); this.cam.lookAt(this.look);
+    this.fov0 += (50 - this.fov0) * k;
+    this.setFov(this.fov0 * this.fovMul);
+    this.yaw = Math.atan2(this.look.x - this.pos.x, this.look.z - this.pos.z);
+  }
+  /** the aerial ran last frame (orbit(), update() and reset() clear it), and its drift clock */
+  private aerOn = false;
+  private aerT = 0;
   private orbitT?: number;
   private orbitInit = false;
   private orbitSide = 1;
@@ -269,7 +312,7 @@ export class TPSCamera {
     const f = this.sF.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     const right = this.sR.set(-f.z, 0, f.x);
     const tgt = this.sT.copy(me.root.position).setY(me.root.position.y + H * 0.78 + 0.35);
-    const shoulder = 0.45 + H * 0.22;
+    const shoulder = this.wideShoulder ? 0.8 + H * 0.3 : 0.45 + H * 0.22;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const desired = this.sD.copy(tgt).addScaledVector(f, -this.dist * cp).addScaledVector(right, shoulder).setY(tgt.y + this.dist * sp);
     const flat0 = Math.hypot(desired.x - tgt.x, desired.z - tgt.z);

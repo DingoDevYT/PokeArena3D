@@ -54,6 +54,9 @@ export interface ArenaView {
   /** an arena whose outside is water, a cliff or a wall stands a side's trainer here instead of `def`, its spot at the end
    *  line (trainer.ts place) */
   trainerSpot?(side: number, def: XZ, half: XZ): XZ | null;
+  /** how strong the HUD's navy corner seats are over this arena (za-theme zaHudSeat through R3D.hudSeat, premium E2): HUD_SEAT
+   *  by default, up to 0.46 on pale ground, down to about 0.24 on dark scenes */
+  hudSeat: number;
   update(dt: number, b: Battle, camPos: Vector3, focus: Vector3): void;
   /** Arenas build detached (bug-audit B02: the next bout's arena builds while this one is fought): this puts its scenery, lights,
    *  fog and background into `scene` */
@@ -84,9 +87,13 @@ export interface ReactCtx { K: Kit; x: number; y: number; z: number; s: number; 
  *  court's edge: the lens may pass them while it looks in through them (lensPad), not while it runs along them (lensPadIn),
  *  and once past one the map near it opens (lens.ts LENS_KEEP_SHELL). react: the arena's recipe for a big hit (G3), returning
  *  the camera trauma it adds. */
-export interface ArenaOpts { trainerSpot?: ArenaView['trainerSpot']; lensPad?: XZ; lensPadIn?: XZ; lensShell?: XZ; react?: (c: ReactCtx) => number }
+export interface ArenaOpts { trainerSpot?: ArenaView['trainerSpot']; lensPad?: XZ; lensPadIn?: XZ; lensShell?: XZ; react?: (c: ReactCtx) => number; hudSeat?: number }
 /** Past the court's edge the chase camera may go, by default (visual-hud §5d.2). */
 export const LENS_PAD: XZ = { x: 1.2, z: 1.2 };
+/** The HUD seats' strength by default (visual-hud §4c.0). The arenas' own were set from the mean luminance of the 3D view under the
+ *  two bottom corners at the start of a fight, 1536x864: shore 0.66 -> 0.46; plaza and pass 0.57 -> 0.42; grove 0.44 -> this;
+ *  victory 0.40 (pale sand under the card) -> 0.36; plant, tower 0.39 -> 0.30; crater 0.17 -> 0.24. */
+export const HUD_SEAT = 0.34;
 /** A trainerSpot for arenas with nowhere to stand outside: the court corner at the same end, on the same side as `def`. */
 export const courtCorner = (_side: number, def: XZ, half: XZ): XZ => ({ x: Math.sign(def.x) * (half.x - 1.5), z: Math.sign(def.z) * (half.z - 1.5) });
 
@@ -670,7 +677,7 @@ export function done(w: World, sun: DirectionalLight, o: ArenaOpts = {}): ArenaV
   };
   return {
     root: w.root, sun, half, soak: w.soak, dispose, show, hide, heightAt: w.heightAt, lensPad, lensPadIn: o.lensPadIn ?? lensPad, lensShell: o.lensShell, trainerSpot: o.trainerSpot,
-    events: w.events, react, weather: weather.state,
+    hudSeat: o.hudSeat ?? HUD_SEAT, events: w.events, react, weather: weather.state,
     update(dt, b, camPos, focus) {
       reactT += dt;
       weather.update(dt, b, !!shownIn);

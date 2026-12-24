@@ -201,5 +201,5 @@ export async function buildShore(ar: any): Promise<ArenaView> {
   chainModels(w, 'driftwood', ap.get('driftwood')!, 2.6, heightAt, { thick: 1.3 });
   tallGrass(w, { lo: '#7d7a2e', mid: '#b4b455', hi: '#efe19a' });
   particles(w, { count: 70, area: [34, 24, 5], mode: 'drift', speed: 0.05, size: [0.05, 0.09], color: '#fff3c9', opacity: 0.55, additive: true, sway: 1.6, y0: 0.4 }); // sunlit sea-spray motes
-  return done(w, sun);
+  return done(w, sun, { hudSeat: 0.46 });
 }

@@ -265,5 +265,5 @@ export async function buildPlaza(ar: any): Promise<ArenaView> {
   tallGrass(w, { lo: '#2f6a3a', mid: '#6cc06a', hi: '#f4e07a', height: 0.8 });
   particles(w, { count: 90, area: [34, 24, 9], mode: 'drift', speed: 0.03, size: [0.06, 0.14], color: '#ffe3a8', opacity: 0.45, additive: true, sway: 1.8, y0: 0.6 });
   void rngSeed; void vec3;
-  return done(w, sun);
+  return done(w, sun, { hudSeat: 0.42 });
 }

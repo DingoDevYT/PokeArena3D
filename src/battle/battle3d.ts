@@ -66,6 +66,13 @@ export class Battle3D {
   ready = false;
   /** frames since the battle was last drawn: the battle is on screen only while a scene draws it */
   idle = 99;
+  /** the screen flash / impact frame drawn last (0..1; R3D.flashK) */
+  private flashK = 0;
+  /** For za-theme's HUD seats (PLAN 3D-5 item 4, premium E2; R3D.hudSeat / R3D.flashK): the strength of the navy corner seats
+   *  this arena wants (0.34 unless it is pale or dark), and how much a flash or impact frame has the screen now (the seats rise
+   *  with it). Both read their defaults (undefined, 0) while no fight is drawn. */
+  get hudSeat() { return this.idle <= 2 ? this.arena?.hudSeat : undefined; }
+  get flash01() { return this.idle <= 2 && this.ready ? this.flashK : 0; }
   /* The arena registry (bug-audit B02). Arenas build detached, so the next bout's can build while this one is fought (the title
      demo loads the next pair during the current one): load() builds, attach() shows the arena its battle is fought in. It holds
      the arena on screen, the one an attach() is waiting on and the last two load() asked for; the rest are disposed. */
@@ -461,7 +468,8 @@ export class Battle3D {
     if (!live) { Input.releaseLock(); Input.takeLostLock(); }
     else if (Input.takeLostLock()) { INPUT.cur.START = true; INPUT.prev.START = false; } // Esc freed the cursor: pause like Esc does
     const me = this.mons[this.me], foe = this.mons[1 - this.me];
-    if (b.demo) this.camera.orbit(dt, me, foe);
+    // the title: its slow orbit, or the high aerial while its matchup splash has the screen (B.demoAerial, visual-front §3d.4)
+    if (b.demo) { if (b.demoAerial) this.camera.aerial(dt, me, foe); else this.camera.orbit(dt, me, foe); }
     else {
       // lock-on: Tab / middle mouse / R3 switch it, or with OPTS.lockMode 'hold' it lasts while one is held
       if (human) {
@@ -585,6 +593,8 @@ export class Battle3D {
     // G3's weather: a rain's lightning flashes the screen blue-white (OPTS.flash turns it down or off), the sun lowers the bloom
     const WX = this.arena.weather, fm = flashMode(), lk = WX.flash * (fm === 'full' ? 0.32 : fm === 'reduced' ? 0.14 : 0);
     if (lk > f.amount.value) { f.amount.value = lk; f.color.value.setRGB(0.82, 0.88, 1); }
+    // for the HUD's readability seats (R3D.flashK, premium E2): how much of the screen a flash or an impact frame has now
+    this.flashK = Math.min(1, Math.max(f.amount.value, Math.abs(P.impact), P.lite));
     if (this.view.bloom) this.view.bloom.threshold.value = 0.82 - 0.1 * WX.sun;
     // the near-lens dissolve (world/lens.ts): props at the lens or on its line to your Pokemon's body go see-through; tall
     // grass on the ground round the lens, to 0.6 m short of your Pokemon's centre (at least 3.5 m), too, but not at its feet
@@ -812,8 +822,10 @@ export class Battle3D {
     const a0 = c.globalAlpha, ringK = mk < 0 ? 1 : mk < 0.6 ? 0 : (mk - 0.6) / 0.4;
     if (ringK > 0) {
       c.globalAlpha = a0 * ringK;
+      // white, or ZA.crossOn while the aim ray is on the foe's body (camera.onFoe): the "aim is on the enemy" cue
+      const arc = this.camera.onFoe ? ZA?.crossOn ?? '#ff8a9a' : '#fff';
       for (let pass = 0; pass < 2; pass++) {
-        c.strokeStyle = pass ? '#fff' : 'rgba(1,14,34,0.6)'; c.lineWidth = (pass ? 1.75 : 3.5) * u;
+        c.strokeStyle = pass ? arc : 'rgba(1,14,34,0.6)'; c.lineWidth = (pass ? 1.75 : 3.5) * u;
         for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; c.beginPath(); c.arc(0, 0, 13 * u, a - 0.5, a + 0.5); c.stroke(); }
       }
       c.globalAlpha = a0;

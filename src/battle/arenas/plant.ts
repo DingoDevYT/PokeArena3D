@@ -37,6 +37,6 @@ export function buildPlant(ar: any): Promise<ArenaView> {
     // (inner faces at z -22.4): the trainers take the corners. Looking in through a wall the lens may pass it like any
     // arena's edge, and the shell near it opens (kit.ts lensShell), so a Pokemon backed up to its end wall is still filmed
     // from behind, not from overhead; running along a wall it stays in front of it
-    view: { trainerSpot: courtCorner, lensPad: { x: 0.9, z: 1.2 }, lensPadIn: { x: -0.3, z: 0.3 }, lensShell: { x: 30.05, z: 22.35 }, react: REACT.spark },
+    view: { trainerSpot: courtCorner, lensPad: { x: 0.9, z: 1.2 }, lensPadIn: { x: -0.3, z: 0.3 }, lensShell: { x: 30.05, z: 22.35 }, react: REACT.spark, hudSeat: 0.3 },
   });
 }

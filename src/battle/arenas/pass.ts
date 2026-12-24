@@ -160,5 +160,5 @@ export async function buildPass(ar: any): Promise<ArenaView> {
   tallGrass(w, { lo: '#7d8c84', mid: '#c9d6d0', hi: '#f6faf8' });
   particles(w, { count: 320, area: [38, 28, 16], mode: 'fall', speed: 0.085, size: [0.05, 0.1], color: '#ffffff', opacity: 0.9, sway: 1.4, y0: 0 });
   particles(w, { count: 40, area: [40, 30, 3], mode: 'drift', speed: 0.06, size: [2.5, 5], color: '#dfe9ff', opacity: 0.1, sway: 3, y0: 0.4 });   // low ground haze
-  return done(w, sun, { react: REACT.snow });
+  return done(w, sun, { react: REACT.snow, hudSeat: 0.42 });
 }

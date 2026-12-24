@@ -40,6 +40,10 @@ export function createR3D(R: Renderer) {
     draw: (dt: number) => battle.draw(dt),
     /** drawBattleOverlay: crosshair, lock-on, swap wheel */
     overlay: () => battle.overlay(),
+    /** the HUD's readability seats (za-theme zaHudSeat, premium E2): the arena's seat strength (0.34 by default, more on pale
+     *  ground, less on dark; undefined with no fight on screen) and the flash / impact frame on screen now, 0..1 */
+    get hudSeat() { return battle.hudSeat; },
+    get flashK() { return battle.flash01; },
     toScreen: (x: number, y: number) => battle.toScreen(x, y),
     preview: (b: Battle, x: number, y: number, w: number, h: number, dt: number) => st().preview(b, x, y, w, h, dt),
     previewToScreen: (x: number, y: number) => st().toScreen(x, y),

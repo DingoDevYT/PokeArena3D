@@ -29,6 +29,8 @@ declare global {
     sweeps: any[]; soakT: number; timers: any[]; fx: any[]; decals: any[]; floats: any[]; callouts: any[];
     rocks: any[]; puddles: any[]; grass: any[]; cam: { x: number; y: number; z: number; shake: number; punch: number };
     impact: any; flashT?: number; flashCol?: string; mega: any; demo?: boolean;
+    /** the title's matchup splash has the screen: the demo bout's camera is the high aerial (camera.aerial, visual-front §3d.4) */
+    demoAerial?: boolean;
     /** 3, 2, 1 (seconds left: the sim holds still), then GO! for goT seconds while the fight already runs (battle.js) */
     countdown?: number; goT?: number;
     /** the juice log (tools/sim-juice.mjs; synced to guests): the last 12 events { k: 'hit' | 'dodge' | 'dodgeStart' | 'fire' |

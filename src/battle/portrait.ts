@@ -15,7 +15,8 @@ const INK = new Color(0.07, 0.05, 0.1); // renderer.ts's outline colour
 const UP = new Vector3(0, 1, 0);
 const RT_SIZE = 288;
 
-type Rect = { x: number; y: number; w: number; h: number };
+/** a tile (CSS px); r: its corner radius, when the HUD gives one (za-theme publishes 6u, VISUAL-PLAN §1.4 / O9) */
+type Rect = { x: number; y: number; w: number; h: number; r?: number };
 type W = Window & { ZA_PORTRAIT_RECT?: Rect | null; ZA_PORTRAIT_LIVE?: boolean; zaHudS?: () => number };
 
 /* The HUD head-cam: a live close-up of the player's active Pokemon in the bottom-left portrait tile (za-theme.js leaves
@@ -199,10 +200,11 @@ export class Portrait {
     this.u.low.value = !m.fainted && hp < 0.25 ? 0.18 + 0.14 * Math.sin(b.time * 5) : 0;
     this.u.ko.value += ((m.fainted ? clamp(this.faintT / 0.8, 0, 1) : 0) - this.u.ko.value) * (snap ? 1 : 1 - Math.exp(-dt * 8));
 
+    // the tile's own corner radius (6u, VISUAL-PLAN §1.4 / O9): at 18u the picture's corners fell short of the tile's rim
     const S = typeof w.zaHudS === 'function' ? w.zaHudS() : rect.w / 92;
     this.u.flip.value = 0;
     this.tick = (this.tick + 1) % 2;
-    this.pass(R, mod, rect, 18 * S, snap || this.tick === 0 || m.fainted || this.hurtK > 0);
+    this.pass(R, mod, rect, rect.r ?? 6 * S, snap || this.tick === 0 || m.fainted || this.hurtK > 0);
     w.ZA_PORTRAIT_LIVE = this.live = true;
     return true;
   }

@@ -30,6 +30,6 @@ export function buildTower(ar: any): Promise<ArenaView> {
     // there): each trainer stands on the tiles nearest its end-line spot, 0.6 m in from the end line, clear of the cover and
     // the tall grass (found by casting rays down onto the map: the west strip of floor runs z -5.8 .. -7.0, the east one
     // z 6.2 .. 8.4)
-    view: { react: REACT.wisp, trainerSpot: (_side, def) => (def.x < 0 ? { x: -29.4, z: -6.4 } : { x: 29.4, z: 7.3 }) },
+    view: { react: REACT.wisp, hudSeat: 0.3, trainerSpot: (_side, def) => (def.x < 0 ? { x: -29.4, z: -6.4 } : { x: 29.4, z: 7.3 }) },
   });
 }

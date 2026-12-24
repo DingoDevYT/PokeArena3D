@@ -33,6 +33,6 @@ export function buildVictory(ar: any): Promise<ArenaView> {
     },
     // the trainers stand on the ledges past the end lines (the default spot); the next cliff step rises from |x| 30.9, so
     // the lens stops half a metre past the end lines
-    view: { lensPad: { x: 0.5, z: 1.2 }, react: REACT.dust },
+    view: { lensPad: { x: 0.5, z: 1.2 }, react: REACT.dust, hudSeat: 0.36 },
   });
 }

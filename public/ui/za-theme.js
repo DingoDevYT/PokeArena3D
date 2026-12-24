@@ -4286,31 +4286,293 @@ function zaToastDraw() {
   ZA.descNow = '';
 }
 
-// ================================================================ teams list (a delete button on every row) ================================================================
-// B.P0 (VISUAL-PLAN B; visual-builder §2.6): names whole, ellipsized by width in draw (B6); the trash only while there are 2+ teams (B5);
-// Esc, B or a right-click disarms an armed row before it leaves (ui-code #12); glyph + verb prompts with DEL for Delete (B2)
+// ================================================================ teams list ================================================================
+// B.P1 (docs/improve/PLAN.md UI-15; VISUAL-PLAN §4.2 Teams and Trainer teams; visual-builder §3; flow-audit R5, R13). Desktop: za_tm's list
+// (x 96-656, seven 72u slots on an 88u pitch, 120-720) beside the selected team's card (720-1440 x 120-616: the white strip, the trainer
+// and the team as a live 3D group shot (R3D.teamShot), six member cards), the one primary bar (640-720: BATTLE WITH THIS TEAM), the tab
+// bar My teams · Trainer teams (Q / E, LB / RB). Back goes where Teams was opened from (the menu, Setup or Online). Phones keep the
+// B.P0 list (zaTeamsDrawC) with the trainer teams one row away.
+// B.P0 (visual-builder §2.6), kept: names whole, ellipsized by width (B6); the trash only while there are 2+ teams (B5); Esc, B or a
+// right-click disarms an armed row before it leaves (ui-code #12); glyph + verb prompts with DEL for Delete (B2)
+// a quiet exit (zaMenuGo without its confirm / back sound): the caller plays its own (a tab, the primary bar's)
+function zaBGo(st, fn, dir, sfx) { if (st.leave) return; if (sfx) zaSfx(sfx); st.leave = { t0: zaUiNow(), fn, dir }; }
+// the species grid's list (SpeciesPicker), measured once the sprite table has it
+let _zaDex = null;
+function zaDexList() {
+  if (_zaDex) return _zaDex;
+  const base = {}; for (const id in DEX.species) { const n = DEX.species[id].num; if (n > 0 && id !== 'flowery' && (!base[n] || id.length < base[n].length)) base[n] = id; }
+  const all = [...Object.values(base), ...PICKER_FORMS].filter(id => SPRITES[DEX.species[id]?.sprite]).sort((a, b) => DEX.species[a].num - DEX.species[b].num);
+  if (all.length > 100) _zaDex = all; return all;
+}
+// Battle setup's lead for team ti (its saved lead when Setup uses that team, else slot 0), clamped into the team
+function zaLeadOf(ti, team) {
+  const sv = STORE.get('setup', null), n = Math.max(1, ((team && team.mons) || []).length);
+  return sv && (sv.team | 0) === ti ? clamp(sv.lead | 0, 0, n - 1) : 0;
+}
+// a party change keeps Battle setup's lead on the same Pokémon: map(old slot) -> new slot (null: it left the team, the lead goes to 0)
+function zaLeadMap(ti, map) {
+  const fix = o => { if (!o || (o.team | 0) !== ti) return; const j = map(o.lead | 0); o.lead = j == null ? 0 : j; };
+  const sv = STORE.get('setup', null); if (sv) { fix(sv); STORE.set('setup', sv); } fix(SetupScene.st);
+}
+const zaTeamName = t => { const names = new Set(t.map(x => x.name)); let k = t.length + 1; while (names.has('Team ' + k)) k++; return 'Team ' + k; };
+// flow R13 (3): a new team opens the species grid straight away; Back from the grid lands in the editor
+function zaNewTeam() { const t = savedTeams(); t.push({ name: zaTeamName(t), mons: [blankSet()] }); saveTeams(t); setScene(SpeciesPicker(EditScene(t.length - 1), 0)); }
+// flow R13 (1): six distinct species from the grid's list, each blankSet, at the rounded average level of Setup's current opponent
+function zaRandomTeam() {
+  const all = zaDexList(), sv = STORE.get('setup', null), tr = TRAINERS[clamp(((sv && sv.opp) ?? SetupScene.st.opp) | 0, 0, TRAINERS.length - 1)], lv = clamp(Math.round(zaLvAvg(tr.team)), 1, 100);
+  const pick = new Set(); while (pick.size < Math.min(6, all.length)) pick.add(all[Math.random() * all.length | 0]);
+  const t = savedTeams(); t.push({ name: zaTeamName(t), mons: [...pick].map(id => ({ ...blankSet(id), level: lv })) }); saveTeams(t); return t.length - 1;
+}
+const zaOppLv = () => { const sv = STORE.get('setup', null), tr = TRAINERS[clamp(((sv && sv.opp) ?? SetupScene.st.opp) | 0, 0, TRAINERS.length - 1)]; return clamp(Math.round(zaLvAvg(tr.team)), 1, 100); };
 TeamsScene.items = function () {
-  const teams = savedTeams();
+  // team rows: Enter edits (the list's own confirm); the action rows are the primary bar's (zaPress flashes it, then a quiet exit)
+  const st = this.st, teams = savedTeams(), C = zaC(), go = fn => () => C ? fn() : zaMenuGo(st, fn, -1), goQ = fn => () => C ? fn() : zaBGo(st, fn, -1);
   return [
-    ...teams.map((t, i) => ({ label: t.name, value: '', act: () => setScene(EditScene(i)) })),
-    { label: '+ New team', act: () => { const t = savedTeams(); t.push({ name: `Team ${t.length + 1}`, mons: [blankSet()] }); saveTeams(t); setScene(EditScene(t.length - 1)); } },
-    { label: '+ Copy a trainer team', act: () => setScene(CopyScene) },
+    ...teams.map((t, i) => ({ label: t.name, value: '', team: i, act: go(() => setScene(EditScene(i))) })),
+    { label: C ? '+ New team' : 'New team', ghost: 'ph-plus', primary: !C, bar: 'START A NEW TEAM', desc: 'Start an empty team and pick its first Pok\u00E9mon from the Pok\u00E9dex.', act: goQ(zaNewTeam) },
+    { label: C ? '+ Random team' : 'Random team', ghost: 'ph-shuffle', primary: !C, bar: 'ROLL A RANDOM TEAM', desc: 'Six random Pok\u00E9mon at your opponent\u2019s level, ready to edit.', act: goQ(() => setScene(EditScene(zaRandomTeam()))) },
+    ...(C ? [{ label: '+ Copy a trainer team', act: () => setScene(CopyScene) }] : []),
   ];
 };
+// flow R5: Teams remembers where it was opened from (Setup or Online; the menu means none) across its visits to the editor and the tab
+{ const enter0 = TeamsScene.enter;
+  TeamsScene.enter = function () {
+    const p = ZA.prev;
+    if (p === MenuScene) this.back = null;
+    else if (p === SetupScene || (typeof OnlineScene !== 'undefined' && p === OnlineScene)) this.back = p;
+    return enter0 ? enter0.apply(this, arguments) : undefined;
+  };
+}
+function zaTeamsLeave(sc) { const to = sc.back || MenuScene; if (zaC()) setScene(to); else zaMenuGo(sc.st, () => setScene(to), 1); }
+// flow R13 (2): the primary bar sets Battle setup's team and opens Setup with the cursor on FIGHT! (a team it already used keeps its lead)
+function zaBattleWith(st, i) {
+  zaPress(st, () => zaBGo(st, () => {
+    const sv = STORE.get('setup', null) || {}, lead = (sv.team | 0) === i ? sv.lead | 0 : 0;
+    Object.assign(sv, { team: i, lead }); STORE.set('setup', sv); Object.assign(SetupScene.st, { team: i, lead }); setScene(SetupScene);
+  }, -1));
+}
 TeamsScene.update = function (dt) {
-  const st = this.st, items = this.items(); if (st.del !== st.sel) st.del = -1; runMenu(st, items, dt); if (st.del !== st.sel) st.del = -1;
-  const teams = savedTeams();
+  const st = this.st; if (st.leave) return;
+  const items = this.items(), teams = savedTeams(), C = zaC(); st.sel = clamp(st.sel | 0, 0, items.length - 1);
+  if (st.del !== st.sel) st.del = -1; runMenu(st, items, dt); if (st.del !== st.sel) st.del = -1;
+  if (st.leave) return;
+  if (!C && (INPUT.hit('TABL') || INPUT.hit('TABR'))) return zaBGo(st, () => setScene(CopyScene), -1, 'tab');
+  const it = items[st.sel];
+  if (!C && it && it.team != null && (INPUT.hit('Y') || INPUT.hit('MEGA'))) return zaBattleWith(st, it.team);
   if ((INPUT.hit('X') || INPUT.hit('DEL')) && st.sel < teams.length) this.del(st.sel, INPUT.usingPad ? 'pad' : 'key');
-  if (backHit()) { if (st.del >= 0) st.del = -1; else setScene(MenuScene); }
+  if (backHit()) { if (st.del >= 0) st.del = -1; else zaTeamsLeave(this); }
 };
-// two presses: the first arms the row (deny, VISUAL-PLAN §1.8), the second deletes it. by: what armed it ('pad', 'key', 'mouse'), for the line
+// two presses: the first arms the row (deny, VISUAL-PLAN §1.8), the second deletes it. by: what armed it ('pad', 'key', 'mouse'), for the
+// line. Battle setup stores its team as an index, so a delete above it moves it down one and keeps it on the same team (T14); the rows
+// below start one pitch low and follow up
 TeamsScene.del = function (i, by = 'mouse') {
   const st = this.st, teams = savedTeams();
   if (teams.length < 2) { zaToast('You need at least one team.'); zaSfx('deny'); st.del = -1; return; }
-  if (st.del !== i) { st.del = i; st.delBy = by; zaSfx('deny'); return; }
+  if (st.del !== i) { st.del = i; st.delBy = by; st._arm = zaUiNow(); zaSfx('deny'); return; }
   teams.splice(i, 1); saveTeams(teams); st.del = -1; st.sel = Math.max(0, i - 1); zaSfx('delete');
+  const fix = o => { if (!o) return; const t = o.team | 0; if (t > i) o.team = t - 1; else if (t === i) { o.team = 0; o.lead = 0; } };
+  const sv = STORE.get('setup', null); if (sv) { fix(sv); STORE.set('setup', sv); } fix(SetupScene.st);
+  if (st._py) { const u = zaFrame().u; for (let k = i; k < teams.length + 3; k++) st._py[k] = 88 * u; }
+  zaToast('Team deleted.', true);
 };
+
+// ---- the list, the card, the member cards (desktop; Teams and Trainer teams share them) ----
+// rows: [{ name, sub, mons, lead, ghost (a glyph: an action row), icon(x, y, s), inUse, trash, armed, lv (a pennant on a ghost), act }].
+// za_tm's states (§2.4): idle 10%, hover 18%, the selected row the white slab (coral when armed) with the lime chevron; the slab
+// crossfades over ~100 ms (τ 35 ms). o: { del(i) (the trash), pulse ({ i, t }: a fresh copy, mint 0.35 → 0 over 600 ms) }
+function zaTeamList(F, st, rows, V, o = {}) {
+  const u = F.u, E = V.E, dt = zaDt(), now = zaUiNow(), n = rows.length, x0 = F.X(96), w = 560 * u, h = 72 * u, pad = INPUT.usingPad;
+  st.sel = clamp(st.sel | 0, 0, Math.max(0, n - 1));
+  let off = st.off | 0; if (st.sel < off) off = st.sel; if (st.sel > off + 6) off = st.sel - 6; st.off = off = clamp(off, 0, Math.max(0, n - 7));
+  const wheel = d => { if (now - (st._whT || 0) < 90) return; st._whT = now; const s = clamp(st.sel + Math.sign(d), 0, n - 1); if (s !== st.sel) { st.sel = s; zaSfx('move'); } };
+  let cur = null;
+  for (let k = 0; k < 7; k++) {
+    const i = off + k, r = rows[i], a = E(0.04 + k * 0.04, 0.24), dx = ZA.calm ? 0 : -(1 - a) * 32 * u;
+    const py = st._py[i] = Math.abs(st._py[i] || 0) < 0.3 ? 0 : (st._py[i] || 0) * Math.exp(-dt / 0.07);
+    const x = x0 + dx, y = F.Y(120 + k * 88) + py;
+    ctx.save(); ctx.globalAlpha *= a;
+    if (!r) { zaRR(x, y, w, h, 8 * u); ctx.fillStyle = ZA.empty; ctx.fill(); ctx.restore(); continue; }
+    const sel = i === st.sel, hov = !sel && overRect(x, y, w, h), armed = !!r.armed;
+    const want = sel ? 1 : 0, on0 = st._on[i] ?? want, on = st._on[i] = ZA.calm ? want : on0 + (want - on0) * (1 - Math.exp(-dt / 0.035));
+    zaRR(x, y, w, h, 8 * u); ctx.fillStyle = hov ? ZA.rowHov : r.ghost ? ZA.ghost : ZA.row; ctx.fill();
+    if (on > 0.01) { ctx.save(); ctx.globalAlpha *= on; zaSlabPath(x, y, w, h, u); ctx.fillStyle = armed ? ZA.foe : ZA.rowOn; ctx.fill(); ctx.restore(); }
+    if (o.pulse && o.pulse.i === i) { const p = 1 - (now - o.pulse.t) / 600; if (p > 0 && p <= 1) { ctx.save(); ctx.globalAlpha *= 0.35 * p; zaSlabPath(x, y, w, h, u); ctx.fillStyle = ZA.mint; ctx.fill(); ctx.restore(); } }
+    const W = on > 0.5 && !armed, ink = W ? ZA.inkL : '#fff', sx = x + 12 * u, sy = y + 8 * u, ss = 56 * u;
+    // the icon square: the lead's HOME portrait, a trainer's face, or an action's glyph
+    zaRR(sx, sy, ss, ss, 4 * u); ctx.fillStyle = r.ghost ? (W ? ZA.sqW : 'rgba(255,255,255,0.08)') : W ? ZA.sqW : armed ? 'rgba(255,255,255,0.22)' : ZA.slabD; ctx.fill();
+    if (r.ghost) ZI.draw(ctx, r.ghost, sx + ss / 2, sy + ss / 2, 26 * u, ink);
+    else if (r.icon) r.icon(sx, sy, ss);
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px';
+    const showTrash = !!r.trash && !armed && (sel || overRect(x, y, w, h)) && !pad, tx = x + 84 * u;   // armed: the row's own [DEL] Delete takes the click
+    if (r.ghost) {   // an action row: its label, vertically centred (and Random team's level pennant)
+      let lx = tx; if (r.lv) lx += zaLvPen(tx, y + 25 * u, 22 * u, String(r.lv), W ? ZA.mint : 'rgba(255,255,255,0.16)', W ? ZA.penInk : '#fff', u) + 12 * u;
+      ctx.font = ZA.fB(26 * u); ctx.fillStyle = W ? ZA.inkL : 'rgba(255,255,255,0.75)'; ctx.fillText(zaFit(zaPk(r.name), x + w - 16 * u - lx), lx, y + h / 2 + u);
+    } else if (armed) {   // the question in the row; the second press's glyph at the right end
+      const gl = pad ? 'xbox_x' : 'key_delete', gh = 28 * u, gw = iconW(gl, gh); ctx.font = ZA.fB(22 * u); const vw = zaW('Delete', ctx.font), rx = x + w - 16 * u;
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.fillText('Delete', rx, y + h / 2 + u); icon(gl, rx - vw - 8 * u - gw, y + h / 2, gh, 'left');
+      ctx.font = ZA.fB(24 * u); ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.fillText(zaFit(`Delete \u201C${zaPk(r.name)}\u201D?`, rx - vw - 24 * u - gw - tx), tx, y + h / 2 + u);
+    } else {
+      // za_tm's pennant over the name: the team's levels; the in-use mark after it; the name; the party strip at the right end
+      const lv = zaLvList(r.mons), lo = lv.length ? Math.min(...lv) : 50, hi = lv.length ? Math.max(...lv) : 50;
+      let px = tx + zaLvPen(tx, y + 10 * u, 22 * u, lo === hi ? String(lo) : lo + '\u2013' + hi, W ? ZA.mint : 'rgba(255,255,255,0.16)', W ? ZA.penInk : '#fff', u) + 12 * u;
+      if (r.inUse) { ZI.draw(ctx, 'ph-check', px + 8 * u, y + 21 * u, 16 * u, W ? ZA.inkT : ZA.cue); ctx.font = ZA.fBR(15 * u); ctx.fillStyle = W ? 'rgba(46,45,50,0.7)' : 'rgba(255,255,255,0.85)'; ctx.fillText('In use', px + 20 * u, y + 21 * u + u); }
+      const want2 = x + w - (showTrash ? 52 : 16) * u, sx0 = st._sx && st._sx[i] != null ? st._sx[i] : want2; (st._sx || (st._sx = {}))[i] = ZA.calm ? want2 : sx0 + (want2 - sx0) * (1 - Math.exp(-dt / 0.07));
+      const mons = (r.mons || []).slice(0, 6), pr = st._sx[i], ps = 34 * u;
+      mons.forEach((m, j) => { const im = portrait(toId(m.species)); if (im && im.naturalWidth) ctx.drawImage(im, pr - (mons.length - j) * 38 * u + 4 * u, y + 36 * u - ps / 2, ps, ps); });
+      const nameR = pr - mons.length * 38 * u - 12 * u;
+      ctx.font = ZA.fB(26 * u); ctx.fillStyle = ink; ctx.fillText(zaFit(zaPk(r.name), nameR - tx), tx, y + 51 * u + u);
+      if (r.sub) { const nw = zaW(zaFit(zaPk(r.name), nameR - tx), ctx.font); ctx.font = ZA.fBR(16 * u); ctx.fillStyle = W ? 'rgba(46,45,50,0.65)' : 'rgba(255,255,255,0.65)'; ctx.fillText(zaFit(r.sub, nameR - tx - nw - 10 * u), tx + nw + 10 * u, y + 52 * u + u); }
+    }
+    ctx.restore();
+    hot(x, y, w, h, { hover: () => { if (!zaTouch() && st.sel !== i) st.sel = i; }, click: () => { st.sel = i; if (r.act) r.act(); }, wheel });
+    if (armed && o.del) hot(x + w - 160 * u, y, 160 * u, h, { click: () => o.del(i), wheel });
+    if (showTrash && o.del) {   // registered after the row, so resolveHot's reverse scan gives it the click
+      const tcx = x + w - 28 * u, tcy = y + 36 * u, th = overRect(tcx - 18 * u, tcy - 24 * u, 36 * u, 48 * u);
+      ctx.save(); ctx.globalAlpha *= a;
+      if (th) { ctx.beginPath(); ctx.arc(tcx, tcy, 16 * u, 0, 6.283); ctx.fillStyle = W ? 'rgba(46,45,50,0.10)' : 'rgba(255,255,255,0.12)'; ctx.fill(); }
+      ZI.draw(ctx, 'ph-trash', tcx, tcy, 20 * u, th ? ZA.foe : armed ? '#fff' : W ? ZA.inkL : '#fff', th || armed ? 1 : W ? 0.6 : 0.7);
+      ctx.restore();
+      hot(tcx - 18 * u, tcy - 24 * u, 36 * u, 48 * u, { click: () => { st.sel = i; o.del(i); }, wheel });
+    }
+    if (sel) cur = { y: y + h / 2, a, dx, top: y, bot: y + h };
+  }
+  if (cur) {   // one lime chevron; it pops where the selection lands (140 ms easeOutBack from 0.6) and bobs 3u
+    if (!st._cur || st._cur.sel !== st.sel) st._cur = { sel: st.sel, t: now };
+    const p = ZA.calm ? 1 : ZA.eBack((now - st._cur.t) / 140), bob = ZA.calm ? 0 : 3 * u * ZA.breathe(now / 1000, 1.2);
+    zaCursor(F.X(106) + cur.dx - bob, cur.y, 'right', 40 * u * (0.6 + 0.4 * p), cur.a * E(0.36, 0.18));
+    zaCues(F.X(276), cur.top - 2 * u, cur.bot + 2 * u, st.sel > 0, st.sel < n - 1, u, cur.a * ZA.c01((now - st._cur.t) / 120));
+  }
+  if (n > 7) {   // the rail at x 80 (not cyan: the accent is the primary bar's)
+    const ty = F.Y(120), th = 600 * u, kh = Math.max(24 * u, th * 7 / n), ky = ty + (th - kh) * off / (n - 7);
+    zaRR(F.X(80), ty, 3 * u, th, 1.5 * u); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill();
+    zaRR(F.X(80), ky, 3 * u, kh, 1.5 * u); ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fill();
+  }
+}
+// a member card (2 × 3 under the group shot): the HOME portrait on its type's pastel, the name, the Lv. pill (O1: lvPill / lvText),
+// the type discs, the four move types as small rhombi (the team's coverage at a glance), the held item; LEAD on the lead. An empty slot
+// is a 5% card with a + (o.add: a target)
+function zaMemberCard(m, x, y, w, h, u, o = {}) {
+  zaRR(x, y, w, h, 8 * u); ctx.fillStyle = o.hov ? ZA.rowHov : m ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.05)'; ctx.fill();
+  if (!m) { if (o.add) ZI.draw(ctx, 'ph-plus', x + w / 2, y + h / 2, 24 * u, '#fff', o.hov ? 0.7 : 0.35); return; }
+  const id = toId(m.species), sp = DEX.species[id], types = (sp && sp.types) || [], ps = 64 * u, px = x + 8 * u, py = y + (h - ps) / 2;
+  zaPastel(px, py, ps, ps, types[0] || 'Normal', 4 * u);
+  const im = portrait(id); if (im && im.naturalWidth) ctx.drawImage(im, px + 2 * u, py + 2 * u, ps - 4 * u, ps - 4 * u);
+  ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px';
+  const tx = px + ps + 12 * u, rx = x + w - 10 * u;
+  ctx.font = ZA.fB(19 * u); ctx.fillStyle = '#fff'; ctx.fillText(zaFit(sp ? zaName(sp) : m.species, rx - tx), tx, y + 19 * u + u);
+  const lv = 'Lv. ' + (m.level || 50), lf = ZA.fB(13 * u), lw = zaW(lv, lf) + 12 * u, ly = y + 41 * u;
+  zaRR(tx, ly - 9 * u, lw, 18 * u, 4 * u); ctx.fillStyle = ZA.lvPill; ctx.fill();
+  ctx.font = lf; ctx.textAlign = 'center'; ctx.fillStyle = ZA.lvText; ctx.fillText(lv, tx + lw / 2, ly + u);
+  let bx = tx + lw + 6 * u + 9 * u; types.forEach(t => { zaTypeBadge(t, bx, ly, 18 * u, false); bx += 21 * u; });
+  let mx = tx + 7 * u; (m.moves || []).forEach(mid => { const mv = DEX.moves[mid]; if (mv) { zaRhombus(mv.type, mx, y + 63 * u, 7 * u, null, u); mx += 17 * u; } });
+  if (m.item) zaItemSq(m.item, rx - 12 * u, y + h - 20 * u, 26 * u, ZA.slabD, u);
+  ctx.restore();
+  if (o.lead) zaPennant(x - 4 * u, y + 4 * u, null, 18 * u, ZA.mint, 'LEAD', { u, fs: 11 * u, track: 1 / 11 });
+}
+// the team group shot in the card (R3D.teamShot, slot 'teams'): the trainer with the team in fight order on Z-A's portrait pastel, live;
+// true once drawn (the caller cut its hole). false while it loads, or once it threw (zaShotOn): the 2D stand-in shows
+function zaTeamsShot(trainer, mons, lead, x, y, w, h, r) {
+  if (!zaShotOn()) return false;
+  const ord = mons.length ? [lead, ...mons.map((_, k) => k).filter(k => k !== lead)].map(k => mons[k]) : [];
+  const tc = TYPE_COLOR[(DEX.species[toId((ord[0] || {}).species || '')] || {}).types?.[0]] || '#a8a878';
+  try { return !!R3D.teamShot('teams', { trainer: zaShotTrainer(trainer), team: ord.map(m => toId(m.species)), mirror: false, rect: { x, y, w, h }, radius: r, bg: [zaMix(ZA.pastT, tc, 0.16), zaMix(ZA.pastB, tc, 0.3)] }); }
+  catch (e) { ZA.shotErr = true; console.error('[UI] R3D.teamShot failed; the 2D stand-in shows', e); return false; }
+}
+// the shot's 2D stand-in: the pastel, the trainer's bust on the left, the team's HOME art in a row
+function zaTeamsShotFlat(trainer, mons, x, y, w, h, r, u) {
+  const tp = (DEX.species[toId((mons[0] || {}).species || '')] || {}).types?.[0] || 'Normal';
+  zaPastel(x, y, w, h, tp, r);
+  ctx.save(); zaRR(x, y, w, h, r); ctx.clip();
+  const src = trainer.cpu ? zaBustSrc(cpuAvatar(trainer.id), trainer.sprite, trainer.id) : zaBustSrc(profileAvatar());
+  if (src && !zaBust(src, x + 120 * u, y + h + 4 * u, h * 1.05, 'r')) zaBustBlank(x + 120 * u, y + h, h * 0.9);
+  const n = Math.min(6, mons.length), s = Math.min(96 * u, (w - 260 * u) / Math.max(1, n));
+  mons.slice(0, 6).forEach((m, k) => { const im = portrait(toId(m.species)); if (im && im.naturalWidth) ctx.drawImage(im, x + 240 * u + k * s, y + h - s - 18 * u, s, s); });
+  ctx.restore();
+}
+// the selected team's card (720-1440 x 120-616): the white strip (o.kicker small, the name, the count and levels at the right), the
+// slabD body holding the group shot (736-1424 x 184-424) and six member cards (2 rows of 3 at 440 and 528, 224 × 80). A selection
+// change slides the strip's words 8u along the travel and fades the member cards in, 25 ms apart. o: { name, kicker, mons, lead,
+// trainer, ghost, ghostLine, a, flat, onStrip, onMember(k), onAdd, key }
+function zaTeamPanel(F, st, o) {
+  const u = F.u, now = zaUiNow(), a = o.a, x = F.X(720) + (ZA.calm ? 0 : (1 - a) * 32 * u), y = F.Y(120), w = 720 * u, r = 14 * u, sh = 48 * u, bb = F.Y(616);
+  if (!st._card || st._card.key !== o.key) st._card = { key: o.key, t: st._card ? now : -1e9, d: st._card && st._card.sel > st.sel ? -1 : 1, sel: st.sel };
+  const ca = ZA.calm ? 1 : ZA.ease((now - st._card.t) / 120), sdx = (1 - ca) * 8 * u * st._card.d;
+  ctx.save(); ctx.globalAlpha *= a;
+  ctx.beginPath(); ctx.roundRect(x, y, w, sh, [r, r, 0, 0]); ctx.fillStyle = '#fefefe'; ctx.fill();
+  ctx.beginPath(); ctx.roundRect(x, y + sh, w, bb - y - sh, [0, 0, r, r]); ctx.fillStyle = ZA.slabD; ctx.fill();
+  // the strip
+  ctx.save(); ctx.globalAlpha *= ZA.calm ? 1 : 0.4 + 0.6 * ca; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px';
+  const mons = (o.mons || []).slice(0, 6), rt = mons.length ? `${mons.length} Pok\u00E9mon \u00B7 ${zaLvRange(mons)}` : '';
+  ctx.font = ZA.fB(17 * u); const rw = rt ? zaW(rt, ctx.font) : 0; ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(46,45,50,0.65)'; if (rt) ctx.fillText(rt, x + w - 24 * u + sdx, y + sh / 2 + u);
+  ctx.textAlign = 'left'; let tx = x + 24 * u + sdx;
+  if (o.kicker) { ctx.font = ZA.fB(17 * u); ctx.fillStyle = 'rgba(46,45,50,0.6)'; const k = zaFit(zaPk(o.kicker), 220 * u); ctx.fillText(k, tx, y + sh / 2 + u); tx += zaW(k, ctx.font) + 10 * u; }
+  ctx.font = ZA.fB(28 * u); ctx.fillStyle = ZA.inkL; ctx.fillText(zaFit(zaPk(o.name || ''), x + w - 48 * u - rw - (tx - sdx - x) - 24 * u), tx, y + sh / 2 + u);
+  ctx.restore();
+  if (o.onStrip) { const hv = overRect(x, y, w, sh); if (hv) { ctx.fillStyle = 'rgba(46,45,50,0.25)'; ctx.fillRect(x + 24 * u, y + sh - 6 * u, Math.min(w - 48 * u, 300 * u), 2 * u); } hot(x, y, w, sh, { click: o.onStrip }); }
+  // the group shot (or its stand-in; a ghost row: the pastel with the action's glyph)
+  const gx = x + 16 * u, gy = F.Y(184), gw = 688 * u, gh = 240 * u, gr = 10 * u;
+  if (o.ghost) {
+    zaPastel(gx, gy, gw, gh, 'Normal', gr); ZI.draw(ctx, o.ghost, gx + gw / 2, gy + gh / 2 - 16 * u, 64 * u, ZA.inkL, 0.4);
+    ctx.save(); ctx.font = ZA.fB(20 * u); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(46,45,50,0.6)'; ctx.fillText(zaPk(o.ghostLine || ''), gx + gw / 2, gy + gh / 2 + 44 * u); ctx.restore();
+  } else if (!o.flat && a > 0.6 && zaTeamsShot(o.trainer, mons, o.lead | 0, gx, gy, gw, gh, gr)) zaHole(gx, gy, gw, gh, gr);
+  else zaTeamsShotFlat(o.trainer, mons, gx, gy, gw, gh, gr, u);
+  // the member cards, in team order
+  for (let k = 0; k < 6; k++) {
+    const mx = gx + (k % 3) * 232 * u, my = F.Y(440 + Math.floor(k / 3) * 88), mw = 224 * u, mh = 80 * u, m = mons[k], add = !o.ghost && !m && k === mons.length && !!o.onAdd;
+    const ma = ZA.calm ? 1 : ZA.ease((now - st._card.t - 25 * k) / 140), hov = (m && o.onMember || add) && overRect(mx, my, mw, mh);
+    ctx.save(); ctx.globalAlpha *= st._card.t < 0 ? 1 : ma; zaMemberCard(m, mx, my, mw, mh, u, { lead: m && k === (o.lead | 0), hov, add }); ctx.restore();
+    if (m && o.onMember) hot(mx, my, mw, mh, { click: () => o.onMember(k) });
+    else if (add) hot(mx, my, mw, mh, { click: o.onAdd });
+  }
+  ctx.restore();
+}
+// the screen's chrome under the card: the primary bar (640-720), the description (or the message line), the prompts, Back
+function zaTeamsChrome(F, st, V, o) {
+  const u = F.u, E = V.E, ba = E(0.2, 0.24), bx = F.X(720), by = F.Y(640) + (ZA.calm ? 0 : (1 - ba) * 12 * u), bw = 720 * u, bh = 80 * u;
+  ctx.save(); ctx.globalAlpha *= ba; zaPrimaryBar(bx, by, bw, bh, o.bar, { u, glyph: o.glyph, flash: ZA.c01(1 - (zaUiNow() - (st._press || -1e9)) / 160) }); ctx.restore();
+  if (o.barFn) hot(bx, by, bw, bh, { click: o.barFn });
+}
+function zaTeamsFoot(F, st, V, o) {
+  const u = F.u, E = V.E, toast = ZT.s && performance.now() - ZT.t < 2200;
+  if (toast) zaToastDraw(); else zaDesc(o.desc, F.X(768), F.Y(754), F.X(96), F.X(1440), u, E(0.3, 0.2), E(0.3, 0.3));
+  ZA.descNow = '';
+  backButton(o.back, { label: o.backLabel || 'Back' });
+  const Ed = zaEdges(); zaPrompts(o.pairs, zaSlotR(Ed), Ed.B - 34 * u, u);
+}
+TeamsScene.zaFramed = true;
 TeamsScene.draw = function () {
+  if (zaC()) return zaTeamsDrawC.call(this);
+  zaBg('list'); const F = zaFrame(), u = F.u, st = this.st, V = zaVisit(st), E = V.E, pad = INPUT.usingPad;
+  if (st._vn !== ZA.sceneN) { st._vn = ZA.sceneN; st._on = {}; st._py = {}; st._sx = {}; st._cur = null; st._card = null; }
+  const teams = savedTeams(), items = this.items(), n = items.length; st.sel = clamp(st.sel | 0, 0, n - 1);
+  const sv = STORE.get('setup', null), inUse = clamp(((sv && sv.team) ?? SetupScene.st.team) | 0, 0, teams.length - 1), it = items[st.sel];
+  const pulse = ZA.added && ZA.added.i < teams.length ? ZA.added : null; if (ZA.added && zaUiNow() - ZA.added.t > 800) ZA.added = null;
+  ctx.save(); if (zaExit(st, u)) { ctx.restore(); return; }
+  zaTabs(F, ['My teams', 'Trainer teams'], 0, ['ph-users-three', 'ph-user'], E(0, 0.24), k => { if (k === 1) zaBGo(st, () => setScene(CopyScene), -1); });
+  const me = { sprite: avatarSprite(profileAvatar()), name: profileName() };
+  const rows = items.map((x, i) => x.team != null
+    ? { name: teams[i].name, mons: teams[i].mons, inUse: i === inUse, trash: teams.length > 1, armed: st.del === i, act: x.act,
+        icon: (ix, iy, s) => { const im = portrait(toId((teams[i].mons[zaLeadOf(i, teams[i])] || {}).species || '')); if (im && im.naturalWidth) ctx.drawImage(im, ix + 2 * u, iy + 2 * u, s - 4 * u, s - 4 * u); } }
+    : { name: x.label, ghost: x.ghost, lv: x.ghost === 'ph-shuffle' ? zaOppLv() : null, act: () => zaPress(st, x.act) });
+  zaTeamList(F, st, rows, V, { del: i => this.del(i, 'mouse'), pulse });
+  const flat = !!st.leave || E(0.06, 0.28) < 0.6, ti = it && it.team;
+  if (ti != null) {
+    const t = teams[ti], lead = zaLeadOf(ti, t);
+    zaTeamPanel(F, st, { key: 't' + ti, name: t.name, mons: t.mons, lead, trainer: me, a: E(0.06, 0.28), flat,
+      onStrip: () => { st.sel = ti; it.act(); }, onMember: k => zaMenuGo(st, () => setScene(EditScene(ti, null, k)), -1), onAdd: () => zaMenuGo(st, () => setScene(EditScene(ti, null, t.mons.length)), -1) });
+  } else if (it) zaTeamPanel(F, st, { key: 'g' + st.sel, name: it.label, ghost: it.ghost, ghostLine: it.ghost === 'ph-shuffle' ? `Lv. ${zaOppLv()}, your opponent\u2019s level` : 'Choose from the Pok\u00E9dex', mons: [], a: E(0.06, 0.28), flat });
+  zaTeamsChrome(F, st, V, ti != null ? { bar: 'Battle with this team', glyph: pad ? 'xbox_y' : 'key_f', barFn: () => zaBattleWith(st, ti) } : { bar: it ? it.bar : '', barFn: it ? () => zaPress(st, it.act) : null });
+  ctx.restore();
+  const arm = st.del >= 0 && st.del === st.sel && ti != null, ok = [pad ? 'xbox_a' : 'key_enter'];
+  let desc = it ? it.desc : '';
+  if (ti != null) { const t = teams[ti], l = zaLvList(t.mons), lo = Math.min(...l), hi = Math.max(...l); desc = `${t.mons.length} Pok\u00E9mon, ${lo === hi ? 'level ' + lo : `levels ${lo} to ${hi}`}.` + (ti === inUse ? ' Battle setup is using this team.' : ''); }
+  if (arm) desc = `${pad ? 'Press X again' : st.delBy === 'mouse' ? 'Click again' : 'Press Delete again'} to delete \u201C${zaPk(teams[ti].name)}\u201D.`;
+  const pairs = ti != null ? [[ok, 'Edit', () => it.act()], [[pad ? 'xbox_y' : 'key_f'], 'Battle', () => zaBattleWith(st, ti)]] : [[ok, 'Create', () => it && zaPress(st, it.act)]];
+  if (ti != null && teams.length > 1) pairs.push([[pad ? 'xbox_x' : 'key_delete'], 'Delete', () => this.del(ti, 'mouse')]);
+  zaTeamsFoot(F, st, V, { desc, pairs, back: arm ? () => { st.del = -1; } : () => zaTeamsLeave(this), backLabel: arm ? 'Cancel' : 'Back' });
+};
+// phones: the B.P0 list (a coral trash box on every row once there are two teams)
+function zaTeamsDrawC() {
   bgFill(); const C = zaC(), s = S(); zaHeader('TEAMS');
   const st = this.st, items = this.items(), teams = savedTeams(), w = C ? Math.min(VW - 40, 620) : Math.min(640 * s + 140, VW * 0.8), y0 = C ? 56 : Math.max(110, 130 * s);
   st.bottom = C ? 8 : 70;
@@ -4337,16 +4599,46 @@ TeamsScene.draw = function () {
   const on = st.sel < teams.length, arm = armed(st.sel) && on;
   if (arm) ZA.descNow = `${INPUT.usingPad ? 'Press X again' : st.delBy === 'mouse' ? 'Click again' : 'Press Delete again'} to delete \u201C${teams[st.sel].name}\u201D.`;
   zaToastDraw(); hint('');
-  if (!C) {   // prompts (visual-builder §3c), each a click target; Delete only while there is a team to spare
-    const E = zaEdges(), pad = INPUT.usingPad, it = items[st.sel];
-    const pairs = [[[pad ? 'xbox_a' : 'key_enter'], on ? 'Edit' : st.sel === teams.length ? 'Create' : 'Open', () => { if (it && it.act) { zaSfx('confirm'); it.act(); } }]];
-    if (on && teams.length > 1) pairs.push([[pad ? 'xbox_x' : 'key_delete'], 'Delete', () => this.del(st.sel, 'mouse')]);
-    zaPrompts(pairs, zaSlotR(E), E.B - 34 * E.u, E.u);
-  }
-  backButton(arm ? () => { st.del = -1; } : () => setScene(MenuScene), { top: C, label: arm ? 'Cancel' : 'Back' });
-};
+  backButton(arm ? () => { st.del = -1; } : () => zaTeamsLeave(this), { top: C, label: arm ? 'Cancel' : 'Back' });
+}
+
+// ---- Trainer teams (CopyScene): the second tab, on Teams' grid. Rows are the 11 trainers (their face in the icon square, the title after
+// the name); the card shows the trainer with their team; the primary bar copies it (Enter flashes it). After a copy: My teams, the copy
+// selected and its row pulsing mint. Q / E (LB / RB), Esc and the My teams tab go back. Phones keep the list (zaCopyDrawC)
 const _CopyUpd = CopyScene.update;
+function zaCopyTeam(st, i) {
+  const tr = TRAINERS[i], t = savedTeams(); t.push({ name: tr.name + ' (copy)', mons: JSON.parse(JSON.stringify(tr.team)) }); saveTeams(t);
+  TeamsScene.st.sel = t.length - 1; TeamsScene.st.del = -1; ZA.added = { i: t.length - 1, t: zaUiNow() + 150 };
+  zaToast(`Copied ${tr.name}\u2019s team.`, true);
+  if (zaC()) setScene(TeamsScene); else zaBGo(st, () => setScene(TeamsScene), 1);
+}
+CopyScene.zaFramed = true;
+CopyScene.update = function (dt) {
+  const st = this.st; if (zaC()) return _CopyUpd.call(this, dt);
+  if (st.leave) return;
+  if (INPUT.hit('TABL') || INPUT.hit('TABR')) return zaBGo(st, () => setScene(TeamsScene), 1, 'tab');
+  if (backHit()) return zaBGo(st, () => setScene(TeamsScene), 1, 'back');
+  runMenu(st, TRAINERS.map((_, i) => ({ primary: true, act: () => zaCopyTeam(st, i) })), dt);
+};
 CopyScene.draw = function () {
+  if (zaC()) return zaCopyDrawC.call(this);
+  zaBg('list'); const F = zaFrame(), u = F.u, st = this.st, V = zaVisit(st), E = V.E, pad = INPUT.usingPad;
+  if (st._vn !== ZA.sceneN) { st._vn = ZA.sceneN; st._on = {}; st._py = {}; st._sx = {}; st._cur = null; st._card = null; }
+  st.sel = clamp(st.sel | 0, 0, TRAINERS.length - 1);
+  ctx.save(); if (zaExit(st, u)) { ctx.restore(); return; }
+  zaTabs(F, ['My teams', 'Trainer teams'], 1, ['ph-users-three', 'ph-user'], E(0, 0.24), k => { if (k === 0) zaBGo(st, () => setScene(TeamsScene), 1); });
+  // the icon square holds the trainer's bust (Setup's zaBustSrc: the right face, or the silhouette where the art is somebody else's)
+  const rows = TRAINERS.map((tr, i) => ({ name: tr.name, sub: zaPk(tr.title), mons: tr.team, act: () => zaPress(st, () => zaCopyTeam(st, i)),
+    icon: (ix, iy, s) => { ctx.save(); zaRR(ix, iy, s, s, 4 * u); ctx.clip(); if (!zaBust(zaBustSrc(cpuAvatar(tr.id), tr.sprite, tr.id), ix + s / 2, iy + s * 1.12, s * 1.3, 'r')) zaBustBlank(ix + s / 2, iy + s, s * 0.9); ctx.restore(); } }));
+  zaTeamList(F, st, rows, V);
+  const tr = TRAINERS[st.sel];
+  zaTeamPanel(F, st, { key: 'c' + st.sel, kicker: tr.title, name: tr.name, mons: tr.team, lead: 0, trainer: { cpu: true, id: tr.id, sprite: tr.sprite, name: tr.name }, a: E(0.06, 0.28), flat: !!st.leave || E(0.06, 0.28) < 0.6 });
+  zaTeamsChrome(F, st, V, { bar: 'Copy to my teams', barFn: () => zaPress(st, () => zaCopyTeam(st, st.sel)) });
+  ctx.restore();
+  zaTeamsFoot(F, st, V, { desc: `Adds a copy of ${tr.name}\u2019s team to My teams. The original stays as it is.`, pairs: [[[pad ? 'xbox_a' : 'key_enter'], 'Copy', () => zaPress(st, () => zaCopyTeam(st, st.sel))]],
+    back: () => zaBGo(st, () => setScene(TeamsScene), 1, 'back') });
+};
+function zaCopyDrawC() {
   bgFill(); const C = zaC(), s = S(); zaHeader('COPY A TRAINER TEAM');
   const rh = C ? 44 : Math.max(46, 58 * s), top = C ? 56 : Math.max(110, 120 * s), per = Math.max(1, Math.floor((VH - top - (C ? 8 : 70)) / rh)), off = clamp(this.st.sel - Math.floor(per / 2), 0, Math.max(0, TRAINERS.length - per));
   const w = C ? Math.min(VW - 40, 640) : Math.min(800 * s + 100, VW * 0.8), x = VW / 2 - w / 2;
@@ -4366,63 +4658,127 @@ CopyScene.draw = function () {
 };
 
 // ================================================================ team editor ================================================================
-// One layout for every window size: party | preview + stats | fields. Phone sizes use real pixels (40px rows, 12px+ text) and scroll the
-// field list; big windows scale up. Replaces teambuilder.js's EditScene (that file is regenerated; this one is not).
+// B.P1 (docs/improve/PLAN.md UI-15; VISUAL-PLAN §4.2 Team editor; visual-builder §4; flow-audit R5, R15). EditScene(ti, back, slot):
+// back is where Back goes (Setup's "T Edit team" and Results' Change team pass SetupScene; none means Teams, with this team selected);
+// slot opens the editor on that party slot (a Teams member card). Desktop: party | card (strip, the 3D stage, stats or the move card) |
+// fields and moves, all 120 → 720 (zaEditDraw); phones keep the scrolling layout (zaEditDrawC). The team's name is typed inline in the
+// header (F2, Y, or a click on the title: a caret and a 24-character counter), never window.prompt (phones keep the prompt: their
+// keyboard comes from it). Reorders and removals keep Battle setup's lead on the same Pokémon (zaLeadMap). The mouse drags party rows
+// and move rows to reorder them (B.P3, Q15): press, lift past 6u, the others slide aside (τ 70 ms), drop
 const ZA_FIELDS = ['species', 'level', 'ability', 'item', 'nature', 'move0', 'move1', 'move2', 'move3'];
-EditScene = function (ti) {
-  const teams = savedTeams(), team = teams[ti];
+EditScene = function (ti, back = null, slot = 0) {
+  const teams = savedTeams(); ti = clamp(ti | 0, 0, teams.length - 1); const team = teams[ti];
   const save = () => { teams[ti] = team; saveTeams(teams); };
   // arm: the party slot a first X / Delete / trash click armed (ui-code #12), armBy: 'pad', 'key' or 'mouse' (how the line words it)
-  const st = { slot: 0, f: 0, col: 0, off: 0, follow: false, arm: -1, armBy: '' };
+  const st = { slot: clamp(slot | 0, 0, Math.min(5, team.mons.length)), f: 0, col: 0, off: 0, follow: false, arm: -1, armBy: '', ti, ren: null, ate: false, drag: null, _py: {}, _my: {}, _vs: {}, _on: {} };
   const disarm = () => { if (st.arm >= 0 && (st.arm !== st.slot || st.col !== 0 || !team.mons[st.arm])) st.arm = -1; };   // any move disarms
   const nope = s => { zaToast(s); zaSfx('deny'); };
+  const pitch = k => (k === 'party' ? 102 : 64) * zaFrame().u;
+  // the inline rename (flow R15): the listener types while st.ren is open; st.ate eats that frame's Enter / Esc / Backspace for update()
+  const onKey = e => {
+    if (!st.ren || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Enter') scene.renameEnd(true);
+    else if (e.key === 'Escape') scene.renameEnd(false);
+    else if (e.key === 'Backspace') { st.ren.v = st.ren.v.slice(0, -1); st.ren.t = zaUiNow(); }
+    else if (e.key.length === 1 && st.ren.v.length < 24 && (e.key !== ' ' || st.ren.v)) { st.ren.v += e.key; st.ren.t = zaUiNow(); zaSfx('move', 1, { vol: 0.12, rate: 1.4 }); }
+    else return;
+    e.preventDefault(); st.ate = true;
+  };
   // Sounds (VISUAL-PLAN §1.8, ui-code #23): each action plays its own from every path (keys, pad, mouse): reorders and value steps
   // cycle, or deny when they can't move; arming denies; removing deletes; opening a picker confirms. Focus moves tick in update()
   const scene = {
+    st, back, ti, zaFramed: true,
+    enter() { window.addEventListener('keydown', onKey); },
+    exit() { window.removeEventListener('keydown', onKey); if (st.ren) scene.renameEnd(true); st.drag = null; },
+    // Back: to where the editor was opened from (flow R5); Teams then has this team selected
+    leave() {
+      if (st.ren) scene.renameEnd(true);
+      save(); const to = back || TeamsScene; if (to === TeamsScene) { TeamsScene.st.sel = ti; TeamsScene.st.del = -1; }
+      if (zaC()) { zaSfx('back'); setScene(to); } else zaMenuGo(st, () => setScene(to), 1);
+    },
     setSpecies(slot, id) { const old = team.mons[slot]; team.mons[slot] = { ...blankSet(id), level: old?.level || 50, nature: old?.nature || 'Hardy', item: old?.item || '' }; save(); },
     save,
     set() { return team.mons[st.slot]; },
-    rename() { const name = window.prompt('Team name', team.name); if (name) { team.name = name.slice(0, 24); save(); } },
-    addMon() { team.mons.push(blankSet()); save(); st.slot = team.mons.length - 1; zaSfx('confirm'); setScene(SpeciesPicker(scene, st.slot)); },
-    partySwap(i, d) { const j = i + d, mv = team.mons; if (j < 0 || j >= mv.length || !mv[i]) return zaSfx('deny'); [mv[i], mv[j]] = [mv[j], mv[i]]; st.slot = j; save(); zaSfx('cycle'); },
+    rename() {
+      if (zaC()) { const name = window.prompt('Team name', team.name); if (name) { team.name = name.slice(0, 24); save(); } return; }
+      if (st.ren) return scene.renameEnd(true);
+      if (INPUT.usingPad && typeof zaKeyboardOpen === 'function') {   // M's on-screen keyboard, once it lands (guarded: its shape is M's)
+        try { return zaKeyboardOpen({ title: 'Team name', value: team.name, max: 24, done: v => { v = String(v || '').trim(); if (v) { team.name = v.slice(0, 24); save(); } } }); } catch (e) { console.warn('[UI] zaKeyboardOpen', e); }
+      }
+      st.ren = { v: team.name, t: zaUiNow() }; st.arm = -1; zaSfx('confirm');
+    },
+    renameEnd(ok) {
+      if (!st.ren) return; const v = st.ren.v.trim();
+      if (ok && v) { if (v !== team.name) { team.name = v.slice(0, 24); save(); } zaSfx('confirm'); } else zaSfx('back');
+      st.ren = null; st.ate = true;
+    },
+    addMon() {
+      team.mons.push(blankSet()); save(); st.slot = team.mons.length - 1; st.col = 0;
+      if (zaC()) { zaSfx('confirm'); setScene(SpeciesPicker(scene, st.slot)); } else zaBGo(st, () => setScene(SpeciesPicker(scene, st.slot)), -1, 'confirm');
+    },
+    partySwap(i, d) { const j = i + d, mv = team.mons; if (j < 0 || j >= mv.length || !mv[i]) return zaSfx('deny'); scene.partyMove(i, j); },
+    // slot i to slot j; the rows between slide past (τ 70 ms). fromY: a dropped row's offset from its new home (the drag)
+    partyMove(i, j, fromY) {
+      const mv = team.mons; if (i === j || !mv[i] || j < 0 || j >= mv.length) return;
+      const [m] = mv.splice(i, 1); mv.splice(j, 0, m); st.slot = j; st.arm = -1; save(); zaSfx('cycle');
+      zaLeadMap(ti, k => k === i ? j : (i < j && k > i && k <= j) ? k - 1 : (j < i && k >= j && k < i) ? k + 1 : k);
+      const P = pitch('party');
+      if (fromY != null) st._py[j] = fromY;
+      else for (let k = Math.min(i, j); k <= Math.max(i, j); k++) st._py[k] = (st._py[k] || 0) + (k === j ? (i - j) * P : i < j ? P : -P);
+      st._vs = {};
+    },
     // the first press arms slot i (coral, reading "Remove?"; on PC the description line says what the second press removes; phones have
     // no description line, and a toast there would cover the trash), the second removes it
     askRemove(i, by) {
-      if (team.mons.length < 2) return nope('A team needs at least one Pokemon.');
+      if (team.mons.length < 2) return nope('A team needs at least one Pok\u00E9mon.');
       if (st.arm === i) return scene.removeMon(i);
       st.arm = i; st.armBy = by; zaSfx('deny');
     },
-    removeMon(i) { if (team.mons.length < 2) return nope('A team needs at least one Pokemon.'); team.mons.splice(i, 1); st.slot = Math.min(st.slot, team.mons.length - 1); st.arm = -1; save(); zaSfx('delete'); },
-    level(d) { const set = scene.set(), lv = set.level || 50; set.level = clamp(lv + d, 1, 100); save(); zaSfx(set.level === lv ? 'deny' : 'cycle'); },
-    cycleAbility(d) { const set = scene.set(), ab = Object.values(DEX.species[toId(set.species)].abilities), i = ab.indexOf(set.ability); set.ability = ab[(i + d + ab.length) % ab.length]; save(); zaSfx('cycle'); },
-    cycleNature(d) { const set = scene.set(), ns = Object.values(DEX.natures).map(n => n.name), i = ns.indexOf(set.nature); set.nature = ns[(i + d + ns.length) % ns.length]; save(); zaSfx('cycle'); },
-    moveSwap(k, d) { const mv = scene.set().moves, j = k + d; if (j < 0 || j >= mv.length || !mv[k]) return zaSfx('deny'); [mv[k], mv[j]] = [mv[j], mv[k]]; st.f = ZA_FIELDS.indexOf('move' + j); save(); zaSfx('cycle'); },
+    removeMon(i) {
+      if (team.mons.length < 2) return nope('A team needs at least one Pok\u00E9mon.');
+      team.mons.splice(i, 1); st.slot = Math.min(st.slot, team.mons.length - 1); st.arm = -1; save(); zaSfx('delete');
+      zaLeadMap(ti, k => k === i ? null : k > i ? k - 1 : k);
+      const P = pitch('party'); for (let k = i; k < 6; k++) st._py[k] = P;   // the rows below start a pitch low and follow up
+      st._vs = {};
+    },
+    level(d) { const set = scene.set(), lv = set.level || 50; set.level = clamp(lv + d, 1, 100); save(); st._vd = Math.sign(d); zaSfx(set.level === lv ? 'deny' : 'cycle'); },
+    cycleAbility(d) { const set = scene.set(), ab = Object.values(DEX.species[toId(set.species)].abilities), i = ab.indexOf(set.ability); set.ability = ab[(i + d + ab.length) % ab.length]; save(); st._vd = Math.sign(d); zaSfx('cycle'); },
+    cycleNature(d) { const set = scene.set(), ns = Object.values(DEX.natures).map(n => n.name), i = ns.indexOf(set.nature); set.nature = ns[(i + d + ns.length) % ns.length]; save(); st._vd = Math.sign(d); zaSfx('cycle'); },
+    moveSwap(k, d) { const mv = scene.set().moves, j = k + d; if (j < 0 || j >= mv.length || !mv[k]) return zaSfx('deny'); scene.moveMove(k, j); },
+    moveMove(k, j, fromY) {
+      const mv = scene.set().moves; if (k === j || !mv[k] || j < 0 || j >= mv.length) return;
+      const [m] = mv.splice(k, 1); mv.splice(j, 0, m); st.col = 1; st.f = ZA_FIELDS.indexOf('move' + j); save(); zaSfx('cycle');
+      const P = pitch('move');
+      if (fromY != null) st._my[j] = fromY;
+      else for (let q = Math.min(k, j); q <= Math.max(k, j); q++) st._my[q] = (st._my[q] || 0) + (q === j ? (k - j) * P : k < j ? P : -P);
+    },
     open(f) {
-      const set = scene.set();
-      if (f === 'species' || f === 'item' || f.startsWith('move')) zaSfx('confirm');
-      if (f === 'species') setScene(SpeciesPicker(scene, st.slot));
-      if (f === 'item') setScene(ItemPicker(set, v => { set.item = v; save(); }, scene));
-      if (f.startsWith('move')) setScene(MovePicker(set, Math.min(+f[4], set.moves.length), v => {
-        const k = Math.min(+f[4], set.moves.length);
-        set.moves[k] = v; set.moves = set.moves.filter(Boolean); save();
-      }, scene));
+      const set = scene.set(); if (!set) return;
+      const go = mk => { if (zaC()) { zaSfx('confirm'); setScene(mk()); } else zaBGo(st, () => setScene(mk()), -1, 'confirm'); };
+      if (f === 'species') go(() => SpeciesPicker(scene, st.slot));
+      if (f === 'item') go(() => ItemPicker(set, v => { set.item = v; save(); }, scene));
+      if (f.startsWith('move')) { const k = Math.min(+f[4], set.moves.length); go(() => MovePicker(set, k, v => { set.moves[k] = v; set.moves = set.moves.filter(Boolean); save(); }, scene)); }
     },
     update() {
+      if (st.leave) return;
+      if (st.ate) { st.ate = false; return; }
+      if (st.ren) { if (okHit()) scene.renameEnd(true); else if (backHit()) scene.renameEnd(false); return; }   // the listener types; nothing else moves
       const set = scene.set(), was = st.slot + ',' + st.col + ',' + st.f, moved = () => { if (st.slot + ',' + st.col + ',' + st.f !== was) zaSfx('move'); };
       disarm();   // a click elsewhere (resolveHot runs before this) moved the selection
+      if (INPUT.hit('REN') || (st.col === 0 && INPUT.hit('Y'))) return scene.rename();
       if (st.col === 0) {
-        const n = team.mons.length + (team.mons.length < 6 ? 1 : 0);
+        const n = Math.min(6, team.mons.length + (team.mons.length < 6 ? 1 : 0));
         if (INPUT.menu === 'up') st.slot = (st.slot - 1 + n) % n;
         if (INPUT.menu === 'down') st.slot = (st.slot + 1) % n;
-        if (INPUT.menu === 'right' && set) { st.col = 1; st.follow = true; }
-        if (okHit()) { if (!set) return scene.addMon(); st.col = 1; st.follow = true; }
+        if (INPUT.menu === 'right' && set) st.col = 1;
+        if (okHit()) { if (!set) return scene.addMon(); st.col = 1; }
+        if (st.col === 1) st.follow = true;
         moved(); disarm();
         if (INPUT.hit('TABL') && set) scene.partySwap(st.slot, -1);
         if (INPUT.hit('TABR') && set) scene.partySwap(st.slot, 1);
         disarm();
         if ((INPUT.hit('X') || INPUT.hit('DEL')) && set) scene.askRemove(st.slot, INPUT.usingPad ? 'pad' : 'key');
-        if (INPUT.hit('Y') || INPUT.hit('REN')) scene.rename();
-        if (backHit()) { if (st.arm >= 0) st.arm = -1; else { save(); setScene(TeamsScene); } }   // Esc, B or a right-click disarms first
+        if (backHit()) { if (st.arm >= 0) st.arm = -1; else scene.leave(); }   // Esc, B or a right-click disarms first
         return;
       }
       if (!set) { st.col = 0; return; }
@@ -4438,14 +4794,15 @@ EditScene = function (ti) {
       if (f === 'nature' && lr) scene.cycleNature(lr);
       if (f.startsWith('move') && INPUT.hit('TABL')) scene.moveSwap(+f[4], -1);
       if (f.startsWith('move') && INPUT.hit('TABR')) scene.moveSwap(+f[4], 1);
-      if (okHit()) scene.open(f);
+      if (okHit()) { if (f === 'ability') scene.cycleAbility(1); else if (f === 'nature') scene.cycleNature(1); else if (f !== 'level') scene.open(f); }
       if (backHit()) st.col = 0;
     },
     draw() { zaEditDraw(scene, st, team); },
   };
   return scene;
 };
-function zaEditDraw(scene, st, team) {
+// phones: the B.P0 layout (one scrolling field list)
+function zaEditDrawC(scene, st, team) {
   bgFill(); const C = zaC(), pad = INPUT.usingPad, touch = zaTouch(), u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25);
   const m = C ? 8 : Math.round(24 * u), hh = C ? 44 : Math.round(66 * u), bodyY = hh + (C ? 2 : 6), bodyB = C ? VH - 6 : VH - Math.max(62, 74 * u), bodyH = bodyB - bodyY;
   const gap = C ? 8 : Math.round(16 * u), pw = C ? 150 : Math.round(290 * u), mw = C ? 176 : Math.round(330 * u), fx = m + pw + gap + mw + gap, fw = Math.min(VW - fx - m, C ? 9999 : 820 * u);
@@ -4595,6 +4952,372 @@ function zaEditDraw(scene, st, team) {
   if (maxOff > 0) { const th = bodyH, kh = Math.max(18, th * bodyH / total); zaRR(fx + fw + 3, bodyY, 3, th, 1.5); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill(); zaRR(fx + fw + 3, bodyY + (th - kh) * st.off / maxOff, 3, kh, 1.5); ctx.fillStyle = ZA.cyan; ctx.fill(); }
   zaEditFoot(scene, st, team, Math.min(bodyB, bodyY + rowsY[ZA_FIELDS.length - 1] + rh - st.off));   // the fields' foot (the last move row)
 }
+// ---- the editor, desktop (B.P1-P2: visual-builder §4c-§4d, §2.5; VISUAL-PLAN §4.2 Team editor) ----
+// Columns 96-424 | 456-856 | 888-1440, all 120 → 720. Party: six 90u slots on a 102u pitch (za_tm rows: the icon square, the LV pennant,
+// type discs, the name; the active row's three actions; LEAD on Battle setup's lead). Card: the white strip (No. + name, or the move's
+// slot glyph + name; type chips on navy), the 3D stage (400 × 302, no frame: R3D.showcase on the type's pastel, or the move preview),
+// the slabD body (stats, or the move card with za_tm's Category / Power / Cooldown footer). Fields: five 56u rows on Setup's 64u pitch
+// (values right-aligned at 1392), MOVES, four move rows (Power at 1292, Cooldown at 1372). One lime chevron, one white slab
+const ZA_STATS = [['hp', 'HP'], ['atk', 'Attack'], ['def', 'Defense'], ['spa', 'Sp. Atk'], ['spd', 'Sp. Def'], ['spe', 'Speed']];
+const ZA_NAT = { atk: 'Attack', def: 'Defense', spa: 'Sp. Atk', spd: 'Sp. Def', spe: 'Speed' };
+// za_tm's "LEVEL 8" pennant: "LV" in the wide face + the number in the body face. Returns its width
+function zaLvPen(x, y, h, lv, fill, col, u) {
+  const fa = ZA.fD(h * 0.54), fb = ZA.fB(h * 0.8), tr = h * 0.07 + 'px', aw = zaW('LV', fa, tr), bw = zaW(String(lv), fb);
+  const w = 10 * u + aw + 7 * u + bw + h * 0.36 + 8 * u;
+  zaPennant(x, y, w, h, fill, null, { u });
+  ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillStyle = col;
+  ctx.font = fa; ctx.letterSpacing = tr; ctx.fillText('LV', x + 10 * u, y + h / 2 + u);
+  ctx.font = fb; ctx.letterSpacing = '0px'; ctx.fillText(String(lv), x + 10 * u + aw + 7 * u, y + h / 2 + u);
+  ctx.restore(); ctx.letterSpacing = '0px'; return w;
+}
+// the HUD's move rhombus, flat, on zaTypeDeep (O11: the editor previews the real HUD button): a thin rim, the white type glyph from 8u
+function zaRhombus(type, x, y, hd, rim, u) {
+  const k = zaTypeKey(type) || 'normal';
+  zaDiamond(x, y, hd); ctx.fillStyle = zaTypeDeep(k); ctx.fill();
+  if (rim) { ctx.lineWidth = 1.5 * u; ctx.lineJoin = 'round'; ctx.strokeStyle = rim; ctx.stroke(); }
+  if (hd >= 8 * u) ZI.draw(ctx, 'type-' + k, x, y, hd * 1.1);
+}
+// category as a glyph disc (mainline's burst / rings / swirl), so a move row needs no 89 px pill
+const ZA_CAT = { Physical: ['ph-star-four', ZA.cat.Physical], Special: ['ph-target', ZA.cat.Special], Status: ['ph-yin-yang', ZA.cat.Status] };
+function zaCatDisc(cat, x, y, r) { const [g, c] = ZA_CAT[cat] || ZA_CAT.Status; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fillStyle = c; ctx.fill(); ZI.draw(ctx, g, x, y, r * 1.3); }
+// a held item in a small square (the sprite at whole device pixels: itemIcon, B1)
+function zaItemSq(item, cx, cy, s, fill, u) { zaRR(cx - s / 2, cy - s / 2, s, s, 4 * u); ctx.fillStyle = fill; ctx.fill(); if (item) itemIcon(item, cx, cy, s * 0.86); }
+// drawMovePreview frames itself in black (teambuilder.js); the card frames it now
+function zaMovePreview(set, id, x, y, w, h) { const rr = rrect; rrect = () => {}; try { drawMovePreview(set, id, x, y, w, h); } finally { rrect = rr; } }
+// zaTypeChip's width, before it is drawn (the strip right-aligns its chips)
+function zaTypeChipW(type, h, u) { const k = zaTypeKey(type); return k ? h + 8 * u + zaW(k.toUpperCase(), ZA.fD(Math.max(10, h * 0.42)), h * 0.05 + 'px') + 10 * u : 0; }
+// a field's value swap (§2.5): the old value leaves 12u the other way over 90 ms, the new one arrives from 12u over 120 ms. Keyed by slot +
+// field, so a party change never plays it; a picker's return does (VISUAL-PLAN §4.2 Pickers)
+function zaVsGet(st, key, v) {
+  const S = st._vs[key]; if (!S) return st._vs[key] = { v, prev: null, t: -1e9, d: 1 };
+  if (S.v !== v) { S.prev = S.v; S.v = v; S.t = zaUiNow(); S.d = st._vd || 1; st._vd = 0; }
+  return S;
+}
+// one field row, zaRow's geometry (label at +28u, the value right-aligned 20u in, carets 18u) with the value swap. o: { label, value,
+// cycle, open, dim (the value at 55%), hov }. Returns { vx (the value's left edge, or the left caret's), l, r (the carets' targets) }
+function zaEditRow(x, y, w, h, o, on, u, S) {
+  const cy = y + h / 2, geo = {}, now = zaUiNow();
+  if (on) { zaSlabPath(x, y, w, h, u); ctx.fillStyle = ZA.rowOn; ctx.fill(); } else { zaRR(x, y, w, h, 8 * u); ctx.fillStyle = o.hov ? ZA.rowHov : ZA.row; ctx.fill(); }
+  const lab = on ? ZA.inkL : '#fff', val = on ? ZA.inkT : ZA.val, car = on ? ZA.inkL : 'rgba(255,255,255,0.7)', lx = x + 28 * u, rx = x + w - 20 * u, cw = 18 * u;
+  ctx.save(); ctx.font = ZA.fB(24 * u); ctx.letterSpacing = '0px'; ctx.textBaseline = 'middle';
+  const vEnd = o.cycle ? rx - cw - 10 * u : rx - 28 * u, vmax = (w - 48 * u) * 0.6, vt = zaFit(zaPk(String(o.value)), vmax), vw = zaW(vt, ctx.font);
+  ZI.draw(ctx, 'ph-caret-right', o.cycle ? rx - cw / 2 : rx - 9 * u, cy, cw, car);
+  let vx = vEnd - vw;
+  if (o.cycle) { ZI.draw(ctx, 'ph-caret-left', vx - 10 * u - cw / 2, cy, cw, car); geo.l = [vx - 20 * u - cw, cw + 20 * u]; geo.r = [rx - cw - 10 * u, cw + 30 * u]; vx -= 10 * u + cw; }
+  ctx.save(); ctx.fillStyle = val; ctx.textAlign = 'right'; if (o.dim) ctx.globalAlpha *= 0.55;
+  const k = S && !ZA.calm ? ZA.c01((now - S.t) / 120) : 1, d = S ? S.d : 1;
+  if (k < 1 && S.prev != null) {
+    const ko = ZA.c01((now - S.t) / 90); ctx.save(); ctx.globalAlpha *= 1 - ko; ctx.fillText(zaFit(zaPk(String(S.prev)), vmax), vEnd - 12 * u * d * ko, cy + u); ctx.restore();
+    ctx.globalAlpha *= ZA.ease(k);
+  }
+  ctx.fillText(vt, vEnd + 12 * u * d * (1 - ZA.ease(k)), cy + u); ctx.restore();
+  ctx.textAlign = 'left'; ctx.fillStyle = lab; ctx.fillText(zaFit(zaPk(o.label), vx - 16 * u - lx), lx, cy + u);
+  ctx.restore(); geo.vx = o.cycle ? vx : vEnd - vw; return geo;
+}
+// the nature's effect, right-aligned to rx: ▲ the raised stat, ▼ the lowered one (up / dn on the ground, upW / dnW on the white slab)
+function zaNatureNote(nm, rx, cy, onW, u) {
+  ctx.save(); ctx.font = ZA.fB(16 * u); ctx.letterSpacing = '0px'; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+  if (!nm || !nm.plus || nm.plus === nm.minus) { ctx.fillStyle = onW ? 'rgba(46,45,50,0.6)' : 'rgba(255,255,255,0.6)'; ctx.fillText('Neutral', rx, cy + u); ctx.restore(); return; }
+  const dn = ZA_NAT[nm.minus], up = ZA_NAT[nm.plus], cu = onW ? ZA.upW : ZA.up, cd = onW ? ZA.dnW : ZA.dn, g = 12 * u; let x = rx;
+  ctx.fillStyle = cd; ctx.fillText(dn, x, cy + u); x -= zaW(dn, ctx.font) + 3 * u; ZI.draw(ctx, 'ph-caret-down', x - g / 2, cy, g, cd); x -= g + 12 * u;
+  ctx.fillStyle = cu; ctx.fillText(up, x, cy + u); x -= zaW(up, ctx.font) + 3 * u; ZI.draw(ctx, 'ph-caret-up', x - g / 2, cy, g, cu);
+  ctx.restore();
+}
+// the stats block in the card's body: heads (Stats · Base · Lv.), six rows: the label (up / dn with its caret when the nature moves it),
+// the base bar (/180, flat r 2u, its width following τ 90 ms), the real stat at this level right-aligned (HP as the arena value), counting
+// from the old value over 160 ms
+function zaStatBlock(sp, set, st, x, y, u, dt) {
+  const lv = set.level || 50, stats = calcStats(sp, lv, toId(set.nature)), nm = DEX.natures[toId(set.nature)], now = zaUiNow();
+  const an = st._an || (st._an = {}), sv = st._sv || (st._sv = {});
+  ctx.save(); ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px';
+  ctx.font = ZA.fB(14 * u); ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.textAlign = 'left';
+  ctx.fillText('Stats', x + 20 * u, y + 22 * u + u); ctx.fillText('Base', x + 124 * u, y + 22 * u + u); ctx.textAlign = 'right'; ctx.fillText('Lv. ' + lv, x + 380 * u, y + 22 * u + u);
+  ZA_STATS.forEach(([k, lab], j) => {
+    const cy = y + 52 * u + j * 32 * u, up = !!nm && nm.plus === k && nm.minus !== k, dn = !!nm && nm.minus === k && nm.plus !== k, col = up ? ZA.up : dn ? ZA.dn : '#fff';
+    const val = k === 'hp' ? Math.round(stats.hp * hpScale(lv)) : stats[k], fr = Math.min(1, sp.baseStats[k] / 180);
+    an[k] = an[k] == null || ZA.calm ? fr : an[k] + (fr - an[k]) * (1 - Math.exp(-dt / 0.09));
+    let S = sv[k]; if (!S) S = sv[k] = { v: val, from: val, t: -1e9, shown: val }; if (S.v !== val) { S.from = S.shown; S.v = val; S.t = now; }
+    S.shown = Math.round(S.from + (S.v - S.from) * (ZA.calm ? 1 : ZA.ease((now - S.t) / 160)));
+    ctx.textAlign = 'left'; ctx.font = ZA.fB(19 * u); ctx.fillStyle = col; ctx.fillText(lab, x + 20 * u, cy + u);
+    if (up || dn) ZI.draw(ctx, up ? 'ph-caret-up' : 'ph-caret-down', x + 20 * u + zaW(lab, ctx.font) + 12 * u, cy, 14 * u, col);
+    zaRR(x + 124 * u, cy - 4 * u, 192 * u, 8 * u, 2 * u); ctx.fillStyle = 'rgba(1,40,60,0.45)'; ctx.fill();
+    zaRR(x + 124 * u, cy - 4 * u, Math.max(4 * u, 192 * u * an[k]), 8 * u, 2 * u); ctx.fillStyle = up ? ZA.up : dn ? ZA.dn : 'rgba(255,255,255,0.92)'; ctx.fill();
+    ctx.textAlign = 'right'; ctx.font = ZA.fB(22 * u); ctx.fillStyle = col; ctx.fillText(String(S.shown), x + 380 * u, cy + u);
+  });
+  ctx.restore();
+}
+// the move card in the body (move focus): the style pennant, the move's own text (3 lines), za_tm's footer: Category / Power / Cooldown
+function zaMoveCard(mv, x, y, w, h, u) {
+  zaPennant(x + 20 * u, y + 12 * u, null, 22 * u, ZA.mint, archWord(mv).toUpperCase(), { u, fs: 12 * u, track: 0.1 });
+  zaWrap(mv.shortDesc || mv.desc || '', x + 20 * u, y + 50 * u, 360 * u, ZA.fBR(17 * u), 25 * u, 3, 'rgba(255,255,255,0.88)');
+  const fy = y + h - 108 * u, cols = [x + 67 * u, x + 200 * u, x + 333 * u], [cl, cc] = CAT[mv.category] || CAT.Status;
+  ctx.beginPath(); ctx.roundRect(x, fy, w, 108 * u, [0, 0, 14 * u, 14 * u]); ctx.fillStyle = 'rgba(1,40,60,0.28)'; ctx.fill();
+  ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px';
+  ctx.font = ZA.fB(15 * u); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ['Category', 'Power', 'Cooldown'].forEach((l, k) => ctx.fillText(l, cols[k], fy + 28 * u + u));
+  zaRR(cols[0] - 42 * u, fy + 58 * u, 84 * u, 24 * u, 4 * u); ctx.fillStyle = cc; ctx.fill();
+  ctx.font = ZA.fD(11 * u); ctx.letterSpacing = 0.6 * u + 'px'; ctx.fillStyle = '#fff'; ctx.fillText(cl, cols[0] + 0.3 * u, fy + 70 * u + u); ctx.letterSpacing = '0px';
+  ctx.font = ZA.fB(28 * u); ctx.fillText(mv.basePower ? String(mv.basePower) : '\u2014', cols[1], fy + 70 * u + u); ctx.fillText(moveCd(mv).toFixed(1) + ' s', cols[2], fy + 70 * u + u);
+  ctx.restore();
+}
+// a mouse drag in progress (B.P3, Q15): past 6u the row lifts and follows the pointer; the target slot is where it would land; on release
+// it drops there (a reorder), or, never lifted, a move row opens its picker (the click). st.drag = { kind: 'party' | 'move', i, y0, on, to, dy, open }
+function zaEditDrag(scene, st, team, u) {
+  const D = st.drag; if (!D) return;
+  const isP = D.kind === 'party', set = scene.set(), n = isP ? team.mons.length : (set ? set.moves.length : 0), P = (isP ? 102 : 64) * u;
+  if (MOUSE.down && !INPUT.usingPad) {
+    const dy = MOUSE.y - D.y0;
+    if (!D.on && n > 1 && D.i < n && Math.abs(dy) > 6 * u) { D.on = true; st.arm = -1; zaSfx('move'); }
+    if (D.on) {
+      D.dy = clamp(dy, -D.i * P - 10 * u, (n - 1 - D.i) * P + 10 * u); D.to = clamp(Math.round(D.i + D.dy / P), 0, n - 1);
+      if (D.to !== (D.last ?? D.i)) zaSfx('move', 1, { vol: 0.15 }); D.last = D.to;
+    }
+    return;
+  }
+  st.drag = null;
+  if (D.on) {
+    const fromY = D.dy - (D.to - D.i) * P;
+    if (D.to !== D.i) { if (isP) scene.partyMove(D.i, D.to, fromY); else scene.moveMove(D.i, D.to, fromY); } else (isP ? st._py : st._my)[D.i] = fromY;
+    st._dg = {};
+  } else if (D.open) scene.open(D.open);
+}
+// the room the other rows make while one is dragged (τ 70 ms)
+function zaDragOff(st, kind, k, P, dt) {
+  const D = st.drag, g = st._dg || (st._dg = {}), key = kind + k; let want = 0;
+  if (D && D.on && D.kind === kind && k !== D.i) { if (D.i < D.to && k > D.i && k <= D.to) want = -P; else if (D.to < D.i && k >= D.to && k < D.i) want = P; }
+  const c = g[key] ?? 0; return g[key] = ZA.calm ? want : Math.abs(want - c) < 0.3 ? want : c + (want - c) * (1 - Math.exp(-dt / 0.07));
+}
+// one party row (§4c): states per §2.4 (active: the white slab, coral when armed; lit: the selection while the focus is in the fields;
+// hover; idle), the icon square, LEAD, the LV pennant, type discs, the name; the held item in a fixed square (hidden on the active row,
+// where the Item field shows it and its place takes the actions: trash, ▲, ▼, always the three, the blocked ones at 20%)
+function zaPartyRow(scene, st, team, i, x, y, w, h, u, o) {
+  const m = team.mons[i], nM = team.mons.length, sel = i === st.slot, active = (sel && st.col === 0) || o.lifted, lit = sel && st.col === 1 && !o.lifted;
+  const armed = active && st.arm === i && !!m, hov = !sel && !st.drag && overRect(x, y, w, h);
+  if (i > nM || (i === nM && nM >= 6)) { zaRR(x, y, w, h, 8 * u); ctx.fillStyle = ZA.empty; ctx.fill(); return; }
+  if (active) { zaSlabPath(x, y, w, h, u); ctx.fillStyle = armed ? ZA.foe : ZA.rowOn; ctx.fill(); }
+  else if (lit) { zaRR(x, y, w, h, 8 * u); const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, ZA.litA); g.addColorStop(1, ZA.litB); ctx.save(); ctx.globalAlpha *= 0.92; ctx.fillStyle = g; ctx.fill(); ctx.restore(); }
+  else { zaRR(x, y, w, h, 8 * u); ctx.fillStyle = hov ? ZA.rowHov : m ? ZA.row : ZA.ghost; ctx.fill(); }
+  const W = active && !armed, ink = W ? ZA.inkL : '#fff', qx = x + 16 * u, qy = y + 12 * u, qs = 66 * u, tx = x + 96 * u;
+  zaRR(qx, qy, qs, qs, 4 * u); ctx.fillStyle = !m ? (W ? ZA.sqW : 'rgba(255,255,255,0.08)') : W ? ZA.sqW : lit || armed ? 'rgba(255,255,255,0.22)' : ZA.slabD; ctx.fill();
+  ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px';
+  if (!m) {   // Add Pokémon
+    ZI.draw(ctx, 'ph-plus', qx + qs / 2, qy + qs / 2, 26 * u, ink);
+    ctx.font = ZA.fB(24 * u); ctx.fillStyle = W ? ZA.inkL : 'rgba(255,255,255,0.75)'; ctx.fillText('Add Pok\u00E9mon', tx, y + 45 * u + u); ctx.restore();
+    if (!o.lifted) hot(x, y, w, h, { click: () => { st.slot = i; st.col = 0; scene.addMon(); } });
+    return;
+  }
+  const sp = DEX.species[toId(m.species)] || { name: m.species, types: [] }, im = portrait(toId(m.species));
+  if (im && im.naturalWidth) ctx.drawImage(im, qx + 3 * u, qy + 3 * u, 60 * u, 60 * u);
+  if (armed) { ctx.font = ZA.fB(24 * u); ctx.fillStyle = '#fff'; ctx.fillText(zaFit(`Remove ${zaName(sp)}?`, x + w - 84 * u - tx), tx, y + 45 * u + u); }
+  else {
+    const pw = zaLvPen(tx, y + 16 * u, 24 * u, String(m.level || 50), W ? ZA.mint : lit ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.16)', W ? ZA.penInk : '#fff', u);
+    let bx = tx + pw + 14 * u + 10 * u; (sp.types || []).forEach(t => { zaTypeBadge(t, bx, y + 28 * u, 20 * u, false); bx += 24 * u; });
+    ctx.font = ZA.fB(26 * u); ctx.fillStyle = ink; ctx.fillText(zaFit(zaName(sp), x + w - (active ? 88 : 56) * u - tx), tx, y + 64 * u + u);
+    if (!active && m.item) zaItemSq(m.item, x + w - 31 * u, y + 45 * u, 30 * u, lit ? 'rgba(255,255,255,0.2)' : ZA.slabD, u);
+  }
+  ctx.restore();
+  if (o.lead && !armed) zaPennant(x + 10 * u, y + 6 * u, null, 20 * u, ZA.mint, 'LEAD', { u, fs: 12 * u, track: 1 / 12 });
+  if (o.lifted) return;
+  hot(x, y, w, h, { click: () => { if (st.slot !== i || st.col !== 0) zaSfx('move'); st.slot = i; st.col = 0; st.drag = { kind: 'party', i, y0: MOUSE.y, on: false, to: i, dy: 0 }; } });
+  if (active && !(st.drag && st.drag.on)) {
+    const acts = [['ph-trash', x + w - 28 * u, y + 28 * u, true, () => scene.askRemove(i, 'mouse')], ['ph-caret-up', x + w - 60 * u, y + 64 * u, i > 0, () => scene.partySwap(i, -1)], ['ph-caret-down', x + w - 28 * u, y + 64 * u, i < nM - 1, () => scene.partySwap(i, 1)]];
+    for (const [g, cx, cy, en, fn] of acts) {
+      const hv = en && overRect(cx - 16 * u, cy - 18 * u, 32 * u, 36 * u);
+      if (hv) { ctx.beginPath(); ctx.arc(cx, cy, 16 * u, 0, 6.283); ctx.fillStyle = armed ? 'rgba(255,255,255,0.18)' : 'rgba(46,45,50,0.10)'; ctx.fill(); }
+      ZI.draw(ctx, g, cx, cy, 20 * u, armed ? '#fff' : hv && g === 'ph-trash' ? ZA.foe : ZA.inkL, !en ? 0.2 : hv || armed ? 1 : 0.7);
+      if (en) hot(cx - 16 * u, cy - 18 * u, 32 * u, 36 * u, { click: fn }); else zaBlock(cx - 16 * u, cy - 18 * u, 32 * u, 36 * u);
+    }
+  }
+}
+// one move row (§4c): the slot's glyph in a 30u box, the HUD rhombus, the name over its style, the category disc, Power and Cooldown
+// right-aligned in fixed columns; reorder carets on the focused or hovered row. The next free slot reads Add move; the rest are outlines
+function zaMoveRow(scene, st, set, j, x, y, w, h, u, o) {
+  const id = set.moves[j], mv = id && DEX.moves[id], n = set.moves.length, cy = y + h / 2, on = o.on || o.lifted, hov = !on && !st.drag && overRect(x, y, w, h), W = on;
+  if (!o.lifted) hot(x, y, w, h, { hover: () => { if (!o.touch && !st.drag) o.focus(); }, click: () => { o.focus(); st.drag = { kind: 'move', i: j, y0: MOUSE.y, on: false, to: j, dy: 0, open: 'move' + Math.min(j, n) }; } });
+  if (W) { zaSlabPath(x, y, w, h, u); ctx.fillStyle = ZA.rowOn; ctx.fill(); }
+  else { zaRR(x, y, w, h, 8 * u); ctx.fillStyle = hov ? ZA.rowHov : mv ? ZA.row : j === n ? ZA.ghost : ZA.empty; ctx.fill(); }
+  const gl = (o.pad || o.touch) ? PAD_ICONS[j] : PC_ICONS[j], gs = 30 * u, gw = iconW(gl, gs) || gs;
+  ctx.save(); ctx.globalAlpha *= mv ? 1 : j === n ? 0.4 : 0.25; icon(gl, x + 20 * u + (gs - gw) / 2, cy, gs, 'left'); ctx.restore();
+  const rx = x + 76 * u;
+  ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px';
+  if (!mv) {
+    zaDiamond(rx, cy, 16 * u); ctx.lineWidth = 1.5 * u; ctx.lineJoin = 'round'; ctx.strokeStyle = W ? 'rgba(46,45,50,0.35)' : j === n ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.2)'; ctx.stroke();
+    if (j === n) { ZI.draw(ctx, 'ph-plus', rx, cy, 14 * u, W ? ZA.inkL : '#fff', 0.7); ctx.font = ZA.fB(22 * u); ctx.fillStyle = W ? ZA.inkL : 'rgba(255,255,255,0.7)'; ctx.fillText('Add move', x + 104 * u, cy + u); }
+  } else {
+    zaRhombus(mv.type, rx, cy, 16 * u, W ? 'rgba(46,45,50,0.25)' : 'rgba(255,255,255,0.85)', u);
+    ctx.font = ZA.fB(24 * u); ctx.fillStyle = W ? ZA.inkL : '#fff'; ctx.fillText(zaFit(mv.name, 186 * u), x + 104 * u, cy - 8 * u + u);
+    ctx.font = ZA.fBR(15 * u); ctx.fillStyle = W ? '#5d5c62' : 'rgba(255,255,255,0.65)'; ctx.fillText(zaFit(archWord(mv), 186 * u), x + 104 * u, cy + 14 * u + u);
+    zaCatDisc(mv.category, x + 318 * u, cy, 11 * u);
+    ctx.font = ZA.fB(24 * u); ctx.textAlign = 'right'; ctx.fillStyle = W ? ZA.inkT : '#fff';
+    ctx.fillText(mv.basePower ? String(mv.basePower) : '\u2014', x + 404 * u, cy + u); ctx.fillText(moveCd(mv).toFixed(1) + ' s', x + 484 * u, cy + u);
+  }
+  ctx.restore();
+  if (mv && (on || hov) && !o.lifted && !(st.drag && st.drag.on)) {
+    for (const [d, g, cx] of [[-1, 'ph-caret-up', x + 510 * u], [1, 'ph-caret-down', x + 536 * u]]) {
+      const en = j + d >= 0 && j + d < n, hv = en && overRect(cx - 13 * u, cy - 22 * u, 26 * u, 44 * u);
+      ZI.draw(ctx, g, cx, cy, 18 * u, W ? ZA.inkL : '#fff', en ? (hv ? 1 : 0.7) : 0.2);
+      if (en) hot(cx - 13 * u, cy - 22 * u, 26 * u, 44 * u, { click: () => { o.focus(); scene.moveSwap(j, d); } }); else zaBlock(cx - 13 * u, cy - 22 * u, 26 * u, 44 * u);
+    }
+  }
+}
+function zaEditDraw(scene, st, team) {
+  if (zaC()) return zaEditDrawC(scene, st, team);
+  zaBg('list'); const F = zaFrame(), u = F.u, V = zaVisit(st), E = V.E, now = V.now, dt = zaDt(), pad = INPUT.usingPad, touch = zaTouch();
+  if (st._vn !== ZA.sceneN) { st._vn = ZA.sceneN; st._py = {}; st._my = {}; st._dg = {}; st._cur = null; st._ch = null; st.drag = null; st._bf = null; }
+  zaEditDrag(scene, st, team, u);
+  const set = scene.set(), sp = set && DEX.species[toId(set.species)], f = ZA_FIELDS[st.f], foc = st.col === 1 && !!set, nM = team.mons.length;
+  const mk = foc && f.startsWith('move') ? +f[4] : -1, mvId = mk >= 0 ? set.moves[mk] : null, mv = mvId ? DEX.moves[mvId] : null, leadI = zaLeadOf(st.ti, team), D = st.drag && st.drag.on ? st.drag : null;
+  // (1) the 3D first: the stage clears its own rect on this canvas, so the 2D goes on after it and around it. While the card is still
+  // coming in (alpha < 0.6) or the screen is leaving, the 2D stand-in shows instead (the 3D cannot fade: §2.5)
+  const ca = E(0.06, 0.28), sx = F.X(456), sy = F.Y(168) + (ZA.calm ? 0 : (1 - ca) * 16 * u), sw = 400 * u, sh = 302 * u, live = !!window.R3D && !st.leave && ca > 0.6;
+  let d3 = false;
+  if (sp && live) { if (mv) { zaMovePreview(set, mvId, sx, sy, sw, sh); d3 = true; } else d3 = zaShowcase(sp.id, sp.types[0], sx, sy, sw, sh) !== false; }
+  ctx.save(); if (zaExit(st, u)) { ctx.restore(); return; }
+  if (!d3) {
+    ctx.save(); ctx.globalAlpha *= ca;
+    if (mv) { const g = ctx.createLinearGradient(0, sy, 0, sy + sh); g.addColorStop(0, '#1f6f99'); g.addColorStop(1, '#0c2d4e'); ctx.fillStyle = g; ctx.fillRect(sx, sy, sw, sh); }
+    else zaPastel(sx, sy, sw, sh, sp ? sp.types[0] : 'Normal', 0);
+    if (sp && !mv) { const im = portrait(sp.id), s2 = 220 * u; if (im && im.naturalWidth) ctx.drawImage(im, sx + (sw - s2) / 2, sy + (sh - s2) / 2, s2, s2); }
+    if (!set) {
+      ZI.draw(ctx, 'ph-plus', sx + sw / 2, sy + sh / 2 - 18 * u, 64 * u, ZA.inkL, 0.4);
+      ctx.font = ZA.fB(20 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(46,45,50,0.6)'; ctx.fillText('Choose from the Pok\u00E9dex', sx + sw / 2, sy + sh / 2 + 42 * u);
+    }
+    ctx.restore();
+  }
+  // (2) the header: the team's name (the kit header), a pencil; typed inline while st.ren is open, with a caret and the 24-character count
+  {
+    const ha = E(0, 0.2), title = st.ren ? st.ren.v : team.name, hx = F.X(96), hy = F.Y(55), tw = title ? zaW(zaPk(String(title)).toUpperCase(), ZA.fD(30 * u), 3.6 * u + 'px') : 0;
+    ctx.save(); ctx.globalAlpha *= ha; if (!ZA.calm) ctx.translate(-(1 - ha) * 16 * u, 0);
+    zaHeader(title || ' ', undefined, 'users-three');
+    if (st.ren) {
+      if (ZA.calm || Math.floor((now - st.ren.t) / 530) % 2 === 0) { ctx.fillStyle = '#fff'; ctx.fillRect(hx + tw + 2 * u, hy - 16 * u, 3 * u, 32 * u); }
+      zaPennant(hx + tw + 20 * u, hy - 12 * u, null, 24 * u, ZA.mint, `${title.length}/24`, { u, fs: 13 * u });
+    } else {
+      const hr = [hx - 48 * u, hy - 24 * u, tw + 48 * u + 48 * u, 48 * u], hv = overRect(...hr);
+      ZI.draw(ctx, 'ph-pencil-simple', hx + tw + 16 * u + 10 * u, hy, 20 * u, '#fff', hv ? 1 : 0.6);
+      if (hv) { ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.fillRect(hx, hy + 20 * u, tw, 2 * u); }
+      hot(...hr, { click: () => scene.rename() });
+    }
+    ctx.restore();
+  }
+  // (3) the party
+  const PX = F.X(96), PW = 328 * u, PH = 90 * u, PP = 102 * u;
+  const prow = i => { const p = st._py[i] = Math.abs(st._py[i] || 0) < 0.3 ? 0 : (st._py[i] || 0) * Math.exp(-dt / 0.07); return F.Y(120) + i * PP + p + zaDragOff(st, 'party', i, PP, dt); };
+  const pys = [];
+  for (let i = 0; i < 6; i++) {
+    const a = E(0.04 + i * 0.04, 0.24), dx = ZA.calm ? 0 : -(1 - a) * 32 * u, y = pys[i] = prow(i);
+    if (D && D.kind === 'party' && D.i === i) continue;   // drawn last, on top
+    ctx.save(); ctx.globalAlpha *= a; zaPartyRow(scene, st, team, i, PX + dx, y, PW, PH, u, { lead: i === leadI }); ctx.restore();
+  }
+  // (4) the card: the white strip, the body (stats or the move card)
+  {
+    ctx.save(); ctx.globalAlpha *= ca;
+    const stripY = sy - 48 * u, cyS = stripY + 24 * u, bodyY = sy + sh;
+    ctx.beginPath(); ctx.roundRect(sx, stripY, sw, 48 * u, [14 * u, 14 * u, 0, 0]); ctx.fillStyle = '#fefefe'; ctx.fill();
+    ctx.beginPath(); ctx.roundRect(sx, bodyY, sw, 250 * u, [0, 0, 14 * u, 14 * u]); ctx.fillStyle = ZA.slabD; ctx.fill();
+    const ck = !set ? 'e' + st.slot : mk >= 0 ? 'm' + mk + (mvId || '') : 'p' + st.slot + set.species, cn = st.slot * 10 + mk + 1;
+    if (!st._ch || st._ch.k !== ck) st._ch = { k: ck, t: st._ch ? now : -1e9, d: st._ch && st._ch.n > cn ? -1 : 1, n: cn };
+    const age = now - st._ch.t, sdx = ZA.calm ? 0 : (1 - ZA.ease(age / 120)) * 10 * u * st._ch.d;
+    ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px';
+    const types = mv ? [mv.type] : sp ? sp.types : []; let rx = sx + sw - 20 * u;
+    for (let k = types.length - 1; k >= 0; k--) {   // right-aligned to 836; they pop 0.8 → 1 (easeOutBack 160 ms, 40 ms apart)
+      const w2 = zaTypeChipW(types[k], 26 * u, u), p = ZA.calm || st._ch.t < 0 ? 1 : ZA.eBack(ZA.c01((age - 40 * k) / 160), 1.4), s = 0.8 + 0.2 * p; rx -= w2;
+      ctx.save(); ctx.translate(rx + w2 / 2, cyS); ctx.scale(s, s); ctx.translate(-(rx + w2 / 2), -cyS); zaTypeChip(types[k], rx, cyS - 13 * u, 26 * u, u); ctx.restore(); rx -= 6 * u;
+    }
+    let tx = sx + 20 * u + sdx;
+    if (!set) { ctx.font = ZA.fB(28 * u); ctx.fillStyle = ZA.inkL; ctx.fillText('Add a Pok\u00E9mon', tx, cyS + u); }
+    else if (mk >= 0) {
+      tx += icon((pad || touch) ? PAD_ICONS[mk] : PC_ICONS[mk], tx, cyS, 24 * u, 'left') + 10 * u;
+      ctx.font = ZA.fB(28 * u); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = ZA.inkL; ctx.fillText(zaFit(mv ? mv.name : 'Add a move', rx - 4 * u - tx), tx, cyS + u);
+    } else {
+      ctx.font = ZA.fB(17 * u); ctx.fillStyle = 'rgba(46,45,50,0.6)'; const no = 'No. ' + String(sp.num).padStart(3, '0'); ctx.fillText(no, tx, cyS + u); tx += zaW(no, ctx.font) + 10 * u;
+      ctx.font = ZA.fB(28 * u); ctx.fillStyle = ZA.inkL; ctx.fillText(zaFit(zaName(sp), rx - 4 * u - tx), tx, cyS + u);
+    }
+    ctx.restore();
+    const bw = mv ? 1 : 0; st._bf = st._bf == null || ZA.calm ? bw : st._bf + (bw - st._bf) * (1 - Math.exp(-dt / 0.05));   // stats ↔ move card, ~140 ms
+    if (set && st._bf < 0.99) { ctx.save(); ctx.globalAlpha *= 1 - st._bf; zaStatBlock(sp, set, st, sx, bodyY, u, dt); ctx.restore(); }
+    if (mv && st._bf > 0.01) { ctx.save(); ctx.globalAlpha *= st._bf; zaMoveCard(mv, sx, bodyY, sw, 250 * u, u); ctx.restore(); }
+    ctx.restore();
+  }
+  // (5) the fields and the moves
+  const FX = F.X(888), FW = 552 * u, FH = 56 * u, nm = set && DEX.natures[toId(set.nature)];
+  const big = fn => fn === 'level' && (KEYS.ShiftLeft || KEYS.ShiftRight) ? 10 : 1;
+  const focus = i => { st.col = 1; st.f = i; };
+  const fields = set ? [
+    { fn: 'species', label: 'Species', value: zaName(sp), open: true },
+    { fn: 'level', label: 'Level', value: String(set.level || 50), cycle: d => scene.level(d) },
+    { fn: 'ability', label: 'Ability', value: set.ability, cycle: d => scene.cycleAbility(d), dim: !ABILITY_WORKS(toId(set.ability)) },
+    { fn: 'item', label: 'Item', value: set.item || 'None', open: true, dim: !!set.item && !ITEM_WORKS(toId(set.item)) },
+    { fn: 'nature', label: 'Nature', value: set.nature, cycle: d => scene.cycleNature(d) },
+  ] : [];
+  const fys = [];
+  for (let i = 0; i < 5; i++) {
+    const a = E(0.08 + i * 0.03, 0.28), dx = ZA.calm ? 0 : (1 - a) * 32 * u, y = fys[i] = F.Y(120 + i * 64), x = FX + dx, on = foc && st.f === i;
+    ctx.save(); ctx.globalAlpha *= a;
+    if (!set) { zaRR(x, y, FW, FH, 8 * u); ctx.fillStyle = ZA.empty; ctx.fill(); ctx.restore(); continue; }
+    const it = fields[i], S = zaVsGet(st, st.slot + '|' + it.fn, it.value), geo = zaEditRow(x, y, FW, FH, { ...it, hov: !on && overRect(x, y, FW, FH) }, on, u, S);
+    if (it.fn === 'item' && set.item) zaItemSq(set.item, geo.vx - 25 * u, y + FH / 2, 30 * u, on ? ZA.sqW : ZA.slabD, u);
+    if (it.fn === 'nature') zaNatureNote(nm, geo.vx - 14 * u, y + FH / 2, on, u);
+    ctx.restore();
+    const wheel = d => { if (!it.cycle || now - (st._whT || 0) < 90) return; st._whT = now; focus(i); it.cycle((it.fn === 'level' ? -1 : 1) * Math.sign(d) * big(it.fn)); };
+    hot(x, y, FW, FH, { hover: () => { if (!touch) focus(i); }, click: () => { focus(i); if (it.open) scene.open(it.fn); else it.cycle(big(it.fn)); }, wheel });
+    if (geo.l && a > 0.98) {
+      hot(geo.l[0], y, geo.l[1], FH, { hover: () => { if (!touch) focus(i); }, click: () => { focus(i); it.cycle(-big(it.fn)); }, wheel });
+      hot(geo.r[0], y, geo.r[1], FH, { hover: () => { if (!touch) focus(i); }, click: () => { focus(i); it.cycle(big(it.fn)); }, wheel });
+    }
+  }
+  if (set) {   // MOVES and its column heads
+    ctx.save(); ctx.globalAlpha *= E(0.2, 0.24); ctx.textBaseline = 'middle';
+    ctx.font = ZA.fD(13 * u); ctx.letterSpacing = 1.5 * u + 'px'; ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fillText('MOVES', F.X(896), F.Y(452) + u);
+    ctx.font = ZA.fB(14 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillText('Power', F.X(1292), F.Y(452) + u); ctx.fillText('Cooldown', F.X(1372), F.Y(452) + u);
+    ctx.restore();
+  }
+  const MP = 64 * u, mrow = j => { const p = st._my[j] = Math.abs(st._my[j] || 0) < 0.3 ? 0 : (st._my[j] || 0) * Math.exp(-dt / 0.07); return F.Y(472) + j * MP + p + zaDragOff(st, 'move', j, MP, dt); };
+  const mys = [];
+  for (let j = 0; j < 4; j++) {
+    const fi = 5 + j, a = E(0.08 + fi * 0.03, 0.28), dx = ZA.calm ? 0 : (1 - a) * 32 * u, y = mys[j] = mrow(j), on = foc && st.f === fi;
+    if (D && D.kind === 'move' && D.i === j) continue;
+    ctx.save(); ctx.globalAlpha *= a;
+    if (!set) { zaRR(FX + dx, y, FW, FH, 8 * u); ctx.fillStyle = ZA.empty; ctx.fill(); }
+    else zaMoveRow(scene, st, set, j, FX + dx, y, FW, FH, u, { on, pad, touch, focus: () => focus(fi) });
+    ctx.restore();
+  }
+  // the lifted row, on top: a flat offset shadow (no blur), 4u up, following the pointer
+  if (D) {
+    const isP = D.kind === 'party', x = isP ? PX : FX, w = isP ? PW : FW, h = isP ? PH : FH, y = (isP ? F.Y(120) + D.i * PP : F.Y(472) + D.i * MP) + D.dy - 4 * u;
+    ctx.save(); zaRR(x + 4 * u, y + 10 * u, w, h, 8 * u); ctx.fillStyle = 'rgba(1,22,51,0.22)'; ctx.fill();
+    if (isP) zaPartyRow(scene, st, team, D.i, x, y, w, h, u, { lead: D.i === leadI, lifted: true }); else zaMoveRow(scene, st, set, D.i, x, y, w, h, u, { lifted: true, pad, touch, focus: () => {} });
+    ctx.restore();
+  }
+  // (6) one lime chevron: at the active party row (tip x 106) or the focused field (x 898); it pops on a change (140 ms) and bobs 3u
+  {
+    const inP = st.col === 0 || !set, cx = F.X(inP ? 106 : 898), lift = D && ((inP && D.kind === 'party' && D.i === st.slot) || (!inP && D.kind === 'move' && st.f === 5 + D.i));
+    const cy = lift ? (inP ? F.Y(120) + D.i * PP : F.Y(472) + D.i * MP) + D.dy - 4 * u + (inP ? PH : FH) / 2 : inP ? pys[st.slot] + PH / 2 : (st.f < 5 ? fys[st.f] : mys[st.f - 5]) + FH / 2;
+    const ck = st.col + '|' + st.slot + '|' + st.f; if (!st._cur || st._cur.k !== ck) st._cur = { k: ck, t: now };
+    const p = ZA.calm ? 1 : ZA.eBack((now - st._cur.t) / 140), bob = ZA.calm ? 0 : 3 * u * ZA.breathe(now / 1000, 1.2);
+    if (cy != null && !Number.isNaN(cy)) zaCursor(cx - bob, cy, 'right', 40 * u * (0.6 + 0.4 * p), E(0.36, 0.18));
+  }
+  ctx.restore();
+  // (7) the description (or the message line, or the armed line), the prompts, Back
+  const armed = st.arm >= 0 && st.arm === st.slot && st.col === 0 && !!team.mons[st.arm];
+  let desc = '';
+  if (st.ren) desc = 'Name this team: up to 24 characters.';
+  else if (armed) desc = zaArmLine(st, team);
+  else if (!set) desc = 'Add a Pok\u00E9mon to this team from the Pok\u00E9dex.';
+  else if (st.col === 0) desc = 'The Pok\u00E9mon marked Lead goes out first.';
+  else if (f === 'species') desc = 'Change this Pok\u00E9mon. Its level, nature and item stay.';
+  else if (f === 'level') desc = 'Level 1 to 100. Higher levels raise every stat.';
+  else if (f === 'ability') { const ab = DEX.abilities[toId(set.ability)]; desc = [(ab && (ab.shortDesc || ab.desc)) || set.ability, ABILITY_WORKS(toId(set.ability)) ? '' : 'Not active in PokeArena yet.']; }
+  else if (f === 'item') { const itm = set.item && DEX.items[toId(set.item)]; desc = !set.item ? 'No held item.' : [(itm && itm.shortDesc) || set.item, ITEM_WORKS(toId(set.item)) ? '' : 'Not active in PokeArena yet.']; }
+  else if (f === 'nature') desc = nm && nm.plus && nm.plus !== nm.minus ? `Raises ${ZA_NAT[nm.plus]}, lowers ${ZA_NAT[nm.minus]}.` : 'No stat changes.';
+  else if (mv) desc = (ARCH_INFO[archetype(mv)] || [])[1] || '';
+  else desc = 'Pick a move for this slot.';
+  if (ZT.s && performance.now() - ZT.t < 2200) zaToastDraw(); else zaDesc(desc, F.X(768), F.Y(754), F.X(96), F.X(1440), u, E(0.3, 0.2), E(0.3, 0.3));
+  ZA.descNow = '';
+  if (st.ren) hot(0, 0, VW, VH, { click: () => scene.renameEnd(true) });   // a click anywhere but Back and the prompts keeps the name
+  backButton(st.ren ? () => scene.renameEnd(false) : armed ? () => { st.arm = -1; } : () => scene.leave(), { label: st.ren || armed ? 'Cancel' : 'Back' });
+  const Ed = zaEdges(); zaPrompts(st.ren ? [[[pad ? 'xbox_a' : 'key_enter'], 'Save', () => scene.renameEnd(true)]] : zaEditPairs(scene, st, team), zaSlotR(Ed), Ed.B - 34 * u, u);
+}
+
 // (zaWrap moved up into the kit, K1.1: the same call, measured in the face it draws with, the last line ellipsized)
 
 // ================================================================ pickers: species grid, searchable lists (moves, items) ================================================================
@@ -4620,27 +5343,66 @@ function zaScrollRail(x, y, h, off, vis, total, onJump) {
   zaRR(x, y, 4, h, 2); ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fill(); zaRR(x, ky, 4, kh, 2); ctx.fillStyle = ZA.cyan; ctx.fill();
   hot(x - 14, y, 32, h, { click: () => onJump(clamp(Math.round((MOUSE.y - y - kh / 2) / (h - kh) * (total - vis)), 0, total - vis)) });
 }
+// B.P3 pickers pass (VISUAL-PLAN §4.2 Pickers, §7; reviewed against za_tm.jpg): on the desktop the three pickers take Teams' grammar on the
+// design frame: the kit header, a search row (and the species grid's generation chips, the lists' filter) at y 120, za_tm rows or tiles
+// (idle 10%, the selected one the white slab with the lime chevron), the detail card on the right (the white strip, its picture, the slabD
+// body), the description at 754, glyph + verb prompts and Back at 830. Page jumps: PageUp / PageDown or LB / RB, Home / End. Choosing goes
+// back to the editor with the Back entrance, where the changed field plays its value swap. Phones keep their layouts
+function zaSearchRow(x, y, w, h, q, ph, u) {
+  zaRR(x, y, w, h, 8 * u); ctx.fillStyle = q ? 'rgba(255,255,255,0.18)' : ZA.slabD; ctx.fill();
+  ZI.draw(ctx, 'ph-magnifying-glass', x + 26 * u, y + h / 2, 22 * u, '#fff', q ? 1 : 0.7);
+  ctx.save(); ctx.font = ZA.fB(22 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  if (q) {
+    const t = zaFit(q, w - 72 * u); ctx.fillStyle = '#fff'; ctx.fillText(t, x + 50 * u, y + h / 2 + u);
+    if (ZA.calm || Math.floor(zaUiNow() / 530) % 2 === 0) ctx.fillRect(x + 52 * u + zaW(t, ctx.font), y + h / 2 - 12 * u, 2 * u, 24 * u);
+    ctx.fillStyle = ZA.cue; ctx.fillRect(x + 8 * u, y + h - 3 * u, w - 16 * u, 3 * u);
+  } else { ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillText(zaFit(ph, w - 72 * u), x + 50 * u, y + h / 2 + u); }
+  ctx.restore();
+  hot(x, y, w, h, { field: true });   // touch.js: a tap opens the phone keyboard
+}
+// the picker's detail card frame: the white strip (56u) and the slabD body from y + 56 + pic to the foot; returns the strip's centre y
+function zaPickCard(x, y, w, h, pic, u) {
+  ctx.beginPath(); ctx.roundRect(x, y, w, 56 * u, [14 * u, 14 * u, 0, 0]); ctx.fillStyle = '#fefefe'; ctx.fill();
+  ctx.beginPath(); ctx.roundRect(x, y + 56 * u + pic, w, h - 56 * u - pic, [0, 0, 14 * u, 14 * u]); ctx.fillStyle = ZA.slabD; ctx.fill();
+  return y + 28 * u;
+}
+// a lime chevron for a list or a grid: it pops where the selection lands (140 ms) and bobs; st._pc = { k, t }
+function zaPickCursor(st, key, x, y, dir, s, a) {
+  const now = zaUiNow(); if (!st._pc || st._pc.k !== key) st._pc = { k: key, t: now };
+  const p = ZA.calm ? 1 : ZA.eBack((now - st._pc.t) / 140), bob = ZA.calm ? 0 : 3 * zaFrame().u * ZA.breathe(now / 1000, 1.2);
+  zaCursor(x - (dir === 'right' ? bob : 0), y - (dir === 'down' ? bob : 0), dir, s * (0.6 + 0.4 * p), a);
+}
 SpeciesPicker = function (edit, slot) {
-  const base = {}; for (const id in DEX.species) { const n = DEX.species[id].num; if (n > 0 && id !== 'flowery' && (!base[n] || id.length < base[n].length)) base[n] = id; }
-  const all = [...Object.values(base), ...PICKER_FORMS].filter(id => SPRITES[DEX.species[id]?.sprite]).sort((a, b) => DEX.species[a].num - DEX.species[b].num);
+  const all = zaDexList();
   const st = { sel: 0, tab: 0, q: '', ate: false, list: all, off: 0 };
   const refilter = () => {
     const q = toId(st.q), hits = all.filter(id => (!st.tab || GEN_OF(DEX.species[id].num) === st.tab) && toId(DEX.species[id].name).includes(q));
     if (q === 'jarona' && DEX.species.flowery) { st.list = ['flowery']; st.sel = 0; return; }
     st.list = q ? [...hits.filter(id => toId(DEX.species[id].name).startsWith(q)), ...hits.filter(id => !toId(DEX.species[id].name).startsWith(q))] : hits;
-    st.sel = 0;
+    st.sel = 0; st.follow = true;
   };
-  const setTab = t => { st.tab = (t + 10) % 10; refilter(); uiBlip(700, 0.03); };
-  const choose = id => { if (id) { zaSfx('confirm'); edit.setSpecies(slot, id); setScene(edit); } };
-  const onKey = zaPickKeys(st, refilter, e => { if (e.key === 'Tab') { setTab(st.tab + (e.shiftKey ? -1 : 1)); st.ate = true; return true; } });
+  const setTab = t => { st.tab = (t + 10) % 10; refilter(); zaSfx('tab'); };
+  // the current species starts selected
+  { const cur = edit.set && edit.set(), id = cur && toId(cur.species), i = id ? all.indexOf(id) : -1; if (i >= 0) { st.sel = i; st.follow = true; } }
+  const choose = id => {
+    if (!id) return; edit.setSpecies(slot, id);
+    if (zaC()) { zaSfx('confirm'); setScene(edit); } else zaBGo(st, () => setScene(edit), 1, 'confirm');
+  };
+  const back = () => { if (zaC()) setScene(edit); else zaBGo(st, () => setScene(edit), 1, 'back'); };
+  const onKey = zaPickKeys(st, refilter, e => {
+    if (e.key === 'Tab') { setTab(st.tab + (e.shiftKey ? -1 : 1)); st.ate = true; return true; }
+    if (e.key === 'Home' || e.key === 'End') { st.sel = e.key === 'Home' ? 0 : Math.max(0, st.list.length - 1); st.follow = true; zaSfx('move'); return true; }
+  });
   const geo = () => {
     const C = zaC(), u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25), m = C ? 8 : Math.round(26 * u), cell = C ? 54 : Math.round(84 * u), top = C ? 84 : Math.round(146 * u), bot = C ? 44 : Math.round(134 * u);
+    if (!C) return { C, cols: 8, rows: 4 };   // the desktop grid on the design frame (zaSpeciesDesk)
     const cols = Math.max(3, Math.floor((VW - m * 2 - 14) / cell)), rows = Math.max(1, Math.floor((VH - top - bot) / (cell + (C ? 2 : 0)))), gw = cols * cell, x0 = Math.round((VW - gw - 14) / 2);
     return { C, u, m, cell, top, bot, cols, rows, gw, x0, ch: cell + (C ? 2 : 0) };
   };
   return {
-    st, enter() { window.addEventListener('keydown', onKey); }, exit() { window.removeEventListener('keydown', onKey); },
+    st, zaFramed: true, enter() { window.addEventListener('keydown', onKey); }, exit() { window.removeEventListener('keydown', onKey); },
     update() {
+      if (st.leave) return;
       const n = st.list.length, g = geo(), c = g.cols, last = Math.max(0, n - 1), s0 = st.sel;
       const dir = ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(k => KEYS[k]) ? '' : INPUT.menu;
       if (dir === 'left') st.sel = Math.max(0, st.sel - 1);
@@ -4654,49 +5416,118 @@ SpeciesPicker = function (edit, slot) {
       if (INPUT.hit('RT')) setTab(st.tab + 1);
       st.sel = clamp(st.sel, 0, last);
       if (dir || INPUT.hit('TABL') || INPUT.hit('TABR')) st.follow = true;
-      if (okHit() && !st.ate) choose(st.list[st.sel]); else if (backHit() && !st.ate) setScene(edit);
+      if (okHit() && !st.ate) choose(st.list[st.sel]); else if (backHit() && !st.ate) back();
       st.ate = false;
     },
     draw() {
-      bgFill(); const g = geo(), { C, u, m, cell, cols, rows, x0, top, ch } = g, ids = st.list, pad = INPUT.usingPad;
+      const g = geo(), ids = st.list, pad = INPUT.usingPad;
+      if (!g.C) return zaSpeciesDesk(st, ids, setTab, choose, back, edit, slot);
+      bgFill(); const { C, u, m, cell, cols, rows, x0, top, ch } = g;
       const tr = Math.ceil(ids.length / cols), mo = Math.max(0, tr - rows);
       if (st.follow) { const row = Math.floor(st.sel / cols); st.off = row < st.off ? row : row >= st.off + rows ? row - rows + 1 : st.off; st.follow = false; }
       st.off = clamp(st.off | 0, 0, mo); const off = st.off;
-      // header: search + back, then the generation tabs
-      if (C) { zaSearchBox(m, 4, VW - m - 110, 38, st.q, pad ? 'LT/RT: generation' : 'Search a name'); text(`${ids.length}`, VW - 118 - 14, 24, 11, ZA.mute, 'right', null, 'Silkscreen'); }
-      else { zaHeader('CHOOSE A POKEMON'); zaSearchBox(VW / 2 - 40, Math.round(20 * u), Math.round(300 * u) + 80, Math.round(40 * u), st.q, pad ? 'LT/RT change generation' : 'Type a name to search'); text(`${ids.length} shown`, VW - m - 120 * u, Math.round(40 * u), 13, ZA.mute, 'right', null, 'Silkscreen'); }
-      const tabY = C ? 46 : Math.round(80 * u), tabH = C ? 34 : Math.round(40 * u), tabW = (VW - m * 2) / 10;
-      for (let t = 0; t < 10; t++) { const x = m + t * tabW, on = t === st.tab; zaBtn(x + 1, tabY, tabW - 2, tabH, t ? (C ? 'G' + t : 'GEN ' + t) : 'ALL', () => setTab(t), { on, size: C ? 12 : Math.round(14 * u), r: 10 }); }
+      zaSearchBox(m, 4, VW - m - 110, 38, st.q, pad ? 'LT/RT: generation' : 'Search a name'); text(`${ids.length}`, VW - 118 - 14, 24, 11, ZA.mute, 'right', null, 'Silkscreen');
+      const tabY = 46, tabH = 34, tabW = (VW - m * 2) / 10;
+      for (let t = 0; t < 10; t++) { const x = m + t * tabW, on = t === st.tab; zaBtn(x + 1, tabY, tabW - 2, tabH, t ? 'G' + t : 'ALL', () => setTab(t), { on, size: 12, r: 10 }); }
       const wheel = d => { st.off = clamp(st.off + d, 0, mo); const rw = clamp(Math.floor(st.sel / cols), st.off, st.off + rows - 1); st.sel = clamp(rw * cols + st.sel % cols, 0, Math.max(0, ids.length - 1)); };
       for (let i = off * cols; i < Math.min(ids.length, (off + rows) * cols); i++) {
         const x = x0 + (i % cols) * cell, y = top + (Math.floor(i / cols) - off) * ch, on = i === st.sel, sp = DEX.species[ids[i]], w = cell - 4, h = ch - 4;
         hot(x, y, w, h, { hover: () => { if (!zaTouch()) st.sel = i; }, click: () => { st.sel = i; choose(ids[i]); }, wheel });
-        zaGlass(x, y, w, h, { r: C ? 10 : 14, fill: on ? 'rgba(30,130,210,0.92)' : 'rgba(5,30,80,0.5)', glow: on ? ZA.cyan : null, line: 'rgba(255,255,255,0.2)' });
-        const im = portrait(ids[i]), ps = w - (C ? 8 : 14 * u) - (C ? 8 : 16 * u); if (im) ctx.drawImage(im, x + (w - ps) / 2, y + (C ? 3 : 6 * u), ps, ps);
-        else zaBallMark(x + w / 2, y + (C ? 3 : 6 * u) + ps / 2, ps);   // still streaming in
-        const nm = sp.name.length > (C ? 8 : 11) ? sp.name.slice(0, C ? 7 : 10) + '.' : sp.name; text(nm, x + w / 2, y + h - (C ? 8 : 12 * u), C ? 9 : Math.round(11 * u), on ? '#fff' : '#dff0ff', 'center', null, 'Silkscreen');
+        zaGlass(x, y, w, h, { r: 10, fill: on ? 'rgba(30,130,210,0.92)' : 'rgba(5,30,80,0.5)' });
+        const im = portrait(ids[i]), ps = w - 16; if (im) ctx.drawImage(im, x + (w - ps) / 2, y + 3, ps, ps);
+        else zaBallMark(x + w / 2, y + 3 + ps / 2, ps);   // still streaming in
+        const nm = sp.name.length > 8 ? sp.name.slice(0, 7) + '.' : sp.name; text(nm, x + w / 2, y + h - 8, 9, on ? '#fff' : '#dff0ff', 'center', null, 'Silkscreen');
       }
       if (!ids.length) text('No Pokemon match', VW / 2, top + 60, 18, '#fff', 'center', null);
       zaScrollRail(x0 + g.gw + 4, top, rows * ch - 4, off, rows, tr, o => { wheel(o - st.off); });
       const sp = DEX.species[ids[st.sel]];
       if (sp) {   // name, types, base stats
-        const by = VH - g.bot + (C ? 0 : 10 * u), nm = `#${sp.num} ${sp.name.toUpperCase()}`, ns = C ? 14 : Math.round(22 * u), cy = by + (C ? 10 : 18 * u), cth = C ? 20 : Math.round(26 * u);
+        const by = VH - g.bot, nm = `#${sp.num} ${sp.name.toUpperCase()}`, ns = 14, cy = by + 10, cth = 20;
         ctxW(nm, ns); const nw = ctx.measureText(nm).width; let cx = m + 6; text(nm, cx, cy, ns, '#fff', 'left', '#000'); cx += nw + 12;
-        for (const t of sp.types) cx += zaTypeChip(t, cx, cy - cth / 2, cth, C ? 1 : u) + (C ? 5 : 6 * u);   // B4: no text on a type colour
-        const bs = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'], top2 = Math.max(...bs.map(k => sp.baseStats[k])), fs = C ? 11 : Math.round(15 * u);
+        for (const t of sp.types) cx += zaTypeChip(t, cx, cy - cth / 2, cth, 1) + 5;   // B4: no text on a type colour
+        const bs = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'], top2 = Math.max(...bs.map(k => sp.baseStats[k])), fs = 11;
         const parts = [...bs.map(k => [`${k.toUpperCase()} ${sp.baseStats[k]}`, sp.baseStats[k] === top2 ? ZA.gold : '#e0f2ff']), ['BST ' + bs.reduce((a, k) => a + sp.baseStats[k], 0), ZA.mute]];
-        let sx = m + 6; const sy = cy + (C ? 18 : 30 * u); ctxW('x', fs); parts.forEach(p => { ctx.font = `${fs}px Bungee, sans-serif`; text(p[0], sx, sy, fs, p[1], 'left', null); sx += ctx.measureText(p[0]).width + (C ? 14 : 24 * u); });
+        let sx = m + 6; const sy = cy + 18; ctxW('x', fs); parts.forEach(p => { ctx.font = `${fs}px Bungee, sans-serif`; text(p[0], sx, sy, fs, p[1], 'left', null); sx += ctx.measureText(p[0]).width + 14; });
       }
-      if (!C) {   // glyph + verb prompts (VISUAL-PLAN §2.1), each a click target
-        const E = zaEdges(), gen = [pad ? ['xbox_lt', 'xbox_rt'] : ['key_tab'], 'Generation', () => setTab(st.tab + 1)], pick = [[pad ? 'xbox_a' : 'key_enter'], 'Pick', () => choose(ids[st.sel])];
-        zaPrompts(pad ? [gen, [['xbox_lb', 'xbox_rb'], 'Page'], pick] : [gen, pick], zaSlotR(E), E.B - 34 * E.u, E.u);
-      }
-      backButton(() => setScene(edit), { top: C });
+      backButton(back, { top: C });
     },
   };
 };
+// the species grid, desktop: the search row (96-440) and the generation chips (456-1052) at y 120; eight columns of 112 × 126 tiles on a
+// 120 × 134 pitch (96-1056 x 184-720); the selected one's card (1088-1440): No. + name, its HOME art on the type's pastel, type chips,
+// the base stats (bars / 180) and their total
+function zaSpeciesDesk(st, ids, setTab, choose, back, edit, slot) {
+  zaBg('list'); const F = zaFrame(), u = F.u, V = zaVisit(st), E = V.E, now = V.now, pad = INPUT.usingPad, cols = 8, rows = 4, n = ids.length;
+  if (st._vn !== ZA.sceneN) { st._vn = ZA.sceneN; st._pc = null; st._cd = null; }
+  const tr = Math.ceil(n / cols), mo = Math.max(0, tr - rows);
+  if (st.follow) { const row = Math.floor(st.sel / cols); st.off = row < (st.off | 0) ? row : row >= (st.off | 0) + rows ? row - rows + 1 : st.off | 0; st.follow = false; }
+  st.off = clamp(st.off | 0, 0, mo); const off = st.off;
+  ctx.save(); if (zaExit(st, u)) { ctx.restore(); return; }
+  zaHeader('Choose a Pok\u00E9mon', undefined, 'squares-four');
+  ctx.save(); ctx.globalAlpha *= E(0.02, 0.24);
+  zaSearchRow(F.X(96), F.Y(120), 344 * u, 48 * u, st.q, pad ? 'A keyboard searches' : 'Type a name to search', u);
+  for (let t = 0; t < 10; t++) zaBtn(F.X(456 + t * 60), F.Y(120), 56 * u, 48 * u, t ? String(t) : 'All', () => setTab(t), { on: t === st.tab, size: 20 * u, r: 8 * u });
+  ctx.restore();
+  const wheel = d => { if (now - (st._whT || 0) < 60) return; st._whT = now; st.off = clamp(st.off + Math.sign(d), 0, mo); const rw = clamp(Math.floor(st.sel / cols), st.off, st.off + rows - 1); st.sel = clamp(rw * cols + st.sel % cols, 0, Math.max(0, n - 1)); };
+  let cur = null;
+  for (let i = off * cols; i < Math.min(n, (off + rows) * cols); i++) {
+    const c = i % cols, r = Math.floor(i / cols) - off, x = F.X(96 + c * 120), y = F.Y(184 + r * 134), w = 112 * u, h = 126 * u, on = i === st.sel, hov = !on && overRect(x, y, w, h);
+    const a = E(0.04 + zaStagger(c + r * cols, cols, rows, 20, 200), 0.24), sp = DEX.species[ids[i]];
+    ctx.save(); ctx.globalAlpha *= a;
+    zaRR(x, y, w, h, 8 * u); ctx.fillStyle = on ? ZA.rowOn : hov ? ZA.rowHov : ZA.row; ctx.fill();
+    const im = portrait(ids[i]), ps = 88 * u; if (im && im.naturalWidth) ctx.drawImage(im, x + (w - ps) / 2, y + 8 * u, ps, ps); else zaBallMark(x + w / 2, y + 8 * u + ps / 2, ps);
+    ctx.font = ZA.fB(16 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = on ? ZA.inkL : '#fff';
+    ctx.fillText(zaFit(zaName(sp), w - 12 * u), x + w / 2, y + h - 17 * u + u);   // names by width (ui-code #21)
+    ctx.restore();
+    hot(x, y, w, h, { hover: () => { if (!zaTouch() && st.sel !== i) st.sel = i; }, click: () => { st.sel = i; choose(ids[i]); }, wheel });
+    if (on) cur = { x: x + w / 2, y: y + 4 * u, a };   // the chevron in the 8u gap, clear of the name on the tile above
+  }
+  if (!n) { ctx.save(); ctx.font = ZA.fB(24 * u); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fillText('No Pok\u00E9mon match.', F.X(576), F.Y(300)); ctx.restore(); }
+  if (cur) zaPickCursor(st, st.sel, cur.x, cur.y, 'down', 24 * u, cur.a * E(0.36, 0.18));
+  if (tr > rows) {   // the rail (white thumb: the accent is the primary bar's); a click jumps
+    const ty = F.Y(184), th = 536 * u, kh = Math.max(24 * u, th * rows / tr), ky = ty + (th - kh) * off / mo, rx = F.X(1066);
+    zaRR(rx, ty, 3 * u, th, 1.5 * u); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill(); zaRR(rx, ky, 3 * u, kh, 1.5 * u); ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fill();
+    hot(rx - 10 * u, ty, 24 * u, th, { click: () => { const o = clamp(Math.round((MOUSE.y - ty - kh / 2) / (th - kh) * mo), 0, mo); st.off = o; st.sel = clamp(o * cols + st.sel % cols, 0, n - 1); }, wheel });
+  }
+  // the card
+  const sp = DEX.species[ids[st.sel]], ca = E(0.06, 0.28), x = F.X(1088) + (ZA.calm ? 0 : (1 - ca) * 32 * u), y = F.Y(120), w = 352 * u, h = 600 * u, pic = 240 * u;
+  if (sp) {
+    if (!st._cd || st._cd.id !== sp.id) st._cd = { id: sp.id, t: st._cd ? now : -1e9 };
+    const k = ZA.calm ? 1 : ZA.ease((now - st._cd.t) / 140);
+    ctx.save(); ctx.globalAlpha *= ca;
+    const cy = zaPickCard(x, y, w, h, pic, u);
+    ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px'; ctx.globalAlpha *= 0.4 + 0.6 * k;
+    ctx.font = ZA.fB(17 * u); ctx.fillStyle = 'rgba(46,45,50,0.6)'; const no = 'No. ' + String(sp.num).padStart(3, '0'); ctx.fillText(no, x + 20 * u, cy + u);
+    ctx.font = ZA.fB(28 * u); ctx.fillStyle = ZA.inkL; const nx = x + 30 * u + zaW(no, ZA.fB(17 * u)); ctx.fillText(zaFit(zaName(sp), x + w - 20 * u - nx), nx, cy + u);
+    ctx.restore();
+    zaPastel(x, y + 56 * u, w, pic, sp.types[0], 0);
+    const im = portrait(sp.id), s2 = 208 * u; if (im && im.naturalWidth) { ctx.save(); ctx.globalAlpha *= k; ctx.drawImage(im, x + (w - s2) / 2, y + 56 * u + (pic - s2) / 2 + (1 - k) * 8 * u, s2, s2); ctx.restore(); }
+    let tx = x + 20 * u; const ty = y + 56 * u + pic + 32 * u; for (const t of sp.types) tx += zaTypeChip(t, tx, ty - 13 * u, 26 * u, u) + 6 * u;
+    const bs = ZA_STATS, best = Math.max(...bs.map(([q]) => sp.baseStats[q]));
+    ctx.save(); ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px';
+    bs.forEach(([q, lab], j) => {
+      const ry = ty + 44 * u + j * 28 * u, v = sp.baseStats[q];
+      ctx.font = ZA.fB(17 * u); ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.fillText(lab, x + 20 * u, ry + u);
+      zaRR(x + 104 * u, ry - 4 * u, 160 * u, 8 * u, 2 * u); ctx.fillStyle = 'rgba(1,40,60,0.45)'; ctx.fill();
+      zaRR(x + 104 * u, ry - 4 * u, Math.max(4 * u, 160 * u * Math.min(1, v / 180) * k), 8 * u, 2 * u); ctx.fillStyle = v === best ? ZA.mint : 'rgba(255,255,255,0.92)'; ctx.fill();
+      ctx.font = ZA.fB(20 * u); ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.fillText(String(v), x + w - 20 * u, ry + u);
+    });
+    const tot = bs.reduce((s, [q]) => s + sp.baseStats[q], 0), ry = ty + 44 * u + 6 * 28 * u + 6 * u;
+    ctx.fillStyle = ZA.hair; ctx.fillRect(x + 20 * u, ry - 18 * u, w - 40 * u, 1.5 * u);
+    ctx.font = ZA.fB(17 * u); ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fillText('Total', x + 20 * u, ry + u);
+    ctx.font = ZA.fB(22 * u); ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.fillText(String(tot), x + w - 20 * u, ry + u);
+    ctx.restore(); ctx.restore();
+  }
+  ctx.restore();
+  const desc = st.q ? `${n} Pok\u00E9mon found for \u201C${st.q}\u201D.` : st.tab ? `Generation ${st.tab}: ${n} Pok\u00E9mon.` : `All generations: ${n} Pok\u00E9mon.`;
+  zaDesc(desc, F.X(768), F.Y(754), F.X(96), F.X(1440), u, E(0.3, 0.2), E(0.3, 0.3)); ZA.descNow = '';
+  backButton(back);
+  const Ed = zaEdges(), gen = [pad ? ['xbox_lt', 'xbox_rt'] : ['key_tab'], 'Generation', () => setTab(st.tab + 1)], pick = [[pad ? 'xbox_a' : 'key_enter'], 'Pick', () => choose(ids[st.sel])];
+  zaPrompts(pad ? [gen, [['xbox_lb', 'xbox_rb'], 'Page'], pick] : [gen, pick], zaSlotR(Ed), Ed.B - 34 * u, u);
+}
 
-// ---- searchable list: search + filter + sort, rows, a side panel. o as in teambuilder.js, but drawRow / drawSide take (…, h) and know about compact ----
+// ---- searchable list: search + filter + sort, rows, a side panel. o as in teambuilder.js, but drawRow / drawSide take (…, h) and know about
+// compact; the desktop draws through o.rowD(it, x, y, w, h, on, u), o.card(it, x, y, w, h, u, live3d) and o.heads (zaSearchDesk) ----
 SearchList = function (o) {
   const st = { q: '', sel: 0, off: 0, sort: 0, rev: false, filt: 0, ate: false, list: [] };
   const refilter = () => {
@@ -4711,17 +5542,20 @@ SearchList = function (o) {
   const setFilt = d => { const n = o.filters[2].length; st.filt = (st.filt + d + n) % n; st.sel = 0; refilter(); st.follow = true; zaSfx('cycle'); };
   // ui-code #16: the keyboard sorts and filters too, with the calls pad LT / RT, X and Y make: Tab / Shift+Tab steps the type filter,
   // ] the next sort column, [ reverses this one. None of them types (zaPickKeys takes [a-z0-9.' :-] only); e.code too, so a layout whose
-  // brackets need AltGr still has the keys where a US keyboard has them
+  // brackets need AltGr still has the keys where a US keyboard has them. Home / End jump to the ends
   const onKey = zaPickKeys(st, () => { st.sel = 0; refilter(); }, e => {
     if (e.key === 'Tab') { if (o.filters) setFilt(e.shiftKey ? -1 : 1); return true; }
     if (o.sorts && (e.key === ']' || e.code === 'BracketRight')) { setSort((st.sort + 1) % o.sorts.length); return true; }
     if (o.sorts && (e.key === '[' || e.code === 'BracketLeft')) { setSort(st.sort); return true; }
+    if (e.key === 'Home' || e.key === 'End') { st.sel = e.key === 'Home' ? 0 : Math.max(0, st.list.length - 1); st.follow = true; zaSfx('move'); return true; }
   });
-  const pickIt = it => { if (it) { zaSfx('confirm'); o.onPick(it); setScene(o.back); } };
+  const pickIt = it => { if (!it) return; o.onPick(it); if (zaC()) { zaSfx('confirm'); setScene(o.back); } else zaBGo(st, () => setScene(o.back), 1, 'confirm'); };
+  const goBack = () => { if (zaC()) setScene(o.back); else zaBGo(st, () => setScene(o.back), 1, 'back'); };
   let per = 8;
   return {
-    st, enter() { window.addEventListener('keydown', onKey); }, exit() { window.removeEventListener('keydown', onKey); },
+    st, zaFramed: true, enter() { window.addEventListener('keydown', onKey); }, exit() { window.removeEventListener('keydown', onKey); },
     update() {
+      if (st.leave) return;
       const last = Math.max(0, st.list.length - 1), dir = navDir(), before = st.sel;
       if (dir === 'up') st.sel = Math.max(0, st.sel - 1);
       if (dir === 'down') st.sel = Math.min(last, st.sel + 1);
@@ -4732,24 +5566,19 @@ SearchList = function (o) {
       if (o.sorts && INPUT.hit('Y')) setSort(st.sort);
       if (o.filters && INPUT.hit('LT')) setFilt(-1);
       if (o.filters && INPUT.hit('RT')) setFilt(1);
-      if (okHit() && !st.ate) pickIt(st.list[st.sel]); else if (backHit() && !st.ate) setScene(o.back);
+      if (okHit() && !st.ate) pickIt(st.list[st.sel]); else if (backHit() && !st.ate) goBack();
       st.ate = false;
     },
     draw() {
-      bgFill(); const C = zaC(), u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25), pad = INPUT.usingPad, m = C ? 8 : Math.round(24 * u);
-      const LW = C ? Math.round(VW * 0.53) : Math.round((VW - m * 2) * 0.58), SX = m + LW + (C ? 8 : 18 * u), SW = VW - SX - m;
-      if (!C) zaHeader(o.title);
-      const by = C ? 4 : Math.round(80 * u), bh = C ? 38 : Math.round(42 * u);
-      const sw = C ? Math.round(LW * 0.6) : Math.round(LW * 0.5); zaSearchBox(m, by, sw, bh, st.q, pad ? 'Search needs a keyboard' : C ? 'Search' : 'Type to search');
+      const C = zaC(), pad = INPUT.usingPad;
+      if (!C) { per = zaSearchDesk(o, st, setSort, setFilt, pickIt, goBack); return; }
+      bgFill(); const u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25), m = 8;
+      const LW = Math.round(VW * 0.53), SX = m + LW + 8, SW = VW - SX - m;
+      const by = 4, bh = 38;
+      const sw = Math.round(LW * 0.6); zaSearchBox(m, by, sw, bh, st.q, pad ? 'Search needs a keyboard' : 'Search');
       let bx = m + sw + 6;
-      if (o.filters) { const w = C ? SX - 6 - bx : Math.round(LW * 0.5) - 6; zaBtn(bx, by, w, bh, `${o.filters[0]}: ${o.filters[2][st.filt] || 'ALL'}`, () => setFilt(1), { icon: 'ph-funnel', size: C ? 12 : 14, wheel: d => setFilt(d) }); bx += w + 6; }
-      let y0 = by + bh + (C ? 4 : 10 * u);
-      if (o.sorts && !C) {
-        const hh = Math.round(32 * u);
-        o.sorts.forEach(([label, , x], i) => { const hx = m + x * LW, w = ((o.sorts[i + 1]?.[2] ?? 1) - x) * LW - 4; zaBtn(hx, y0, w, hh, label, () => setSort(i), { on: i === st.sort, size: Math.round(12 * u), r: 10, icon: i === st.sort ? (st.rev ? 'ph-caret-up' : 'ph-caret-down') : null, isize: 12 }); });
-        y0 += hh + 6 * u;
-      }
-      const rh = C ? 40 : Math.round((o.rowH || 40) * u * 1.05), listB = C ? VH - 6 : VH - Math.max(60, 70 * u);
+      if (o.filters) { const w = SX - 6 - bx; zaBtn(bx, by, w, bh, `${o.filters[0]}: ${o.filters[2][st.filt] || 'ALL'}`, () => setFilt(1), { icon: 'ph-funnel', size: 12, wheel: d => setFilt(d) }); bx += w + 6; }
+      const y0 = by + bh + 4, rh = 40, listB = VH - 6;
       per = Math.max(3, Math.floor((listB - y0) / rh));
       const mo = Math.max(0, st.list.length - per);
       if (st.follow) { if (st.sel < st.off) st.off = st.sel; if (st.sel >= st.off + per) st.off = st.sel - per + 1; st.follow = false; }
@@ -4758,89 +5587,208 @@ SearchList = function (o) {
       for (let j = 0; j < per && st.off + j < st.list.length; j++) {
         const i = st.off + j, it = st.list[i], y = y0 + j * rh, on = i === st.sel, w = LW - 12;
         hot(m, y, w, rh - 4, { hover: () => { if (!zaTouch()) st.sel = i; }, click: () => { st.sel = i; pickIt(it); }, wheel: scroll });
-        zaGlass(m, y, w, rh - 4, { r: C ? 10 : 12, fill: on ? 'rgba(30,130,210,0.92)' : overRect(m, y, w, rh - 4) ? 'rgba(40,100,180,0.6)' : 'rgba(5,30,80,0.5)', glow: on ? ZA.cyan : null, line: 'rgba(255,255,255,0.18)' });
+        zaGlass(m, y, w, rh - 4, { r: 10, fill: on ? 'rgba(30,130,210,0.92)' : overRect(m, y, w, rh - 4) ? 'rgba(40,100,180,0.6)' : 'rgba(5,30,80,0.5)' });
         o.drawRow(it, m, y, w, rh - 4, on);
       }
       if (!st.list.length) text('Nothing matches', m + LW / 2, y0 + 40, 16, '#fff', 'center', null);
       zaScrollRail(m + LW - 6, y0, per * rh - 4, st.off, per, st.list.length, v => st.off = v);
-      // side: sort (phones) / count, then the selected thing
       const it = st.list[st.sel];
-      if (C && o.sorts) { zaBtn(SX, by, SW - 100, bh, `${o.sorts[st.sort][0]}`, () => { const nx = (st.sort + 1) % o.sorts.length; if (!nx) st.rev = !st.rev; st.sort = nx; refilter(); }, { icon: st.rev ? 'ph-sort-descending' : 'ph-sort-ascending', size: 12 }); text(`${st.list.length}`, SX + SW - 100 + 20, by + bh / 2, 11, ZA.mute, 'left', null, 'Silkscreen'); }
-      if (it) o.drawSide(it, SX, C ? y0 : by, SW, C ? listB - y0 : listB - by);
-      if (!C) {   // glyph + verb prompts, each a click target; at most 4 (VISUAL-PLAN §2.1): the pad drops Pick (A) for Page on the move list
-        const E = zaEdges(), P = [];
-        if (o.filters) P.push([pad ? ['xbox_lt', 'xbox_rt'] : ['key_tab'], o.filters[0][0] + o.filters[0].slice(1).toLowerCase(), () => setFilt(1)]);
-        if (o.sorts) P.push([[pad ? 'xbox_x' : 'key_rbracket'], 'Sort', () => setSort((st.sort + 1) % o.sorts.length)], [[pad ? 'xbox_y' : 'key_lbracket'], 'Reverse', () => setSort(st.sort)]);
-        if (pad) P.push([['xbox_lb', 'xbox_rb'], 'Page']);
-        if (P.length < 4) P.push([[pad ? 'xbox_a' : 'key_enter'], 'Pick', () => pickIt(st.list[st.sel])]);
-        zaPrompts(P, zaSlotR(E), E.B - 34 * E.u, E.u);
-      }
-      backButton(() => setScene(o.back), { top: C });
+      if (o.sorts) { zaBtn(SX, by, SW - 100, bh, `${o.sorts[st.sort][0]}`, () => { const nx = (st.sort + 1) % o.sorts.length; if (!nx) st.rev = !st.rev; st.sort = nx; refilter(); }, { icon: st.rev ? 'ph-sort-descending' : 'ph-sort-ascending', size: 12 }); text(`${st.list.length}`, SX + SW - 100 + 20, by + bh / 2, 11, ZA.mute, 'left', null, 'Silkscreen'); }
+      if (it) o.drawSide(it, SX, y0, SW, listB - y0);
+      backButton(goBack, { top: C });
     },
   };
 };
+// the list, desktop: the search row (and the filter) at y 120; the column heads (a click sorts; again reverses) at 184-216; rows of 48u on a
+// 56u pitch to y 720 (96-856); the card at 888-1440 x 120-720. Returns the rows per page (the page jump's step)
+function zaSearchDesk(o, st, setSort, setFilt, pickIt, goBack) {
+  zaBg('list'); const F = zaFrame(), u = F.u, V = zaVisit(st), E = V.E, now = V.now, pad = INPUT.usingPad, n = st.list.length, it = st.list[st.sel];
+  if (st._vn !== ZA.sceneN) { st._vn = ZA.sceneN; st._pc = null; }
+  const LX = F.X(96), LW = 760 * u, ca = E(0.06, 0.28), cx = F.X(888) + (ZA.calm ? 0 : (1 - ca) * 32 * u), cyy = F.Y(120), cw = 552 * u, ch = 600 * u;
+  const live = !!window.R3D && !st.leave && ca > 0.6, d3 = it && o.card3D ? !!o.card3D(it, cx, cyy, cw, ch, u, live) : false;   // the 3D first (it clears its own rect)
+  ctx.save(); if (zaExit(st, u)) { ctx.restore(); return 8; }
+  zaHeader(o.title, undefined, o.glyph);
+  ctx.save(); ctx.globalAlpha *= E(0.02, 0.24);
+  const sw = o.filters ? 470 * u : LW;
+  zaSearchRow(LX, F.Y(120), sw, 48 * u, st.q, pad ? 'A keyboard searches' : 'Type to search', u);
+  if (o.filters) { const fv = o.filters[2][st.filt]; zaBtn(LX + sw + 8 * u, F.Y(120), LW - sw - 8 * u, 48 * u, `${o.filters[0][0] + o.filters[0].slice(1).toLowerCase()}: ${fv || 'All'}`, () => setFilt(1), { icon: 'ph-funnel', size: 20 * u, r: 8 * u, on: !!st.filt, wheel: d => setFilt(Math.sign(d)) }); }
+  let y0 = F.Y(184);
+  if (o.heads) {   // the column heads: the sorted one white with its direction; a click sorts by it, again reverses it
+    ctx.save(); ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px'; ctx.font = ZA.fB(16 * u);
+    for (const [lab, si, hx, al] of o.heads) {
+      const on = si === st.sort, tw = zaW(lab, ctx.font), x = LX + hx * u, lx = al === 'right' ? x - tw : al === 'center' ? x - tw / 2 : x, hv = overRect(lx - 6 * u, y0, tw + 30 * u, 32 * u);
+      ctx.textAlign = 'left'; ctx.fillStyle = on || hv ? '#fff' : 'rgba(255,255,255,0.6)'; ctx.fillText(lab, lx, y0 + 16 * u + u);
+      // the direction: after a left-aligned head, before the others (a right-aligned number's head keeps its right edge on the column)
+      if (on) ZI.draw(ctx, st.rev ? 'ph-caret-up' : 'ph-caret-down', al === 'left' ? lx + tw + 10 * u : lx - 10 * u, y0 + 16 * u, 14 * u, '#fff');
+      hot(lx - 20 * u, y0, tw + 40 * u, 32 * u, { click: () => setSort(si) });
+    }
+    ctx.restore(); y0 = F.Y(224);
+  }
+  ctx.restore();
+  // rows of 48u on a 56u pitch; the pitch stretches so the last row ends on y 720 (§4.1.2) whatever the head rows above took
+  const per = Math.max(3, Math.floor((F.Y(720) - y0 + 8 * u) / (56 * u))), P = (F.Y(720) - y0 + 8 * u) / per, RH = P - 8 * u, mo = Math.max(0, n - per);
+  if (st.follow) { if (st.sel < st.off) st.off = st.sel; if (st.sel >= st.off + per) st.off = st.sel - per + 1; st.follow = false; }
+  st.off = clamp(st.off | 0, 0, mo);
+  const scroll = d => { if (now - (st._whT || 0) < 40) return; st._whT = now; st.off = clamp(st.off + Math.sign(d) * 2, 0, mo); };
+  let cur = null;
+  for (let j = 0; j < per && st.off + j < n; j++) {
+    const i = st.off + j, row = st.list[i], y = y0 + j * P, on = i === st.sel, hov = !on && overRect(LX, y, LW, RH), a = E(0.04 + Math.min(j, 8) * 0.03, 0.24), x = LX - (ZA.calm ? 0 : (1 - a) * 32 * u);
+    ctx.save(); ctx.globalAlpha *= a;
+    if (on) { zaSlabPath(x, y, LW, RH, u); ctx.fillStyle = ZA.rowOn; ctx.fill(); } else { zaRR(x, y, LW, RH, 8 * u); ctx.fillStyle = hov ? ZA.rowHov : row.id ? ZA.row : ZA.ghost; ctx.fill(); }
+    o.rowD(row, x, y, LW, RH, on, u);
+    ctx.restore();
+    hot(x, y, LW, RH, { hover: () => { if (!zaTouch() && st.sel !== i) st.sel = i; }, click: () => { st.sel = i; pickIt(row); }, wheel: scroll });
+    if (on) cur = { y: y + RH / 2, a, x };
+  }
+  if (!n) { ctx.save(); ctx.font = ZA.fB(24 * u); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fillText('Nothing matches.', LX + LW / 2, y0 + 60 * u); ctx.restore(); }
+  if (cur) zaPickCursor(st, st.sel, cur.x + 10 * u, cur.y, 'right', 40 * u, cur.a * E(0.36, 0.18));
+  if (n > per) {   // the rail at x 80
+    const ty = y0, th = per * P - 8 * u, kh = Math.max(24 * u, th * per / n), ky = ty + (th - kh) * st.off / mo, rx = F.X(80);
+    zaRR(rx, ty, 3 * u, th, 1.5 * u); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill(); zaRR(rx, ky, 3 * u, kh, 1.5 * u); ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fill();
+    hot(rx - 12 * u, ty, 26 * u, th, { click: () => { st.off = clamp(Math.round((MOUSE.y - ty - kh / 2) / (th - kh) * mo), 0, mo); }, wheel: scroll });
+  }
+  if (it) { ctx.save(); ctx.globalAlpha *= ca; o.card(it, cx, cyy, cw, ch, u, d3); ctx.restore(); }
+  ctx.restore();
+  const desc = it && o.descOf ? o.descOf(it) : '';
+  zaDesc(desc, F.X(768), F.Y(754), F.X(96), F.X(1440), u, E(0.3, 0.2), E(0.3, 0.3)); ZA.descNow = '';
+  backButton(goBack);
+  const Ed = zaEdges(), Pp = [];   // at most 4 (VISUAL-PLAN §2.1): the pad drops Pick (A) for Page on the move list
+  if (o.filters) Pp.push([pad ? ['xbox_lt', 'xbox_rt'] : ['key_tab'], o.filters[0][0] + o.filters[0].slice(1).toLowerCase(), () => setFilt(1)]);
+  if (o.sorts) Pp.push([[pad ? 'xbox_x' : 'key_rbracket'], 'Sort', () => setSort((st.sort + 1) % o.sorts.length)], [[pad ? 'xbox_y' : 'key_lbracket'], 'Reverse', () => setSort(st.sort)]);
+  if (pad) Pp.push([['xbox_lb', 'xbox_rb'], 'Page']);
+  if (Pp.length < 4) Pp.push([[pad ? 'xbox_a' : 'key_enter'], 'Pick', () => pickIt(st.list[st.sel])]);
+  zaPrompts(Pp, zaSlotR(Ed), Ed.B - 34 * u, u);
+  return per;
+}
 MovePicker = function (set, k, onPick, back) {
   const sp = DEX.species[toId(set.species)], taken = new Set(set.moves.filter((_, i) => i !== k));
   const all = legalMoves(sp).filter(id => !taken.has(id)).map(id => DEX.moves[id]);
-  const CLEAR = { id: '', name: '- Remove this move -' };
+  const CLEAR = { id: '', name: 'Remove this move' }, curId = set.moves[k] || '';
   const byName = (a, b) => a.name.localeCompare(b.name);
   const types = ['', ...Object.keys(TYPE_COLOR)];
-  const gl = () => (INPUT.usingPad || zaTouch()) ? [PAD_ICONS[k]] : [PAD_ICONS[k], PC_ICONS[k]];
+  const gl = () => [(INPUT.usingPad || zaTouch()) ? PAD_ICONS[k] : PC_ICONS[k]];   // the device in hand only (§4.1.6)
   return SearchList({
-    title: `MOVE ${k + 1} FOR ${sp.name.toUpperCase()}`, all, cur: DEX.moves[set.moves[k]] || all[0], rowH: 40,
+    title: `Move ${k + 1} for ${zaName(sp)}`, glyph: 'star-four', all, cur: DEX.moves[set.moves[k]] || all[0], rowH: 40,
     pinned: set.moves[k] && set.moves.length > 1 ? [CLEAR] : null,
     match: (m, q) => toId(m.name).includes(q) || toId(m.type).startsWith(q) || toId(archWord(m)).includes(q) || toId(m.category).startsWith(q),
     filters: ['TYPE', (m, v) => m.type === v, types],
     sorts: [['TYPE', (a, b) => a.type.localeCompare(b.type) || byName(a, b), 0], ['NAME', byName, 0.2], ['CATEGORY', (a, b) => a.category.localeCompare(b.category) || byName(a, b), 0.5], ['POWER', (a, b) => (b.basePower || 0) - (a.basePower || 0) || byName(a, b), 0.68], ['COOLDOWN', (a, b) => moveCd(a) - moveCd(b) || byName(a, b), 0.8]],
+    heads: [['Type', 0, 30, 'center'], ['Name', 1, 56, 'left'], ['Category', 2, 500, 'center'], ['Power', 3, 600, 'right'], ['Cooldown', 4, 700, 'right']],
+    // desktop row (w 760): the HUD rhombus, the name, the style, the category disc, Power and Cooldown right-aligned; ✓ on the move in use
+    rowD(m, x, y, w, h, on, u) {
+      const cy = y + h / 2, W = on;
+      ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px';
+      if (!m.id) {
+        zaDiamond(x + 30 * u, cy, 14 * u); ctx.lineWidth = 1.5 * u; ctx.strokeStyle = W ? 'rgba(46,45,50,0.35)' : 'rgba(255,255,255,0.35)'; ctx.stroke(); ZI.draw(ctx, 'ph-x', x + 30 * u, cy, 12 * u, W ? ZA.inkL : '#fff', 0.8);
+        ctx.font = ZA.fB(22 * u); ctx.fillStyle = W ? ZA.inkL : 'rgba(255,255,255,0.8)'; ctx.fillText(m.name, x + 56 * u, cy + u); ctx.restore(); return;
+      }
+      zaRhombus(m.type, x + 30 * u, cy, 14 * u, W ? 'rgba(46,45,50,0.25)' : 'rgba(255,255,255,0.85)', u);
+      ctx.font = ZA.fB(22 * u); ctx.fillStyle = W ? ZA.inkL : '#fff'; ctx.fillText(zaFit(m.name, 270 * u), x + 56 * u, cy + u);
+      ctx.font = ZA.fBR(15 * u); ctx.fillStyle = W ? '#5d5c62' : 'rgba(255,255,255,0.65)'; ctx.fillText(zaFit(archWord(m), 130 * u), x + 340 * u, cy + u);
+      zaCatDisc(m.category, x + 500 * u, cy, 11 * u);
+      ctx.font = ZA.fB(22 * u); ctx.textAlign = 'right'; ctx.fillStyle = W ? ZA.inkT : '#fff';
+      ctx.fillText(m.basePower ? String(m.basePower) : '\u2014', x + 600 * u, cy + u); ctx.fillText(moveCd(m).toFixed(1) + ' s', x + 700 * u, cy + u);
+      if (m.id === curId) ZI.draw(ctx, 'ph-check', x + w - 28 * u, cy, 18 * u, W ? ZA.inkT : ZA.cue);
+      ctx.restore();
+    },
+    card3D(m, x, y, w, h, u, live) { if (!m.id || !live) return false; zaMovePreview(set, m.id, x, y + 56 * u, w, 309 * u); return true; },
+    // the card (w 552): the strip (the slot's glyphs, the name, its type chip), the live preview (552 × 309), the style, the move's text,
+    // za_tm's footer (Category / Power / Cooldown)
+    card(m, x, y, w, h, u, d3) {
+      const pic = 309 * u, cy = zaPickCard(x, y, w, h, pic, u);
+      ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px';
+      let tx = x + 20 * u; for (const g of gl()) tx += icon(g, tx, cy, 26 * u, 'left') + 6 * u; tx += 4 * u;
+      let rx = x + w - 20 * u; if (m.id) { const cw2 = zaTypeChipW(m.type, 26 * u, u); rx -= cw2; zaTypeChip(m.type, rx, cy - 13 * u, 26 * u, u); rx -= 10 * u; }
+      ctx.font = ZA.fB(28 * u); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = ZA.inkL; ctx.fillText(zaFit(m.name, rx - tx), tx, cy + u);
+      ctx.restore();
+      if (!d3) { const g = ctx.createLinearGradient(0, y + 56 * u, 0, y + 56 * u + pic); g.addColorStop(0, '#1f6f99'); g.addColorStop(1, '#0c2d4e'); ctx.fillStyle = g; ctx.fillRect(x, y + 56 * u, w, pic); if (!m.id) ZI.draw(ctx, 'ph-x', x + w / 2, y + 56 * u + pic / 2, 64 * u, '#fff', 0.35); }
+      const by = y + 56 * u + pic;
+      if (!m.id) { ctx.save(); ctx.font = ZA.fBR(19 * u); ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fillText('Leaves this slot empty.', x + 20 * u, by + 40 * u); ctx.restore(); return; }
+      zaPennant(x + 20 * u, by + 14 * u, null, 22 * u, ZA.mint, archWord(m).toUpperCase(), { u, fs: 12 * u, track: 0.1 });
+      zaWrap(m.shortDesc || m.desc || '', x + 20 * u, by + 54 * u, w - 40 * u, ZA.fBR(17 * u), 24 * u, 3, 'rgba(255,255,255,0.88)');
+      const fy = y + h - 104 * u, cols = [x + w / 6, x + w / 2, x + w * 5 / 6], [cl, cc] = CAT[m.category] || CAT.Status;
+      ctx.beginPath(); ctx.roundRect(x, fy, w, 104 * u, [0, 0, 14 * u, 14 * u]); ctx.fillStyle = 'rgba(1,40,60,0.28)'; ctx.fill();
+      ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px';
+      ctx.font = ZA.fB(15 * u); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ['Category', 'Power', 'Cooldown'].forEach((l, q) => ctx.fillText(l, cols[q], fy + 28 * u + u));
+      zaRR(cols[0] - 42 * u, fy + 56 * u, 84 * u, 24 * u, 4 * u); ctx.fillStyle = cc; ctx.fill();
+      ctx.font = ZA.fD(11 * u); ctx.letterSpacing = 0.6 * u + 'px'; ctx.fillStyle = '#fff'; ctx.fillText(cl, cols[0] + 0.3 * u, fy + 68 * u + u); ctx.letterSpacing = '0px';
+      ctx.font = ZA.fB(28 * u); ctx.fillText(m.basePower ? String(m.basePower) : '\u2014', cols[1], fy + 68 * u + u); ctx.fillText(moveCd(m).toFixed(1) + ' s', cols[2], fy + 68 * u + u);
+      ctx.restore();
+    },
+    descOf: m => m.id ? (ARCH_INFO[archetype(m)] || [])[1] || '' : 'The other moves move up to fill the slot.',
     drawRow(m, x, y, w, h, on) {
-      const C = zaC(), u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25), mid = y + h / 2;
-      if (!m.id) { text(m.name, x + w / 2, mid, C ? 13 : 15 * u, on ? '#fff' : '#ff9db4', 'center', null); return; }
-      const bd = C ? 28 : Math.round(30 * u); zaTypeBadge(m.type, x + 10 + bd / 2, mid, bd);
-      const tx = x + 20 + bd, [cl, cc] = CAT[m.category];
-      if (C) { text(m.name, tx, mid - 7, 13, '#fff', 'left', null); text(`${cl}  ${m.basePower ? 'POW ' + m.basePower : 'POW -'}  CD ${moveCd(m).toFixed(1)}s`, tx, mid + 9, 10, on ? '#e0f2ff' : ZA.mute, 'left', null); return; }
-      text(m.name, tx, mid, Math.round(15 * u), '#fff', 'left', null);
-      const c1 = x + w * 0.5; zaRR(c1, mid - 10 * u, w * 0.14, 20 * u, 10 * u); ctx.fillStyle = cc; ctx.fill(); text(cl, c1 + w * 0.07, mid + 1, Math.round(10 * u), '#fff', 'center', null);
-      text(m.basePower ? String(m.basePower) : '-', x + w * 0.72, mid, Math.round(14 * u), '#fff', 'center', null); text(moveCd(m).toFixed(1) + 's', x + w * 0.82, mid, Math.round(14 * u), '#fff', 'center', null); text(archWord(m), x + w * 0.88, mid, Math.round(12 * u), ZA.mute, 'left', null);
+      const mid = y + h / 2;
+      if (!m.id) { text(m.name, x + w / 2, mid, 13, on ? '#fff' : '#ff9db4', 'center', null); return; }
+      const bd = 28; zaTypeBadge(m.type, x + 10 + bd / 2, mid, bd);
+      const tx = x + 20 + bd, [cl] = CAT[m.category];
+      text(m.name, tx, mid - 7, 13, '#fff', 'left', null); text(`${cl}  ${m.basePower ? 'POW ' + m.basePower : 'POW -'}  CD ${moveCd(m).toFixed(1)}s`, tx, mid + 9, 10, on ? '#e0f2ff' : ZA.mute, 'left', null);
     },
     drawSide(m, x, y, w, hAvail) {
-      const C = zaC(), u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25);
       if (!m.id) { text('Leaves this slot empty', x, y + 30, 15, '#fff', 'left', null); return; }
-      const ph = Math.min(w * PV_H / PV_W, C ? hAvail * 0.58 : 9999), pw = ph * PV_W / PV_H;
+      const ph = Math.min(w * PV_H / PV_W, hAvail * 0.58), pw = ph * PV_W / PV_H;
       zaHole3D(x, y, pw, ph, 12, () => drawMovePreview(set, m.id, x + 3, y + 3, pw - 6, ph - 6));   // B3: no 3D past the frame's corners
       zaRR(x, y, pw, ph, 12); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.stroke();
-      let yy = y + ph + (C ? 14 : 28 * u);
-      text(m.name, x + 2, yy, C ? 16 : Math.round(22 * u), '#fff', 'left'); yy += C ? 22 : 30 * u;
-      const chh = C ? 20 : 22 * u, cu = C ? 1 : u;   // both chips centred on the line the numbers sit on
-      let cx = x + zaTypeChip(m.type, x, yy - chh / 2, chh, cu) + 6 * cu;   // B4: no text on a type colour
-      cx += zaTag(CAT[m.category][0], cx, yy - chh / 2, chh, CAT[m.category][1], cu) + 6 * cu;
-      text(`${m.basePower ? 'POW ' + m.basePower + '  ' : ''}CD ${moveCd(m).toFixed(1)}s`, cx + 4, yy, C ? 11 : 12 * u, '#e0f2ff', 'left', null); yy += C ? 20 : 28 * u;
+      let yy = y + ph + 14;
+      text(m.name, x + 2, yy, 16, '#fff', 'left'); yy += 22;
+      const chh = 20;   // both chips centred on the line the numbers sit on
+      let cx = x + zaTypeChip(m.type, x, yy - chh / 2, chh, 1) + 6;   // B4: no text on a type colour
+      cx += zaTag(CAT[m.category][0], cx, yy - chh / 2, chh, CAT[m.category][1], 1) + 6;
+      text(`${m.basePower ? 'POW ' + m.basePower + '  ' : ''}CD ${moveCd(m).toFixed(1)}s`, cx + 4, yy, 11, '#e0f2ff', 'left', null); yy += 20;
       const [aw, ad] = ARCH_INFO[archetype(m)] || [archetype(m), ''];
-      text(aw.toUpperCase(), x + 2, yy, C ? 12 : 14 * u, ZA.gold, 'left', null); yy += C ? 16 : 20 * u;
-      zaWrap(ad + (m.shortDesc ? ' ' + m.shortDesc : ''), x + 2, yy, w - 4, C ? 11 : Math.round(13 * u), '#d8eaff', C ? Math.max(1, Math.floor((y + hAvail - yy) / 16)) : 6);
+      text(aw.toUpperCase(), x + 2, yy, 12, ZA.gold, 'left', null); yy += 16;
+      zaWrap(ad + (m.shortDesc ? ' ' + m.shortDesc : ''), x + 2, yy, w - 4, 11, '#d8eaff', Math.max(1, Math.floor((y + hAvail - yy) / 16)));
     },
     onPick: m => onPick(m.id), back,
   });
 };
 ItemPicker = function (set, onPick, back) {
-  const sp = DEX.species[toId(set.species)], NONE = { id: '', name: '(none)', shortDesc: 'No held item.' };
+  const sp = DEX.species[toId(set.species)], NONE = { id: '', name: 'No item', shortDesc: 'No held item.' };
   const mine = it => it.megaStone && DEX.species[it.megaStone]?.baseSpecies === sp.id;
   const all = Object.entries(DEX.items).map(([id, it]) => ({ id, ...it })).sort((a, b) => (mine(b) - mine(a)) || (!!a.megaStone - !!b.megaStone) || a.name.localeCompare(b.name));
+  const curId = toId(set.item || '');
   return SearchList({
-    title: 'HELD ITEM', all, pinned: [NONE], cur: all.find(it => it.name === set.item) || NONE, rowH: 40,
+    title: `Held item for ${zaName(sp)}`, glyph: 'gift', all, pinned: [NONE], cur: all.find(it => it.name === set.item) || NONE, rowH: 40,
     match: (it, q) => toId(it.name).includes(q) || (it.megaStone && 'megastone'.startsWith(q)),
+    // desktop row: the item's square, its name, a tag at the right end (Mega stone for this Pokémon, or not active yet); ✓ on the item held
+    rowD(it, x, y, w, h, on, u) {
+      const cy = y + h / 2, W = on;
+      if (it.id) zaItemSq(it.name, x + 32 * u, cy, 36 * u, W ? ZA.sqW : ZA.slabD, u);
+      else { zaRR(x + 14 * u, cy - 18 * u, 36 * u, 36 * u, 4 * u); ctx.fillStyle = W ? ZA.sqW : 'rgba(255,255,255,0.08)'; ctx.fill(); ZI.draw(ctx, 'ph-x', x + 32 * u, cy, 16 * u, W ? ZA.inkL : '#fff', 0.8); }
+      ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px';
+      let rx = x + w - 20 * u;
+      if (it.id === curId || (!it.id && !curId)) { ZI.draw(ctx, 'ph-check', rx - 9 * u, cy, 18 * u, W ? ZA.inkT : ZA.cue); rx -= 30 * u; }
+      if (mine(it)) { const pw = zaPennantW(22 * u, 'MEGA STONE', { u, fs: 12 * u }); zaPennant(rx - pw, cy - 11 * u, pw, 22 * u, ZA.mint, 'MEGA STONE', { u, fs: 12 * u }); rx -= pw + 12 * u; }
+      else if (it.id && !ITEM_WORKS(it.id)) { ctx.font = ZA.fBR(15 * u); ctx.textAlign = 'right'; ctx.fillStyle = W ? 'rgba(46,45,50,0.6)' : 'rgba(255,255,255,0.6)'; ctx.fillText('Not active yet', rx, cy + u); rx -= zaW('Not active yet', ctx.font) + 12 * u; ctx.textAlign = 'left'; }
+      ctx.font = ZA.fB(22 * u); ctx.fillStyle = W ? ZA.inkL : '#fff'; ctx.fillText(zaFit(it.name, rx - (x + 64 * u)), x + 64 * u, cy + u);
+      ctx.restore();
+    },
+    // the card: the strip (the name), the item at a whole 4× on the pastel, its text, whether it does anything here
+    card(it, x, y, w, h, u) {
+      const pic = 240 * u, cy = zaPickCard(x, y, w, h, pic, u);
+      ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px'; ctx.font = ZA.fB(28 * u); ctx.fillStyle = ZA.inkL; ctx.fillText(zaFit(it.name, w - 40 * u), x + 20 * u, cy + u); ctx.restore();
+      zaPastel(x, y + 56 * u, w, pic, 'Normal', 0);
+      if (it.id) itemIcon(it.name, x + w / 2, y + 56 * u + pic / 2, 128 * u); else ZI.draw(ctx, 'ph-x', x + w / 2, y + 56 * u + pic / 2, 64 * u, ZA.inkL, 0.4);
+      const by = y + 56 * u + pic;
+      zaWrap(it.shortDesc || it.desc || '', x + 20 * u, by + 36 * u, w - 40 * u, ZA.fBR(17 * u), 26 * u, 7, 'rgba(255,255,255,0.88)');
+      if (it.id) {
+        const ok = ITEM_WORKS(it.id), sy = y + h - 34 * u; ZI.draw(ctx, ok ? 'ph-check' : 'ph-warning-circle', x + 32 * u, sy, 20 * u, ok ? ZA.mint : ZA.gold);
+        ctx.save(); ctx.font = ZA.fB(18 * u); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillStyle = ok ? '#fff' : ZA.gold; ctx.fillText(ok ? 'Works in PokeArena.' : 'Not active in PokeArena yet.', x + 52 * u, sy + u); ctx.restore();
+      }
+    },
+    descOf: it => !it.id ? 'Hold nothing.' : mine(it) ? `Lets ${zaName(sp)} Mega Evolve.` : [it.shortDesc || it.name, ITEM_WORKS(it.id) ? '' : 'Not active in PokeArena yet.'],
     drawRow(it, x, y, w, h, on) {
-      const C = zaC(), u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25), mid = y + h / 2;
-      itemIcon(it.name, x + 24, mid, C ? 24 : 26 * u);
+      const mid = y + h / 2;
+      itemIcon(it.name, x + 24, mid, 24);
       const tag = it.id && !ITEM_WORKS(it.id) ? 'does nothing yet' : mine(it) ? 'MEGA STONE' : '';
-      ctxW(it.name, C ? 13 : 15 * u); text(it.name, x + 46, mid + (C && tag ? -6 : 0), C ? 13 : Math.round(15 * u), '#fff', 'left', null);
-      if (tag) { if (C) text(tag, x + 46, mid + 9, 10, mine(it) ? ZA.gold : (on ? '#e0f2ff' : '#8fb4dc'), 'left', null, 'Silkscreen'); else text(tag, x + w - 14, mid, Math.round(11 * u), mine(it) ? ZA.gold : '#8fb4dc', 'right', null); }
+      ctxW(it.name, 13); text(it.name, x + 46, mid + (tag ? -6 : 0), 13, '#fff', 'left', null);
+      if (tag) text(tag, x + 46, mid + 9, 10, mine(it) ? ZA.gold : (on ? '#e0f2ff' : '#8fb4dc'), 'left', null, 'Silkscreen');
     },
     drawSide(it, x, y, w, hAvail) {
-      const C = zaC(), u = clamp(Math.min(VW / 1280, VH / 720), 0.5, 1.25), bs = C ? 80 : Math.round(96 * u);
+      const bs = 80;
       zaGlass(x, y, bs, bs, { r: 14, fill: 'rgba(2,16,44,0.6)' }); itemIcon(it.name, x + bs / 2, y + bs / 2, bs * 0.75);
-      text(it.name, x + bs + 12, y + bs * 0.34, C ? 16 : Math.round(22 * u), '#fff', 'left');
-      if (it.id) text(ITEM_WORKS(it.id) ? 'Works in PokeArena' : 'Does nothing yet', x + bs + 12, y + bs * 0.72, C ? 11 : Math.round(13 * u), ITEM_WORKS(it.id) ? '#7cf0a4' : '#ff9db4', 'left', null);
-      zaWrap(it.shortDesc || '', x + 2, y + bs + (C ? 18 : 28 * u), w - 4, C ? 12 : Math.round(14 * u), '#e0f2ff', 8);
+      text(it.name, x + bs + 12, y + bs * 0.34, 16, '#fff', 'left');
+      if (it.id) text(ITEM_WORKS(it.id) ? 'Works in PokeArena' : 'Does nothing yet', x + bs + 12, y + bs * 0.72, 11, ITEM_WORKS(it.id) ? '#7cf0a4' : '#ff9db4', 'left', null);
+      zaWrap(it.shortDesc || '', x + 2, y + bs + 18, w - 4, 12, '#e0f2ff', 8);
     },
     onPick: it => onPick(it.id ? it.name : ''), back,
   });
@@ -4931,7 +5879,7 @@ function zaEditFoot(scene, st, team, bottom = 0) {
   if (armed && !C) zaDesc(zaArmLine(st, team), VW / 2, Math.max(E.B - 110 * u, bottom + 30 * u), E.L + 96 * u, E.R - 96 * u, u);
   if (!C) zaPrompts(zaEditPairs(scene, st, team), zaSlotR(E), E.B - 34 * u, u);
   ZA.descNow = '';   // the editor draws its own line: nothing may carry over to the next screen's hint()
-  backButton(armed ? () => { st.arm = -1; } : () => { scene.save(); setScene(TeamsScene); }, { top: C, label: armed ? 'Cancel' : 'Back' });
+  backButton(armed ? () => { st.arm = -1; } : () => scene.leave(), { top: C, label: armed ? 'Cancel' : 'Back' });
 }
 // The editor's prompts (visual-builder §4c), today's bindings made visible: F2, Delete and Q / E were undiscoverable on a keyboard.
 // Party: Edit · Reorder · Remove · Rename (Reorder and Remove need a second Pokémon). Fields: what the focused row takes
@@ -4946,7 +5894,7 @@ function zaEditPairs(scene, st, team) {
   }
   const f = ZA_FIELDS[st.f];
   if (f === 'level') return [lr, [qe, '\u221210 / +10']];
-  if (f === 'ability' || f === 'nature') return [lr];
+  if (f === 'ability' || f === 'nature') return [lr, [ok, 'Next', () => (f === 'ability' ? scene.cycleAbility : scene.cycleNature)(1)]];
   const p = [[ok, 'Choose', () => scene.open(f)]];
   if (f.startsWith('move') && set.moves[+f[4]] && set.moves.length > 1) p.push([qe, 'Reorder']);
   return p;

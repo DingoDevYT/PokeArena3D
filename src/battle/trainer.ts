@@ -7,6 +7,7 @@ import { wx, wz } from '../game/coords';
 import { AvatarBody } from '../avatar/assemble';
 import { loadAvatarIndex } from '../avatar/index';
 import { cleanLook } from '../avatar/look';
+import { characterFor, characterLook, foldName } from '../avatar/presets';
 import type { Look } from '../avatar/types';
 import { groundY } from './terrain';
 import { withTimeout } from '../engine/timeout';
@@ -40,20 +41,35 @@ export function loadTrainer(id: string): Promise<GLTF> {
   if (!p) { p = loader.loadAsync(`${BASE}trainers/${id}.glb`); p.catch(() => cache.delete(id)); cache.set(id, p); }
   return p;
 }
-/** The download a trainer needs before the fight (the custom one: the creator's catalogue; its parts load with it). */
-export const preloadTrainer = (id: string): Promise<unknown> => (id === CUSTOM ? loadAvatarIndex() : loadTrainer(id));
+/** a Let's Go character worn by the creator's avatar (avatar/presets.ts): 'lgpe:<preset id>', e.g. 'lgpe:blue' */
+export const LGPE = 'lgpe:';
+const isAvatar = (id: string) => id === CUSTOM || id.startsWith(LGPE);
+/** The download a trainer needs before the fight (an avatar: the creator's catalogue; its parts load with it). */
+export const preloadTrainer = (id: string): Promise<unknown> => (isAvatar(id) ? loadAvatarIndex() : loadTrainer(id));
 /** The look saved by the creator (Profile), or undefined for the default. */
 export function savedLook(): Look | undefined { const raw = STORE.get<unknown>('avatar3d', null); return raw ? cleanLook(raw) : undefined; }
-/** A trainer body: a Masters model, or the player's own from the creator. */
-export const spawnTrainer = (id: string): Promise<TrainerBody> => (id === CUSTOM ? AvatarTrainer.spawn(savedLook()) : TrainerModel.spawn(id));
+/** A trainer body: a Masters model, the player's own from the creator, or a Let's Go character in the creator's parts. */
+export const spawnTrainer = (id: string): Promise<TrainerBody> =>
+  id === CUSTOM ? AvatarTrainer.spawn(savedLook())
+    : id.startsWith(LGPE) ? characterLook(id.slice(LGPE.length)).then((l) => AvatarTrainer.spawn(l))
+      : TrainerModel.spawn(id);
+/** The player's own pick on the Profile (a Masters id or 'custom'), or '' when they haven't picked. */
+export function ownTrainer(): string { const c = STORE.get<string>('trainer3d', ''); return c === CUSTOM || IDS.includes(c) ? c : ''; }
 
-/** Which trainer a fighter shows: the player's pick (Profile: a Masters trainer or their own), a trainer named by the
- *  fighter's sprite (Red), or one picked from its name, never the same as `avoid` (the other side) when there's a choice.
+/** Which trainer a fighter shows, never the same as `avoid` (the other side) when there's a choice:
+ *  1. the player's pick (Profile: a Masters trainer or their own);
+ *  2. the Masters trainer the fighter's sprite or name names (Red);
+ *  3. the Let's Go character its name names, worn by the creator's avatar (Champion Blue, Green, Misty; avatar/presets.ts);
+ *  4. a Masters trainer picked from its name.
  *  Online play sends no trainer: the other side picks one from the name, so a custom look stays local for now. */
 export function trainerFor(p: { cpu?: boolean; remote?: boolean; name?: string; sprite?: string; trainerSprite?: string }, avoid = ''): string {
-  if (!p.cpu && !p.remote) { const c = STORE.get<string>('trainer3d', ''); if (c === CUSTOM || IDS.includes(c)) return c; }
+  if (!p.cpu && !p.remote) { const c = ownTrainer(); if (c) return c; }
   const spr = String(p.sprite ?? p.trainerSprite ?? '').split('/').pop()!.replace(/\.\w+$/, '');
   if (IDS.includes(spr) && spr !== avoid) return spr;
+  const named = TRAINER_LIST.find((t) => foldName(t.name) === foldName(p.name))?.id;
+  if (named && named !== avoid) return named;
+  const who = characterFor(p.name);
+  if (who && LGPE + who !== avoid) return LGPE + who;
   let h = 7; for (const ch of String(p.name ?? 'cpu')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const pool = IDS.filter((i) => i !== avoid);
   return pool[h % pool.length];

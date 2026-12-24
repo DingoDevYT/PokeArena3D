@@ -17,6 +17,9 @@ export const ROCK: RGB = rgb('#9a8a72');
 const _q = new Quaternion(), _v = new Vector3(), _y = new Vector3(0, 1, 0);
 
 interface Spike { x: number; y: number; z: number; h: number; s: number; t: number; life: number; crystal: boolean; c: RGB; c2: RGB; tilt: number; yaw: number; q: Quaternion }
+/** one flash() the effect lights may pick up (vfx.ts lightPass): where, how big, its colour, when (Kit clock, s) */
+export interface FlashRec { x: number; y: number; z: number; size: number; c: RGB; t: number; life: number }
+const FLASHES = 8;
 
 export class Kit {
   readonly P: Particles;
@@ -24,6 +27,11 @@ export class Kit {
   readonly crystals = new CrystalBatch(90);
   readonly rocks: RockBatch;
   private spikes: Spike[] = [];
+  /** the last FLASHES flash() calls, a ring (G3: a hit's flash lights the arena round it for its life) */
+  readonly flashes: FlashRec[] = Array.from({ length: FLASHES }, () => ({ x: 0, y: 0, z: 0, size: 0, c: WHITE, t: -9, life: 0 }));
+  private flashI = 0;
+  /** the effects' clock (s): update(dt) advances it, at the effects' own (hitstop-slowed) pace */
+  clock = 0;
 
   constructor(root: Object3D) {
     this.P = new Particles(root);
@@ -57,6 +65,8 @@ export class Kit {
   }
   /** big white-hot impact flash: star + flare */
   flash(x: number, y: number, z: number, size: number, c: RGB, life = 0.14, k = 2.6) {
+    const f = this.flashes[this.flashI]; this.flashI = (this.flashI + 1) % FLASHES;
+    f.x = x; f.y = y; f.z = z; f.size = size; f.c = c; f.t = this.clock; f.life = Math.max(0.12, life * 1.5);
     // a hot core that blooms out fast, a soft halo, then only a faint star and streak: reads as light, not a comic burst
     const h = this.pt(SH.glow, x, y, z, life * 1.5, size * 0.9, size * 1.9, WHITE, c, k * 0.7); if (h) { h.fadePow = 1.6; h.a = 0.8; }
     const a = this.pt(SH.burst, x, y, z, life, size * 0.8, size, WHITE, c, k); if (a) { a.rot = Math.random() * 6.28; a.fadePow = 1; a.a = 0.5; }
@@ -239,6 +249,7 @@ export class Kit {
 
   // ---------------------------------------------------------------- per frame
   update(dt: number) {
+    this.clock += dt;
     const L = this.spikes; let n = 0;
     for (const s of L) {
       s.t += dt;

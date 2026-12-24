@@ -5,6 +5,7 @@ import { loadAssets } from '../../world/assets';
 import { quiet } from '../../engine/timeout';
 import { fbm } from '../../world/noise';
 import { chainModels, done, fog, hex, lights, ownCopy, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
+import { REACT } from './react';
 
 /* The Sunlit Grove: a 60 x 44 m clearing in the woods, built from the same world kit as the user's farming game
    (Ultimate Pokemon: Quaternius Stylized Nature MegaKit, art-directed materials, shared wind, tall grass that parts
@@ -155,7 +156,7 @@ export async function buildGrove(ar: any): Promise<ArenaView> {
     const prop = props.get(name)!, foot = Math.max(prop.box.max.x - prop.box.min.x, prop.box.max.z - prop.box.min.z);
     obj = ownCopy(prop, (r * (o.prop === 'boulder' ? 2.5 : 2.3)) / foot);
     obj.rotation.y = R() * 6.28;
-    return { obj };
+    return { obj, col: '#8f8a80' };
   });
   // fallen logs: one per chain of colliders, stretched to its length: it is cover
   const ap = await apP;
@@ -167,5 +168,5 @@ export async function buildGrove(ar: any): Promise<ArenaView> {
     root.add(instanceProps(camp, [{ name: 'den', x: dx, z: dz, rot: 0.6, scale: 1.4 }], heightAt));
   }
   tallGrass(w);
-  return done(w, sun);
+  return done(w, sun, { react: REACT.leaves });
 }

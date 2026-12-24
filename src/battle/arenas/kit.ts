@@ -11,7 +11,9 @@ import {
 import { PX, arenaCoords } from '../../game/coords';
 import { isShared, propObject, type Prop } from '../../world/props';
 import { instanceMatrices } from '../../world/assets';
-import { setPushers, swayNode, withWind } from '../../world/wind';
+import { WIND, setPushers, swayNode, withWind } from '../../world/wind';
+import { rgb, type RGB } from '../fx/style';
+import type { Kit } from '../fx/kit';
 import { fbm, rng, type Rng } from '../../world/noise';
 import { LENS, LENS_KEEP, LENS_KEEP_GRASS, LENS_KEEP_SHELL, LENS_TOON, lensMask } from '../../world/lens';
 import { terrainFn } from '../terrain';
@@ -61,11 +63,27 @@ export interface ArenaView {
   fallback?: boolean;
   /** removes the arena from its scene and frees its GPU resources (not the pack data other arenas share) */
   dispose(): void;
+  /** G3: cover the sim broke since the last frame (solids() saw it go and hid it): Battle3D drains these into Vfx.shatter */
+  events: ArenaBreak[];
+  /** G3: the arena's answer to a big hit (a tier-4 hit or a KO) at (x, z), strength 0..1, drawn through the effect kit; at
+   *  most one every 0.5 s. Returns the camera trauma it adds. */
+  react(K: Kit, x: number, z: number, s: number): number;
+  /** G3: the weather as the world shows it (eased over 2.5 s toward the sim's): each kind 0..1, and the lightning flash */
+  weather: Weather;
 }
+/** A breakable obstacle's break (G3): where it stood (ground y), its radius and height (m), what it was, its colour. */
+export interface ArenaBreak { x: number; y: number; z: number; r: number; h: number; kind: 'stone' | 'barrel' | 'tomb'; col: RGB }
+/** The weather the world shows (wow #14): how far each kind has come in (0..1; hail counts as snow), the snow lying on the
+ *  ground (it builds over 20 s), and a lightning flash (0..1, rain only). */
+export interface Weather { rain: number; sun: number; sand: number; snow: number; settled: number; flash: number }
+/** What an arena's react recipe gets (game-feel 4.16): the kit, the hit's point on the ground, its strength, and the nearest
+ *  standing cover within 6 m (its top's height too), if any. */
+export interface ReactCtx { K: Kit; x: number; y: number; z: number; s: number; near: (Circle & { y: number; top: number }) | null }
 /** Overrides an arena builder may pass to done(). lensShell: the lines (|x|, |z|) where the map's walls stand, on the
  *  court's edge: the lens may pass them while it looks in through them (lensPad), not while it runs along them (lensPadIn),
- *  and once past one the map near it opens (lens.ts LENS_KEEP_SHELL). */
-export interface ArenaOpts { trainerSpot?: ArenaView['trainerSpot']; lensPad?: XZ; lensPadIn?: XZ; lensShell?: XZ }
+ *  and once past one the map near it opens (lens.ts LENS_KEEP_SHELL). react: the arena's recipe for a big hit (G3), returning
+ *  the camera trauma it adds. */
+export interface ArenaOpts { trainerSpot?: ArenaView['trainerSpot']; lensPad?: XZ; lensPadIn?: XZ; lensShell?: XZ; react?: (c: ReactCtx) => number }
 /** Past the court's edge the chase camera may go, by default (visual-hud §5d.2). */
 export const LENS_PAD: XZ = { x: 1.2, z: 1.2 };
 /** A trainerSpot for arenas with nowhere to stand outside: the court corner at the same end, on the same side as `def`. */
@@ -101,6 +119,15 @@ export interface World {
   ground: ((x: number, z: number) => number) | null;
   /** called by the host every frame; themes push their animation hooks here */
   tick: ((dt: number, b: Battle, camPos: Vector3, focus: Vector3) => void)[];
+  /** lights() keeps the sky light here (the weather eases it from its base values) */
+  hemi?: HemisphereLight;
+  /** G3's weather in the shaders, uniforms only (no new permutation ever): the sky's overcast colour and how far it covers
+   *  the sky, and the snow lying on the terrain's tops (0..1) */
+  sky: { col: { value: Color }; amt: { value: number }; snow: { value: number } };
+  /** cover broken since the last frame (solids()), for ArenaView.events */
+  events: ArenaBreak[];
+  /** the standing cover's spots (solids()), for the react recipes: alive while it stands */
+  cover: (Circle & { y: number; top: number; alive: boolean })[];
 }
 
 /** A new arena build's shared state. Its root stays detached until the view is shown (ArenaView.show). */
@@ -114,6 +141,7 @@ export function world(ar: any, seed: number): World {
     grassP: obs.filter((o) => o.kind === 'grass').map((o) => ({ x: wx(o.x), z: wz(o.y), r: o.r / PX, src: o })),
     solid: obs.filter((o) => o.kind === 'rock').map((o) => ({ x: wx(o.x), z: wz(o.y), r: o.r / PX })),
     soak: uniform(0), R: rng(seed), heightAt: terrainFn(ar) ?? (() => 0), ground: terrainFn(ar), tick: [],
+    sky: { col: uniform(new Color(0.5, 0.55, 0.62)), amt: uniform(0), snow: uniform(0) }, events: [], cover: [],
   };
 }
 
@@ -133,7 +161,8 @@ export function lights(w: World, o: { sky: string; ground: string; hemi: number;
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035;
   Object.assign(sun.shadow.camera, { left: -w.HX - 10, right: w.HX + 10, top: w.HZ + 14, bottom: -w.HZ - 14, near: 1, far: o.shadowFar ?? 180 });
   sun.shadow.camera.updateProjectionMatrix();
-  w.root.add(new HemisphereLight(o.sky, o.ground, o.hemi), new AmbientLight('#ffffff', o.ambient ?? 0.08), sun, sun.target);
+  w.hemi = new HemisphereLight(o.sky, o.ground, o.hemi);
+  w.root.add(w.hemi, new AmbientLight('#ffffff', o.ambient ?? 0.08), sun, sun.target);
   return sun;
 }
 
@@ -149,7 +178,8 @@ export function fog(w: World, c: string, near: number, far: number) {
 export function skyDome(w: World, shade: (dir: Node<'vec3'>, elev: Node<'float'>) => Node<'vec3'>) {
   const dir = positionLocal.normalize();
   const m = new MeshBasicNodeMaterial({ side: BackSide, depthWrite: false, fog: false });
-  m.colorNode = vec4(shade(dir, dir.y), 1);
+  // the weather (G3) draws its overcast over the theme's sky: heaviest overhead, a little of the theme's horizon left
+  m.colorNode = vec4(mix(shade(dir, dir.y), vec3(w.sky.col as never), (w.sky.amt as unknown as Node<'float'>).mul(smoothstep(-0.3, 0.35, dir.y).mul(0.25).add(0.75))), 1);
   const sky = new Mesh(new SphereGeometry(500, 48, 24), m);
   // drawn after every opaque thing (perf-audit P2): it writes no depth and tests against the scene's, so the cloud noise runs
   // only on the pixels where the sky shows, not over the whole frame before the scene covers most of it
@@ -222,6 +252,9 @@ export function terrain(w: World, o: {
   const t: TerrainShade = { xz, a: dec(m.r), b: dec(m.g), c: dec(m.b), fine, soak: w.soak as unknown as Node<'float'> };
   mat.colorNode = o.shade(t);
   if (o.cliff && w.ground) mat.colorNode = mix(mat.colorNode as Node<'vec3'>, o.cliff(t), smoothstep(0.8, 0.55, normalWorld.y));
+  // snow (G3) settling on everything that faces up, patchy at first, then a white cover (w.sky.snow builds over 20 s)
+  const snowK = (w.sky.snow as unknown as Node<'float'>).mul(smoothstep(0.55, 0.85, normalWorld.y)).mul(smoothstep(-0.25, 0.15, fine.add((w.sky.snow as unknown as Node<'float'>).mul(0.6).sub(0.35))));
+  mat.colorNode = mix(mat.colorNode as Node<'vec3'>, vec3(0.86, 0.9, 0.97), snowK);
   if (o.emissive) mat.emissiveNode = o.emissive(t);
   mat.roughnessNode = o.roughness ? o.roughness(w.soak as unknown as Node<'float'>) : mix(float(1), float(0.4), w.soak as unknown as Node<'float'>);
   const ground = new Mesh(geo, mat); ground.receiveShadow = true; ground.name = 'terrain'; ground.userData.mask = mask;
@@ -245,7 +278,13 @@ export function pools(w: World, shade: (q: Node<'vec2'>, d: Node<'float'>, p: Ci
 // ------------------------------------------------------------------------------------------------
 // Solid cover
 // ------------------------------------------------------------------------------------------------
-export interface Made { obj: Object3D; /** trees: canopy radius + height so the crown dissolves when it hides the fighter */ fade?: { r: number; top: number } }
+export interface Made {
+  obj: Object3D;
+  /** trees: canopy radius + height so the crown dissolves when it hides the fighter */
+  fade?: { r: number; top: number };
+  /** what it breaks as (G3; stone when unset) and the colour of its bits */
+  kind?: ArenaBreak['kind']; col?: string;
+}
 
 /** m.clone() with its userData copied shallow. clone() deep-copies userData through JSON, and the bark materials keep their
  *  textures there (props.ts): serialising those drew each texture to a canvas, ~35 ms per tree copied, most of a Grove build's
@@ -276,16 +315,24 @@ export function ownCopy(prop: Prop, s: number) {
 }
 
 /** Places every unbreakable / breakable `rock` obstacle (logs excluded: themes chain those) via `make`, and returns the per-frame behaviour:
-    rocks flash when hit and sink away when broken; tree crowns dissolve while the camera is inside or behind them. */
+    rocks flash when hit; the first frame one is gone from the sim it is hidden and its break goes out as an event (G3: Vfx.shatter
+    breaks it up); tree crowns dissolve while the camera is inside or behind them. A new battle on the same build stands every
+    rock the sim has again. */
 export function solids(w: World, make: (o: any, x: number, z: number, r: number, R: Rng) => Made | null) {
   const fades: { x: number; z: number; r: number; top: number; mats: Material[]; k: number }[] = [];
-  const rocks: { src: any; o: Object3D; mats: MeshStandardNodeMaterial[]; dead?: number }[] = [];
+  const rocks: { src: any; o: Object3D; mats: MeshStandardNodeMaterial[]; dead: boolean; brk: ArenaBreak; spot: World['cover'][number] }[] = [];
+  let lastB: unknown = null;
+  const box = new Box3();
   for (const o of w.obs) {
     if (o.kind !== 'rock' || o.log) continue;
     const x = w.wx(o.x), z = w.wz(o.y), r = o.r / PX, made = make(o, x, z, r, w.R);
     if (!made) continue;
     const { obj, fade } = made;
     obj.position.set(x, w.heightAt(x, z), z);
+    obj.updateMatrixWorld(true);
+    const top = Math.max(0.4, box.setFromObject(obj).max.y - obj.position.y);
+    const spot = { x, z, r, y: obj.position.y, top, alive: true };
+    w.cover.push(spot);
     const mats: MeshStandardNodeMaterial[] = [];
     obj.traverse((c) => {
       const mesh = c as Mesh; if (!mesh.isMesh) return;
@@ -296,17 +343,24 @@ export function solids(w: World, make: (o: any, x: number, z: number, r: number,
     if (fade) {
       const fm: Material[] = []; obj.traverse((c) => { const m = (c as Mesh).material as Material | undefined; if (m && m.alphaTest > 0) fm.push(m); });
       fades.push({ x, z, r: fade.r, top: fade.top, mats: fm, k: 1 });
-    } else rocks.push({ src: o, o: obj, mats });
+    } else rocks.push({ src: o, o: obj, mats, dead: false, spot, brk: { x, y: obj.position.y, z, r, h: top, kind: made.kind ?? 'stone', col: rgb(made.col ?? '#9a8a72') } });
     w.root.add(obj);
   }
   w.tick.push((dt, b, camPos, focus) => {
+    const fresh = b !== lastB; lastB = b;
     for (const r of rocks) {
       const live = b.rocks.find((q: any) => q.x === r.src.x && q.y === r.src.y);
       const f = live && live.flash > 0 ? 0.9 : 0;
       for (const m of r.mats) if (m.emissive) m.emissive.setScalar(f);
-      if (!live && r.dead === undefined) r.dead = 0;
-      if (r.dead !== undefined && r.o.visible) { r.dead += dt; const k = Math.min(1, r.dead / 0.35); r.o.scale.multiplyScalar(1 - dt * 4); r.o.position.y = -k * 0.5; if (k >= 1) r.o.visible = false; }
-      else if (live && live.hp < 3 && live.hp > 0) r.o.position.y = -(3 - live.hp) * 0.06;
+      if (live) {
+        // standing again (a new battle on this build): back in place
+        if (r.dead) { r.dead = false; r.o.visible = true; r.spot.alive = true; }
+        r.o.position.y = r.spot.y - (live.hp < 3 && live.hp > 0 ? (3 - live.hp) * 0.06 : 0);
+      } else if (!r.dead) {
+        // broken: gone at once, its pieces are Vfx.shatter's (none for a rock already gone when this battle was first drawn)
+        r.dead = true; r.o.visible = false; r.spot.alive = false;
+        if (!fresh) w.events.push(r.brk);
+      }
     }
     for (const f of fades) {
       const cy = f.top * 0.62, cr = f.r * 0.85;
@@ -549,14 +603,110 @@ export function done(w: World, sun: DirectionalLight, o: ArenaOpts = {}): ArenaV
     for (const t of texs) if (!isShared(t)) t.dispose();
     sun.shadow.dispose();
   };
+  const weather = weatherOf(w, sun);
+  // the react recipe (G3, game-feel 4.16): at most one every 0.5 s, round the hit, with the nearest standing cover in 6 m
+  let reactT = 0, lastReact = -9;
+  const react = (K: Kit, x: number, z: number, s: number) => {
+    if (!o.react || reactT - lastReact < 0.5) return 0;
+    lastReact = reactT;
+    let near: ReactCtx['near'] = null, nd = 6;
+    for (const c of w.cover) { if (!c.alive) continue; const d = Math.hypot(c.x - x, c.z - z) - c.r; if (d < nd) { nd = d; near = c; } }
+    return o.react({ K, x, y: w.heightAt(x, z), z, s, near });
+  };
   return {
     root: w.root, sun, half, soak: w.soak, dispose, show, hide, heightAt: w.heightAt, lensPad, lensPadIn: o.lensPadIn ?? lensPad, lensShell: o.lensShell, trainerSpot: o.trainerSpot,
+    events: w.events, react, weather: weather.state,
     update(dt, b, camPos, focus) {
-      w.soak.value += ((b.soakT > 0 ? Math.min(1, b.soakT / 1.5) : 0) - w.soak.value) * Math.min(1, dt * 3);
+      reactT += dt;
+      weather.update(dt, b, !!shownIn);
+      // wet: the sim's soak (Surf, Rain Dance's splash) or the rain itself
+      w.soak.value += (Math.max(b.soakT > 0 ? Math.min(1, b.soakT / 1.5) : 0, weather.state.rain) - w.soak.value) * Math.min(1, dt * 3);
       for (const f of w.tick) f(dt, b, camPos, focus);
     },
   };
 }
+
+/** the weather the sim has now (its effective one: Cloud Nine / Air Lock clear it; hail is snow to the world) */
+function simWeather(b: Battle): string {
+  let w: string | undefined;
+  try { w = (globalThis as unknown as { effWeather?: () => string }).effWeather?.(); } catch { /* the sim's B isn't this one */ }
+  w = w ?? b.field?.weather ?? '';
+  return w === 'hail' ? 'snow' : w;
+}
+const towards = (v: number, t: number, step: number) => (v < t ? Math.min(t, v + step) : Math.max(t, v - step));
+const C_SLATE = new Color('#6c7a8e'), C_SLATE_SUN = new Color('#aab6c8'), C_SLATE_SKY = new Color('#7d8aa0'), C_WARM = new Color('#ffd49a');
+const C_OCHRE = new Color('#c8964f'), C_ORANGE = new Color('#ff9a4a'), C_PALE = new Color('#dfe7f0'), C_SNOWSKY = new Color('#e6eefc');
+const C_FLASH = new Color('#dfe8ff');
+
+/* The weather in the world (G3, wow #14): each kind eases in and out over 2.5 s toward the sim's, by the light, the fog, the sky
+   dome's overcast, the wind and the wet, all values on lights and uniforms (no shader is ever built for it). Rain: the sun at 35%
+   and grey, a cooler sky light at 70%, the haze half as far and slate, the ground soaked, lightning every 6-14 s. Sun: the sun
+   35% stronger and warmer (Battle3D lowers the bloom threshold). Sand: an ochre haze from 8 m to 45 m, an orange sun at 60%,
+   the wind three times as strong. Snow: a pale haze, the sky light 10% up, and snow settling on the ground over 20 s. */
+function weatherOf(w: World, sun: DirectionalLight) {
+  const state: Weather = { rain: 0, sun: 0, sand: 0, snow: 0, settled: 0, flash: 0 };
+  const hemi = w.hemi, fogO = w.fog;
+  const base = {
+    sunI: sun.intensity, sunC: sun.color.clone(),
+    hemiI: hemi?.intensity ?? 0, hemiC: hemi?.color.clone() ?? new Color(), hemiG: hemi?.groundColor.clone() ?? new Color(),
+    near: fogO?.near ?? 0, far: fogO?.far ?? 0, fogC: fogO?.color.clone() ?? new Color(), bg: w.bg?.clone() ?? new Color(),
+  };
+  let bolt = rnd(2, 5), thunder = -1, idle = true;
+  const tmp = new Color();
+  return {
+    state,
+    update(dt: number, b: Battle, onScreen: boolean) {
+      if (!onScreen) return;
+      const want = simWeather(b), step = dt / 2.5;
+      state.rain = towards(state.rain, want === 'rain' ? 1 : 0, step);
+      state.sun = towards(state.sun, want === 'sun' ? 1 : 0, step);
+      state.sand = towards(state.sand, want === 'sand' ? 1 : 0, step);
+      state.snow = towards(state.snow, want === 'snow' ? 1 : 0, step);
+      state.settled = towards(state.settled, state.snow > 0.5 ? 1 : 0, dt / (state.snow > 0.5 ? 20 : 4));
+      // lightning: in a downpour, every 6-14 s a blue-white flash for 0.12 s, its thunder 0.6 s later
+      state.flash = Math.max(0, state.flash - dt / 0.12);
+      if (state.rain > 0.6 && dt > 0) {
+        bolt -= dt;
+        if (bolt <= 0) { bolt = rnd(6, 14); state.flash = 1; thunder = 0.6; }
+      }
+      if (thunder > 0 && (thunder -= dt) <= 0) {
+        try { const A = (globalThis as unknown as { AUDIO?: { fx?: (s: string, o: object) => void } }).AUDIO; A?.fx?.('assets/sfx-move/thunder.mp3', { vol: 0.45, rate: 0.62 }); } catch { /* no audio */ }
+      }
+      const R = state.rain, S = state.sun, D = state.sand, N = state.snow;
+      WIND.strength.value = 1 + 2 * D + 0.6 * R;
+      const any = R + S + D + N + state.settled + state.flash > 0.001;
+      if (!any && idle) return;
+      idle = !any;
+      sun.intensity = base.sunI * (1 - 0.65 * R) * (1 + 0.35 * S) * (1 - 0.4 * D) * (1 - 0.15 * N) * (1 + 0.6 * state.flash);
+      sun.color.copy(base.sunC).lerp(C_SLATE_SUN, R * 0.6).lerp(C_WARM, S * 0.45).lerp(C_ORANGE, D * 0.65);
+      if (hemi) {
+        hemi.intensity = base.hemiI * (1 - 0.3 * R) * (1 + 0.1 * N) * (1 + 0.8 * state.flash);
+        hemi.color.copy(base.hemiC).lerp(C_SLATE_SKY, R * 0.5).lerp(C_OCHRE, D * 0.4).lerp(C_SNOWSKY, N * 0.4).lerp(C_FLASH, state.flash * 0.6);
+        hemi.groundColor.copy(base.hemiG).lerp(C_SLATE, R * 0.35).lerp(C_PALE, state.settled * 0.5);
+      }
+      if (fogO) {
+        let near = base.near * (1 - 0.5 * R), far = base.far * (1 - 0.5 * R);
+        near += (8 - near) * D; far += (45 - far) * D;
+        near *= 1 - 0.4 * N; far *= 1 - 0.45 * N;
+        fogO.near = near; fogO.far = Math.max(near + 5, far);
+        fogO.color.copy(base.fogC).lerp(C_SLATE, R * 0.85).lerp(C_OCHRE, D * 0.9).lerp(C_PALE, N * 0.8);
+        if (w.bg) w.bg.copy(fogO.color);
+      }
+      // the sky dome's overcast: slate, ochre, pale, or a faint warm glare for sun
+      const a = Math.min(1, R * 0.8 + D * 0.85 + N * 0.6 + S * 0.12);
+      if (a > 0.001) {
+        tmp.setRGB(0, 0, 0);
+        const add = (c: Color, k: number) => { tmp.r += c.r * k; tmp.g += c.g * k; tmp.b += c.b * k; };
+        add(C_SLATE_SKY, R * 0.8); add(C_OCHRE, D * 0.85); add(C_SNOWSKY, N * 0.6); add(C_WARM, S * 0.12);
+        const t = R * 0.8 + D * 0.85 + N * 0.6 + S * 0.12;
+        w.sky.col.value.setRGB(tmp.r / t, tmp.g / t, tmp.b / t).lerp(C_FLASH, state.flash * 0.7);
+      }
+      w.sky.amt.value = Math.max(a, state.flash * 0.5);
+      w.sky.snow.value = state.settled;
+    },
+  };
+}
+const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** What a failed arena build falls back to (bug-audit B06): the sim's floor in plain colours, following its ground on the
  *  terrain arenas, its rocks as stone drums, its logs as beams, its puddles and tall grass, under a light grey haze. Nothing

@@ -1,4 +1,4 @@
-import { Color, CustomBlending, Group, Mesh, MeshBasicNodeMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Quaternion, Vector3, type Camera, type Scene } from 'three/webgpu';
+import { Color, CustomBlending, Group, Mesh, MeshBasicNodeMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, PointLight, Quaternion, Vector3, type Camera, type Scene } from 'three/webgpu';
 import { Fn, If, abs, atan, float, fract, length, mx_noise_float, sin, smoothstep, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { MODE, Particles, SH } from './particles';
 import { BEAM_LIFT, PX, SHOT_LIFT, wx, wz } from '../game/coords';
@@ -13,6 +13,18 @@ import { MegaCine } from './fx/mega';
 import { BLACK, PAL, WHITE, cssRGB, cueType, nearestType, palOf, rgb, type Pal, type RGB } from './fx/style';
 import { TIERS, latestHit, type JuiceEvent } from './juice';
 import { Pokeballs } from './pokeball';
+import { optNum } from '../game/input';
+import type { ArenaBreak } from './arenas/kit';
+
+/** G3's effect lights (wow #4): the pool's size from OPTS.lights (4, 2 or 0 = off; read when a fight loads) */
+export const lightCount = () => Math.min(4, Math.round(optNum('lights', 4, 0, 8)));
+/** how bright a strength-1 effect light is (candela), and the most it may throw on the nearest body (lux at its surface:
+ *  a Flamethrower's mouth must not blow out a pale face, Lapras' shell or Snorlax's belly) */
+const LIGHT_I = 20, LIGHT_BODY = 4;
+/** a presentation sound the 3D layer makes itself (AUDIO.fx: never forwarded online) */
+const sfx = (src: string, vol: number, rate = 1) => { try { if (typeof AUDIO !== 'undefined') { const A = AUDIO as unknown as { fx?: (s: string, o: object) => void; play: (s: string, v: number, r: number) => void }; if (A.fx) A.fx(src, { vol, rate }); else A.play(src, vol, rate); } } catch { /* no audio yet */ } };
+interface Glow { x: number; y: number; z: number; s: number; c: RGB }
+interface FxLight { L: PointLight; k: number; on: boolean }
 
 /* Every effect the sim spawns, in 3D. The sim keeps its effects as plain data on B (projectiles, beams and lasers,
    areas, telegraph marks, traps, hazards, waves, arena sweeps, decals, and one-shot cues in B.fx); each frame this
@@ -143,10 +155,22 @@ export class Vfx {
   /** the theme's accent (VISUAL-PLAN §1.2), linear RGB, re-read when the token changes */
   private accS = '';
   private acc: RGB = rgb('#1fd9ff');
+  /** G3: the effect lights, a fixed pool (made before the warm-up compile; only their intensity ever changes mid-fight), and
+   *  this frame's glowing things that want one */
+  private lights: FxLight[] = [];
+  private glows: Glow[] = Array.from({ length: 32 }, () => ({ x: 0, y: 0, z: 0, s: 0, c: WHITE }));
+  private nGlow = 0;
+  /** camera trauma the world added this frame (slams, landings, shatters): Battle3D hands it to the juice director */
+  trauma = 0;
+  /** this frame's tier-4 hits and KOs (world x, z; 1 for a KO): Battle3D lets the arena react to them */
+  readonly bigHits: { x: number; z: number; s: number }[] = [];
+  /** per side: weight (game-feel 4.17) - last position (sim px), measured speed, skid timer, airborne peak, landing marker, slam cooldown */
+  private wt = [0, 1].map(() => ({ x: 0, y: 0, sp: 0, skid: 0, peak: 0, land: 0, slam: 0, b: null as unknown }));
 
   constructor(private scene: Scene, private mons: MonView[], private view: View) {
     this.root.name = 'vfx';
     scene.add(this.root);
+    this.setLights(lightCount());
     this.K = new Kit(this.root);
     this.P = this.K.P;
     for (let i = 0; i < 12; i++) this.lasers.push(new LaserRig(this.root)); // beams + the feeder streams of multi-cannon lasers
@@ -165,6 +189,7 @@ export class Vfx {
     // ...except a Mega Evolution, which freezes the fight to play its own show in real time
     const fdt = b.mega ? dt : b.hitstop > 0 ? dt * 0.25 : dt;
     P.begin(cam);
+    this.nGlow = 0; this.bigHits.length = 0;
     b.sides.forEach((s, i) => { const e = s.ent, mv = e.act?.move ?? e.dash?.move ?? e.laser?.move; if (mv) this.lastType[i] = mv.type; });
     for (const o of b.proj) this.projectile(this.st(o, f), o, fdt);
     for (const o of b.beams) o.laser ? this.laser(this.st(o, f), o, fdt, b) : this.beam(this.st(o, f), o, fdt);
@@ -188,12 +213,164 @@ export class Vfx {
     if (b.gusts?.length || b.marks.some((k: any) => k.fly)) for (const n of GUST_CUES) mute.add(n);
     for (const c of b.fx) if (!this.seen.has(c)) { this.seen.add(c); if (!(c.name && mute.has(c.name))) this.cue(c, b); }
     this.weather(dt, b);
+    this.weight(dt, b);
     if (this.warm > 0) this.warmUp();
     this.K.update(fdt);
     this.K.rocks.update(fdt);
     this.K.orbs.flush(); this.K.crystals.flush(); this.K.rocks.flush();
     P.update(fdt);
+    this.lightPass(dt, cam);
     void this.view; void this.scene;
+  }
+
+  // ================================================================ G3: effect lights (wow #4)
+  /** The pool: n point lights, no shadows, ~9 m reach, at intensity 0 until an effect takes one. Only before a fight's
+   *  warm-up compile (Battle3D.load): the light count is in every lit material's shader, so it never changes mid-fight. */
+  setLights(n: number) {
+    if (n === this.lights.length) return false;
+    while (this.lights.length > n) this.lights.pop()!.L.removeFromParent();
+    while (this.lights.length < n) {
+      const L = new PointLight(0xffffff, 0, 9, 2);
+      L.castShadow = false; L.name = 'fx-light'; L.position.set(0, -50, 0);
+      this.root.add(L); this.lights.push({ L, k: 0, on: false });
+    }
+    // every batch and rig drawn once more (warmUp) under the new light set, before the fight starts
+    this.warm = Math.max(this.warm, 3);
+    return true;
+  }
+  /** something glowing this frame that could light the arena round it: strength s (1 = a big beam's mouth), colour c */
+  private glowAt(x: number, y: number, z: number, s: number, c: RGB) {
+    if (!this.lights.length || s <= 0.02 || this.nGlow >= this.glows.length) return;
+    const g = this.glows[this.nGlow++];
+    g.x = x; g.y = y; g.z = z; g.s = s; g.c = c;
+  }
+  /** The strongest glows (by strength over distance to the lens) take the lights: each keeps the light already nearest it, so a
+   *  light follows its effect instead of hopping. Intensity eases up in 30 ms and down in 150 ms, in the effect's colour, held
+   *  under what would blow out the body nearest it. */
+  private lightPass(dt: number, cam: Camera) {
+    const Ls = this.lights;
+    if (!Ls.length) return;
+    // the flashes of the last moments (hits, muzzles, pops) glow while they last
+    const K = this.K;
+    for (const fl of K.flashes) { const age = K.clock - fl.t; if (age >= 0 && age < fl.life) this.glowAt(fl.x, fl.y, fl.z, Math.min(1.4, fl.size * 1.3) * (1 - age / fl.life), fl.c); }
+    const mg = this.mega.glow(this.tv);
+    if (mg > 0) this.glowAt(this.tv.x, this.tv.y, this.tv.z, 1.2 * mg, WHITE);
+    const cp = cam.position, G = this.glows, n = this.nGlow;
+    for (let i = 0; i < n; i++) { const g = G[i]; (g as Glow & { w?: number }).w = g.s / Math.max(2, Math.hypot(g.x - cp.x, g.y - cp.y, g.z - cp.z)); }
+    const order = G.slice(0, n).sort((a, b) => ((b as Glow & { w: number }).w - (a as Glow & { w: number }).w));
+    for (const l of Ls) l.on = false;
+    const taken: Glow[] = [];
+    for (const g of order) {
+      if (taken.length >= Ls.length) break;
+      // a glow within 1.5 m of one already lit shares its light
+      if (taken.some((t) => Math.hypot(t.x - g.x, t.y - g.y, t.z - g.z) < 1.5)) continue;
+      let best: FxLight | null = null, bd = Infinity;
+      for (const l of Ls) { if (l.on) continue; const d = l.k > 0.01 ? Math.hypot(l.L.position.x - g.x, l.L.position.y - g.y, l.L.position.z - g.z) : 50 + l.k; if (d < bd) { bd = d; best = l; } }
+      if (!best) break;
+      taken.push(g); best.on = true;
+      const L = best.L;
+      // never lower than 0.8 m over the ground: a light lying on the floor lights none of it (it meets it edge-on)
+      L.position.set(g.x, Math.max(g.y, groundY(g.x, g.z) + 0.8), g.z); L.color.setRGB(g.c[0], g.c[1], g.c[2]);
+      // the nearest body's surface: the light there stays under LIGHT_BODY lux
+      let dn = 9;
+      for (const m of this.mons) if (m.root.visible) dn = Math.min(dn, Math.max(0.5, m.centre.distanceTo(L.position) - m.radius * 0.5));
+      const want = Math.min(g.s * LIGHT_I, LIGHT_BODY * dn * dn);
+      best.k = want > best.k ? best.k + (want - best.k) * Math.min(1, dt / 0.03) : best.k + (want - best.k) * Math.min(1, dt / 0.15);
+    }
+    for (const l of Ls) {
+      if (!l.on) l.k += (0 - l.k) * Math.min(1, dt / 0.15);
+      if (l.k < 0.01) l.k = 0;
+      l.L.intensity = l.k;
+    }
+  }
+
+  // ================================================================ G3: cover that shatters (wow #7)
+  /** A rock, a barrel cluster or a tomb the sim just broke (arenas/kit.ts solids() noticed it gone and hid it). */
+  shatter(e: ArenaBreak) {
+    const K = this.K, y = e.y + e.h * 0.45, c = e.col;
+    if (e.kind === 'barrel') {
+      // oil drums: fire bits, an orange flash and smoke, metal bits
+      K.flash(e.x, y, e.z, 1.4 + e.r * 0.4, PAL.Fire.main, 0.2, 2.6);
+      K.typeBits('Fire', e.x, y, e.z, 1.5 + e.r * 0.4);
+      K.puff(e.x, e.y + 0.4, e.z, 6, SMOKE_DARK, BLACK, 0.6 + e.r * 0.3, 1.6, 1.4, 1.4);
+      K.rockBurst(e.x, y, e.z, 6, 5, e.r * 0.22, c, 5);
+      sfx('assets/sfx/_UNK_DUN_Shatter.ogg', 0.7);
+    } else if (e.kind === 'tomb') {
+      // a gravestone: stone bits and a purple swirl of what it held
+      K.rockBurst(e.x, y, e.z, 8, 4.5, e.r * 0.3, c, 4.5);
+      K.typeBits('Ghost', e.x, y, e.z, 1.6 + e.r * 0.3);
+      K.puff(e.x, e.y + 0.3, e.z, 5, rgb('#b9a6ff'), rgb('#4a3a8a'), 0.6 + e.r * 0.3, 1.4, 1.1, 0.9);
+      K.flash(e.x, y, e.z, 1 + e.r * 0.3, PAL.Ghost.main, 0.18, 2.2);
+      sfx('assets/sfx/_UNK_DUN_Break.ogg', 0.7);
+    } else {
+      // stone: chunks, dust and a ring along the floor
+      K.rockBurst(e.x, y, e.z, 10, 5, e.r * 0.35, c, 5);
+      K.puff(e.x, e.y + 0.3, e.z, 6, DUST, DUST_DARK, 0.5 + e.r * 0.4, 2.2, 1, 0.7);
+      K.shock(e.x, e.z, e.r * 0.5, e.r * 2.6, 0.42, DUST, 1.6, 0, e.y + 0.06);
+      sfx('assets/sfx/_UNK_DUN_Break.ogg', 0.75);
+    }
+    this.trauma += 0.1;
+  }
+
+  // ================================================================ G3: weight (game-feel 4.17)
+  /** Skids while a body is knocked back fast, a slam when it is stopped dead by a rock or the wall, a ring when it lands
+   *  from high up. All of it cosmetic: the sim moved the body, this only shows it. */
+  private weight(dt: number, b: Battle) {
+    if (dt <= 0) return;
+    const K = this.K, ar = b.arena as { w: number; h: number; wall: number } | undefined;
+    b.sides.forEach((s, i) => {
+      const e = s.ent, w = this.wt[i], mv = this.mons[i], m = activeMon(s);
+      if (!mv || i > 1) return;
+      if (w.b !== b || m.fainted || e.hidden > 0) { w.b = b; w.x = e.x; w.y = e.y; w.sp = 0; w.peak = 0; w.land = e.landT ?? 0; return; }
+      // a hitstop holds the fight still: no frame of it counts as stopped dead
+      if (b.hitstop > 0) { w.x = e.x; w.y = e.y; return; }
+      const kb = Math.hypot(e.kx ?? 0, e.ky ?? 0), z = e.z ?? 0;
+      const rx = mv.root.position.x, rz = mv.root.position.z, gy = mv.gy, rad = mv.radius;
+      const dx = kb > 1 ? (e.kx ?? 0) / kb : 0, dz = kb > 1 ? (e.ky ?? 0) / kb : 0;
+      // how much of the knockback the body really travelled this frame (along its direction): about 1 while it flies free, near
+      // 0 once something stops it (pressed on a rock, the sim slides it round the rock's edge: sideways, not along)
+      const sp = kb > 1 ? ((e.x - w.x) * dx + (e.y - w.y) * dz) / dt / kb : 0;
+      w.x = e.x; w.y = e.y; w.slam = Math.max(0, w.slam - dt);
+      // skid: puffs at the feet behind the motion every 0.04 s, a faint dark streak on the floor
+      if (kb > 260 && z < 2) {
+        w.skid -= dt;
+        if (w.skid <= 0) {
+          w.skid = 0.04;
+          const fx = rx - dx * rad * 0.5, fz = rz - dz * rad * 0.5;
+          K.puff(fx, gy + 0.1, fz, 2, GREY, DUST_DARK, rnd(0.3, 0.45), 1.3, 0.6, 0.4);
+          const p = K.pt(SH.scorch, rx + rnd(-0.08, 0.08), gy + 0.035, rz + rnd(-0.08, 0.08), 2, rad * 0.45, rad * 0.5, rgb('#2a2420'), BLACK, 1, 0, 0);
+          if (p) { p.mode = MODE.ground; p.fadePow = 2; p.a = 0.25; p.rot = Math.atan2(dz, dx); }
+        }
+      } else w.skid = 0;
+      // slam: knocked back fast, then stopped dead (from flying free to under 40% of its knockback in a frame) within 0.6 m
+      // of a rock or the wall
+      if (kb > 300 && w.sp > 0.6 && sp < 0.4 && w.slam <= 0) {
+        const r = bodyRadius(spriteKey(m)), reach = 24;
+        let rock: { x: number; y: number; r: number } | null = null;
+        for (const rk of b.rocks as { x: number; y: number; r: number }[]) if (Math.hypot(e.x - rk.x, e.y - rk.y) - rk.r - r * 0.7 < reach) { rock = rk; break; }
+        const wall = !!ar && Math.min(e.x - ar.wall, ar.w - ar.wall - e.x, e.y - ar.wall, ar.h - ar.wall - e.y) - r * 0.6 < reach;
+        if (rock || wall) {
+          w.slam = 0.5;
+          const cx = rock ? (rx + wx(rock.x)) / 2 : rx + dx * rad, cz = rock ? (rz + wz(rock.y)) / 2 : rz + dz * rad;
+          K.puff(cx, gy + 0.3, cz, 4, DUST, DUST_DARK, 0.45, 1.8, 0.8, 0.8);
+          if (rock) K.rockBurst(cx, gy + 0.5, cz, 3, 3, 0.1, ROCK, 3.5);
+          K.shock(cx, cz, 0.2, 1.1, 0.3, GREY, 1.4, 0, gy + 0.06);
+          this.trauma += 0.12;
+          sfx('assets/sfx/EVT_Tackle.ogg', 0.55, 0.9);
+        }
+      }
+      w.sp = sp;
+      // a heavy landing: down from over 2 m (a dodge, a hop), or a Fly ending (the sim's landT)
+      if (z > 4) w.peak = Math.max(w.peak, z);
+      const flew = (e.landT ?? 0) !== w.land;
+      if (flew) w.land = e.landT ?? 0;
+      if ((z <= 2 && w.peak / PX > 2) || (flew && e.landT)) {
+        K.shock(rx, rz, 0.3, Math.max(1, rad * 1.4), 0.4, DUST, 1.6, 0, gy + 0.06);
+        K.puff(rx, gy + 0.12, rz, 3, GREY, DUST_DARK, 0.4, 1.4, 0.6, 0.3);
+        this.trauma += 0.08;
+      }
+      if (z <= 2) w.peak = 0;
+    });
   }
 
   private st(o: object, f: number) {
@@ -211,7 +388,12 @@ export class Vfx {
     K.orbs.push(0, -50, 0, 0.001, 1, 0, 0, 0, 0, 0, 0, 0, WHITE, 1, 1, WHITE, 1, 0.003);
     K.crystals.push(0, -50, 0, 0.001, 1, 0, 0, 0, OV.crystal, 0, 0, 0, WHITE, 1, 1, WHITE, 1, 0.003);
     K.rocks.push(0, -50, 0, 0.001, 1, this.tq.identity(), WHITE);
-    const show = this.warm > 0;
+    this.warmShow(this.warm > 0);
+  }
+  /** Every rig and overlay shown (or hidden again) for a warm-up render: the weather field, the field-terrain overlay, the beams,
+   *  waves, sweeps, the Mega cocoon and the balls. Battle3D's warmBodies draws them under each fight's own arena and lights (an
+   *  arena's light set is in even the unlit materials' pipelines: the first rain on a new arena built two shaders mid-fight). */
+  warmShow(show: boolean) {
     for (const r of this.lasers) if (!r.busy) r.mesh.visible = show;
     if (!this.mega.active) this.mega.warm(show);
     this.balls.warm(show);
@@ -302,6 +484,8 @@ export class Vfx {
     const r = Math.max(0.13, (p.r / PX) * 0.85) * (1 + (p.pow || 0) * 0.5);
     const dvx = p.vx / speed, dvz = p.vy / speed;
     s.x = x; s.y = y; s.z = z; s.r = r;
+    // a glowing shot lights the floor it flies over (rocks and needles don't glow)
+    if (s.kind !== PK.rock && s.kind !== PK.needle) this.glowAt(x, y, z, Math.min(1, 0.2 + r * 1.6), S.main);
     const pulse = 1 + Math.sin(s.t * 30) * 0.06;
     switch (s.kind) {
       case PK.leaf:
@@ -480,6 +664,8 @@ export class Vfx {
       if (endOn > 0.55) { const gk = 1 - (endOn - 0.55) / 0.45 * 0.35, sz = R0 * 2.1; P.bill(1, (X[i0] + X[i1]) * 0.5, (Y[i0] + Y[i1]) * 0.5, (Z[i0] + Z[i1]) * 0.5, sz, sz, 0, SH.glow, 0, 0, B.main, 0.5, 1, B.edge, 0.5, 0.18 * fade * gk); }
       else P.line(1, X[i0], Y[i0], Z[i0], X[i1], Y[i1], Z[i1], R0 * 1.8, SH.band, 0, B.main, 0.35 * fade, 1, B.edge, 0.35, 0.28 * fade);
     }
+    // the beam lights the arena at its mouth (a little ahead of it, off the shooter's face) and where it ends
+    this.glowAt(mx + ax, my, mz + ay, 0.75 * fade, B.main);
     // muzzle flare
     const pul = 1 + 0.14 * Math.sin(tm * 52);
     K.orbs.push(mx, my, mz, R0 * 0.62 * pul, 1, ax, 0, ay, OV.energy, 0, s.seed, 0, B.main, B.kMain, 1, B.edge, 1, fade);
@@ -492,6 +678,7 @@ export class Vfx {
     const tdx = X[Math.max(0, ie - 1)] - ex, tdz = Z[Math.max(0, ie - 1)] - ez, tl = Math.hypot(tdx, tdz) || 1;
     const bx = tdx / tl, bz = tdz / tl; // pointing back up the beam
     if (L > 0.5 && !x.clash) {
+      this.glowAt(ex + bx * 0.6, ey, ez + bz * 0.6, (contact >= 0 ? 1.1 : 0.85) * fade, B.main);
       const sp = R0 * (contact >= 0 ? 1.15 : 1.45) * (1 + 0.15 * Math.sin(tm * 45));
       // matter beams (fire / water / ice) end in spray and heat, not a glowing ball: a faint core only
       const matter = B.spill === 'fire' || B.spill === 'dragon' || B.spill === 'water' || B.spill === 'bubble' || B.spill === 'ice' || B.spill === 'aurora';
@@ -516,6 +703,7 @@ export class Vfx {
       const other = b.beams.find((o: any) => o !== x && o.laser && o.clash === x.clash), B2 = other ? beamStyle(other.move) : B;
       const cx = wx(x.clash.x), cz = wz(x.clash.y + BEAM_LIFT), cy = Y[n - 1];
       const alt = Math.floor(tm * 30) % 2 === 0, sz = (R0 + ((other?.w ?? x.w) * 0.62) / PX) * 1.6;
+      this.glowAt(cx, cy, cz, 1.4, alt ? B.main : B2.main);
       P.bill(1, cx, cy, cz, sz * 2.2, sz * 2.2, tm * 4, SH.burst, 0, 0, WHITE, 2, 1, alt ? B.main : B2.main, 1.6, 1, 0.3);
       P.bill(1, cx, cy, cz, sz * 3.2, sz * 3.2, -tm * 2, SH.speed, 0, 0, WHITE, 1.6, 1, alt ? B2.main : B.main, 1.4, 0.8, (Math.floor(tm * 20) % 9) / 10);
       P.bill(1, cx, cy, cz, sz * 2.8, sz * 2.8, 0, SH.flare, 0, 0, WHITE, 1.8, 1, B.main, 1.4, 0.8);
@@ -732,6 +920,7 @@ export class Vfx {
       const v = boom ? OV.fire : type === 'Electric' ? OV.elec : OV.dome;
       const dc = boom && id === 'mistyexplosion' ? PAL.Fairy : boom ? PAL.Fire : S;
       K.orbs.push(X, G, Z, R * (boom ? 0.9 : 1), a.ground ? 0.3 : boom ? 0.85 : 0.6, 0, 1, 0, v, k, s.seed, 0, dc.main, boom ? 2 : 1.6, 1, dc.edge, 1.3, (boom ? 1 : 0.75) * fade * (1 - k * 0.5));
+      if (!a.ground) this.glowAt(X, G + 0.9, Z, (boom ? 1.5 : 0.7) * fade * (1 - k * 0.6), dc.main);
     } else {
       // status areas (Growl, Leer...): a ring wave of the type colour
       P.bill(1, X, G + 1, Z, R * 0.6, R * 0.6, 0, SH.ring, k, 0, WHITE, 1.6, 1, S.main, 1.4, 0.7 * fade * (1 - k));
@@ -1234,6 +1423,7 @@ export class Vfx {
       this.logN = r.n;
       if (r.k === 'fire' && r.pow > 0 && (r.side === 0 || r.side === 1)) this.released[r.side] = { pow: Math.min(1, r.pow), mv: r.mv };
       else if (r.k === 'dodge' && (r.side === 0 || r.side === 1)) this.nearMiss[r.side] = true;
+      else if (r.k === 'hit' && !r.tick && (r.tier >= 4 || r.ko) && this.bigHits.length < 4) this.bigHits.push({ x: wx(r.x), z: wz(r.y), s: r.ko ? 1 : 0.7 });
     }
   }
 
@@ -1316,11 +1506,13 @@ export class Vfx {
           const fl = 0.45 + 0.35 * (Math.floor(b.time * 16) % 2) * Math.max(0.3, wind);
           P.flat(0, wx(sx) + Math.cos(ang) * len / 2, mv.gy + 0.06, wz(sy + BEAM_LIFT) + Math.sin(ang) * len / 2, len / 2, hw, ang, SH.lane, 0, len * 0.9, WHITE, 1.2, 1, S.main, 1.4, fl);
           K.orbs.push(M.x, M.y, M.z, 0.1 + wind * 0.25, 1, 0, 0, 0, OV.energy, 0, 0, 0, S.main, 1.8, 1, S.edge, 1.2, 0.9);
+          this.glowAt(M.x + e.aimX * 0.6, M.y, M.z + e.aimY * 0.6, 0.15 + wind * 0.5, S.main);
           if (tick) for (let k = 0; k < 2; k++) { const a = Math.random() * 6.28, r = rnd(0.6, 1.2), ey = rnd(-0.5, 0.5); const p = K.pt(SH.spark, M.x + Math.cos(a) * r, M.y + ey, M.z + Math.sin(a) * r, 0.25, 0.12, 0.03, WHITE, S.main, 2.2); if (!p) break; p.vx = -Math.cos(a) * r / 0.25; p.vy = -ey / 0.25; p.vz = -Math.sin(a) * r / 0.25; }
         } else if (act.charging) {
           // long charge (Solar Beam, Sky Attack...): power drawn in from all round, a ring on the floor
           P.flat(0, rx, mv.gy + 0.06, rz, rad + 0.6 + Math.sin(b.time * 8) * 0.06, rad + 0.6, b.time, SH.ring, 0.6, 0, WHITE, 1.4, 1, S.main, 1.4, 0.7);
           K.orbs.push(M.x, M.y, M.z, 0.12 + wind * 0.3, 1, 0, 0, 0, OV.energy, 0, 0, 0, S.main, 1.8, 1, S.edge, 1.2, 0.9);
+          this.glowAt(M.x + e.aimX * 0.6, M.y, M.z + e.aimY * 0.6, 0.2 + wind * 0.55, S.main);
           if (tick) for (let k = 0; k < 3; k++) { const a = Math.random() * 6.28, r = rnd(1, 1.8), ey = rnd(-0.6, 1); const p = K.pt(SH.spark, M.x + Math.cos(a) * r, M.y + ey, M.z + Math.sin(a) * r, 0.35, 0.14, 0.03, WHITE, S.main, 2.2); if (!p) break; p.vx = -Math.cos(a) * r / 0.35; p.vy = -ey / 0.35; p.vz = -Math.sin(a) * r / 0.35; }
         } else if (act.pow && !act.noOrb) {
           // a held shot charging at the mouth: an orb that grows, ringed when full
@@ -1328,6 +1520,7 @@ export class Vfx {
           const ox = M.x + ax * (0.2 + act.pow * 0.25), oz = M.z + ay * (0.2 + act.pow * 0.25);
           K.orbs.push(ox, M.y, oz, r * (1 + Math.sin(b.time * 30) * 0.06), 1, 0, 0, 0, ORB_V[T] ?? OV.energy, 0, 0, 0, S.main, 1.7, 1, S.edge, 1.3, 1);
           P.bill(1, ox, M.y, oz, r * 2.6, r * 2.6, 0, SH.glow, 0, 0, S.main, 1, 1, S.edge, 1, 0.6);
+          this.glowAt(ox + ax * 0.4, M.y, oz + ay * 0.4, 0.2 + act.pow * 0.6, S.main);
           if (act.pow >= 1) P.bill(1, ox, M.y, oz, r * 1.8, r * 1.8, b.time * 3, SH.ring, 0.5, 0, WHITE, 2, 1, S.main, 1.6, 0.8 + Math.sin(b.time * 20) * 0.2);
         } else if (wind < 1 && act.wind > 0.15 && tick && Math.random() < 0.6) {
           // melee wind-up glint

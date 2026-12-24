@@ -21,13 +21,19 @@ export interface View {
   dim: { value: number };
   /** letterbox (G2's cinematics): 0 off .. 1 a navy bar 9% of the screen's height over the top and the bottom */
   bars: { value: number };
+  /** the bloom's strength and its luminance threshold (G3's sunny weather lowers it), both uniforms; null under ?perf=no-bloom */
+  bloom: { strength: { value: number }; threshold: { value: number } } | null;
+  /** Draw another scene + camera through this same chain (perf P17: the menus' Stage shares the battle's view, never
+   *  rendering in the same frame); no arguments puts back the scene and camera the view was made for. */
+  use(scene?: Scene, camera?: Camera): void;
   render(): void;
 }
 
 // WebGPURenderer falls back to WebGL 2 on its own when navigator.gpu is missing.
 export async function createRenderer(canvas: HTMLCanvasElement) {
   // ?perf (engine/perf.ts): GPU timestamp queries for the overlay's GPU ms
-  const renderer = new WebGPURenderer({ canvas, antialias: false, trackTimestamp: PERF });
+  // ?webgl: the WebGL 2 fallback on a machine that has WebGPU (a dev aid: test what browsers without it draw)
+  const renderer = new WebGPURenderer({ canvas, antialias: false, trackTimestamp: PERF, forceWebGL: new URLSearchParams(location.search).has('webgl') });
   renderer.toneMapping = NeutralToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
@@ -124,9 +130,19 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
       const pipeline = new RenderPipeline(renderer);
       pipeline.outputColorTransform = false;
       pipeline.outputNode = fxaa(renderOutput(vec4(out, 1)));
+      // the scene pass draws once per node frame: a second scene through the same chain within one frame would get the first
+      // one's picture, so a render of another scene + camera than the last one this frame starts a node frame of its own
+      const nf = (renderer as unknown as { _nodes: { nodeFrame: { frameId: number; update(): void } } })._nodes.nodeFrame;
+      let lastId = -1, lastScene: unknown = null, lastCam: unknown = null;
       return {
         pipeline, flash: { color: flashColor, amount: flashAmt, impact, lite, lines, impUV, impSeed }, vig: { color: vigCol, amount: vigAmt },
-        dim: dimAmt, bars: barsAmt, render: () => pipeline.render(),
+        dim: dimAmt, bars: barsAmt, bloom: glow ? { strength: glow.strength, threshold: glow.threshold } : null,
+        use: (s?: Scene, c?: Camera) => { scenePass.scene = s ?? scene; scenePass.camera = c ?? camera; },
+        render: () => {
+          if (nf.frameId === lastId && (scenePass.scene !== lastScene || scenePass.camera !== lastCam)) nf.update();
+          lastId = nf.frameId; lastScene = scenePass.scene; lastCam = scenePass.camera;
+          pipeline.render();
+        },
       };
     },
     resize,

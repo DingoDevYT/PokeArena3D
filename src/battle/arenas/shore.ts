@@ -196,7 +196,7 @@ export async function buildShore(ar: any): Promise<ArenaView> {
     const prop = props.get(R.pick(['Rock_Medium_2', 'Rock_Medium_3']))!, foot = Math.max(prop.box.max.x - prop.box.min.x, prop.box.max.z - prop.box.min.z);
     const obj = ownCopy(prop, (r * 2.3) / foot);
     obj.rotation.y = R() * 6.28;
-    return { obj };
+    return { obj, col: '#c8a878' };
   });
   chainModels(w, 'driftwood', ap.get('driftwood')!, 2.6, heightAt, { thick: 1.3 });
   tallGrass(w, { lo: '#7d7a2e', mid: '#b4b455', hi: '#efe19a' });

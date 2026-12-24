@@ -234,7 +234,7 @@ export async function buildPlaza(ar: any): Promise<ArenaView> {
     if (o.prop === 'planter') {
       const base = piece('planter_single', (r * 2) / 2.0); g.add(base);
       const shrub = piece('shrub', (r * 2) / 2.6); shrub.position.y = 0.55 * (r / 1.1); g.add(shrub);
-      return { obj: g };
+      return { obj: g, col: '#b8aa98' };
     }
     if (o.prop === 'lamp') return null;                     // collider only: the lamp itself is instanced with the street lamps
     if (o.prop === 'cafe') {
@@ -246,7 +246,7 @@ export async function buildPlaza(ar: any): Promise<ArenaView> {
     if (o.prop === 'crate') {
       const a = piece('crate', 1.0); a.rotation.y = R() * 0.5; g.add(a);
       const b = piece('crate', 0.68); b.position.set(0.3, 1.0, 0.1); b.rotation.y = R() * 1.2; g.add(b);
-      return { obj: g };
+      return { obj: g, col: '#a8865a' };
     }
     return null;
   });

@@ -1,6 +1,7 @@
 import { mix, mx_fractal_noise_float, mx_worley_noise_float, smoothstep, time, vec3 } from 'three/tsl';
 import { hex, particles, type ArenaView } from './kit';
 import { buildLgpe } from './lgpe';
+import { REACT } from './react';
 
 /* Victory Road: the sandy chamber of Let's Go's Victory Road (public/world/maps/victory.glb, cut from the user's map rip by
    tools/build-maps.mjs), lit like a torch-lit cave: warm light from above, cold dark rock all round, dust in the air.
@@ -20,7 +21,7 @@ export function buildVictory(ar: any): Promise<ArenaView> {
     make: (o, r, tpl) => {
       if (o.prop === 'pillarA') return { obj: tpl('rockA', r, 1.0) };
       if (o.prop === 'pillarB') return { obj: tpl('rockC', r, 1.0) };
-      return { obj: tpl(o.prop === 'block' ? 'rockB' : 'rockD', r, 1.0) };
+      return { obj: tpl(o.prop === 'block' ? 'rockB' : 'rockD', r, 1.0), col: '#b49a78' };
     },
     grass: { lo: '#1d2c14', mid: '#4a6a2a', hi: '#a8c862' },
     pool: (q, d) => {
@@ -32,6 +33,6 @@ export function buildVictory(ar: any): Promise<ArenaView> {
     },
     // the trainers stand on the ledges past the end lines (the default spot); the next cliff step rises from |x| 30.9, so
     // the lens stops half a metre past the end lines
-    view: { lensPad: { x: 0.5, z: 1.2 } },
+    view: { lensPad: { x: 0.5, z: 1.2 }, react: REACT.dust },
   });
 }

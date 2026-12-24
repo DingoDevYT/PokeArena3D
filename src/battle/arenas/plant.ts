@@ -2,6 +2,7 @@ import { mix, mx_fractal_noise_float, mx_worley_noise_float, sin, smoothstep, ti
 import { Group } from 'three/webgpu';
 import { courtCorner, hex, particles, type ArenaView } from './kit';
 import { buildLgpe } from './lgpe';
+import { REACT } from './react';
 
 /* Power Plant: the generator hall of Let's Go's Power Plant (public/world/maps/plant.glb), partitions stripped so the whole
    floor is one fighting hall inside the original shell. Cold blue-white work lights, a dark control-room haze outside,
@@ -18,10 +19,10 @@ export function buildPlant(ar: any): Promise<ArenaView> {
     },
     under: '#4c5560',
     make: (o, r, tpl) => {
-      if (o.prop === 'gen') return { obj: tpl('gen', r, 1.05) };
+      if (o.prop === 'gen') return { obj: tpl('gen', r, 1.05), col: '#8a96a4' };
       const g = new Group();   // an oil-drum cluster
       for (const [dx, dz] of [[0, 0], [0.55, 0.15], [0.15, -0.6]]) { const b = tpl('barrel', r, 0.55); b.position.set(dx * r, 0, dz * r); b.rotation.y = dx * 9; g.add(b); }
-      return { obj: g };
+      return { obj: g, kind: 'barrel', col: '#5c6670' };
     },
     grass: { lo: '#10252a', mid: '#2f7a6c', hi: '#8aeed0' },
     pool: (q, d) => {
@@ -36,6 +37,6 @@ export function buildPlant(ar: any): Promise<ArenaView> {
     // (inner faces at z -22.4): the trainers take the corners. Looking in through a wall the lens may pass it like any
     // arena's edge, and the shell near it opens (kit.ts lensShell), so a Pokemon backed up to its end wall is still filmed
     // from behind, not from overhead; running along a wall it stays in front of it
-    view: { trainerSpot: courtCorner, lensPad: { x: 0.9, z: 1.2 }, lensPadIn: { x: -0.3, z: 0.3 }, lensShell: { x: 30.05, z: 22.35 } },
+    view: { trainerSpot: courtCorner, lensPad: { x: 0.9, z: 1.2 }, lensPadIn: { x: -0.3, z: 0.3 }, lensShell: { x: 30.05, z: 22.35 }, react: REACT.spark },
   });
 }

@@ -1,6 +1,7 @@
 import { mix, mx_fractal_noise_float, smoothstep, time, vec3 } from 'three/tsl';
 import { hex, particles, type ArenaView } from './kit';
 import { buildLgpe } from './lgpe';
+import { REACT } from './react';
 
 /* Pokémon Tower: the green-tiled graveyard floor of Let's Go's Pokémon Tower (public/world/maps/tower.glb) with its arched
    stained-glass wall. A violet haze, cold moonlight and wisps floating up from the stones. The rip's gravestones are the
@@ -16,7 +17,7 @@ export function buildTower(ar: any): Promise<ArenaView> {
       return mix(c, vec3(0.28, 0.18, 0.42), smoothstep(0.45, 0.85, mist).mul(0.5).mul(smoothstep(0.0, 0.3, elev)));
     },
     under: '#66786a',
-    make: (o, r, tpl) => ({ obj: tpl(o.prop === 'tombB' ? 'tombB' : 'tomb', r, o.prop === 'tombB' ? 1.0 : 1.05) }),
+    make: (o, r, tpl) => ({ obj: tpl(o.prop === 'tombB' ? 'tombB' : 'tomb', r, o.prop === 'tombB' ? 1.0 : 1.05), kind: 'tomb', col: '#8e8c9c' }),
     grass: { lo: '#2a2644', mid: '#6a6aa0', hi: '#c9c6ee' },
     pool: (q, d) => {
       const n = mx_fractal_noise_float(vec3(q.mul(0.9), time.mul(0.12)), 3, 2, 0.5).mul(0.5).add(0.5);
@@ -29,6 +30,6 @@ export function buildTower(ar: any): Promise<ArenaView> {
     // there): each trainer stands on the tiles nearest its end-line spot, 0.6 m in from the end line, clear of the cover and
     // the tall grass (found by casting rays down onto the map: the west strip of floor runs z -5.8 .. -7.0, the east one
     // z 6.2 .. 8.4)
-    view: { trainerSpot: (_side, def) => (def.x < 0 ? { x: -29.4, z: -6.4 } : { x: 29.4, z: 7.3 }) },
+    view: { react: REACT.wisp, trainerSpot: (_side, def) => (def.x < 0 ? { x: -29.4, z: -6.4 } : { x: 29.4, z: 7.3 }) },
   });
 }

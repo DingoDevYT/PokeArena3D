@@ -8,8 +8,8 @@ import { TPSCamera } from './camera';
 import { MonView } from './mon';
 import { TrainerView, preloadTrainer, spawnTrainer, trainerFor } from './trainer';
 import { Portrait } from './portrait';
-import { Vfx, moveColor } from './vfx';
-import { Juice } from './juice';
+import { Vfx, lightCount, moveColor } from './vfx';
+import { Juice, flashMode } from './juice';
 import { Director } from './director';
 import { BALL_SFX, INTRO_ADD, IntroCine, sendOuts, type CineCtx } from './fx/intro';
 import { KoCine } from './fx/ko';
@@ -129,6 +129,8 @@ export class Battle3D {
       const arena = await arenaP;
       if (stale() || !arena) return;
       this.vfx ??= new Vfx(this.scene, this.mons, this.view);
+      // G3's effect lights: OPTS.lights, read here, never mid-fight. A new count changes every lit shader, so all is warmed afresh
+      if (!this.onScreen() && this.vfx.setLights(lightCount())) { this.warmed.clear(); this.shot = new WeakSet(); }
       // warm the shader pipelines for the arena, the effects and one body of every species now, behind the loading bar
       // (each copy's materials compile to the same pipelines), so attach() and the first frames have nothing left to build
       const fresh = ids.filter((id) => !this.warmed.has(id) && !this.warming.has(id));
@@ -332,6 +334,9 @@ export class Battle3D {
     const cams = () => { for (const m of bodies) this.portrait.still(this.R, m, { x: 0, y: 0, w: 64, h: 64 }, 'Normal', 0, 0); };
     // a Poke Ball (pokeball.ts) in the shot too, its lid open: the first throw compiles nothing
     const me = this.mons[this.me];
+    // and every effect rig and overlay (the weather field, the beams...) under this fight's arena and lights (G3: the first
+    // rain on a new arena built its shaders mid-fight)
+    this.vfx?.warmShow(true);
     this.vfx?.balls.warm(true, me ? this.tmp.copy(me.root.position).setY(me.root.position.y + 1) : undefined);
     try {
       this.frame(); this.view.render(); cams();
@@ -339,6 +344,7 @@ export class Battle3D {
       for (const t of folk) setFade(t.fx, 0.5);
       this.frame(); this.view.render(); cams();
     } catch { /* they compile on first draw instead */ }
+    this.vfx?.warmShow(false);
     this.vfx?.balls.warm(false);
     bodies.forEach((m, i) => { setFade(m.fx, 1); m.root.visible = seen[i]; });
     for (const t of folk) setFade(t.fx, 1);
@@ -515,6 +521,8 @@ export class Battle3D {
     for (const m of this.mons) { m.mine = m.side.idx === mine; m.update(mg && m.side.idx === mg.side.idx ? wall : fight, b, wall, this.camRight); }
     perf.end('mons'); perf.begin('arena');
     this.arena.update(wall, b, this.camera.cam.position, me.root.position);
+    // G3: cover the sim broke this frame breaks up on screen (stone, oil drums, gravestones)
+    if (this.arena.events.length) for (const e of this.arena.events.splice(0)) this.vfx!.shatter(e);
     perf.end('arena'); perf.begin('trainers');
     for (const t of this.trainers) { const mv = this.mons[t.side.idx]; t.update(wall, b, this.arena, mv.root.position, this.camera.cam, b.demo ? undefined : me, t.side.idx === this.me); }
     // the send-outs the trainers just saw: a quick ball (and a swap's recall tether); the intro throws a fresh fight's first
@@ -533,6 +541,11 @@ export class Battle3D {
     perf.begin('vfx');
     this.vfx!.me = mine;
     this.vfx!.update(wall, b, this.camera.cam);
+    // G3: the arena answers big hits (leaves, dust, snow, sparks, a wisp); the world's slams, landings and breaks shake the view
+    const V = this.vfx!;
+    for (const h of V.bigHits) V.trauma += this.arena.react(V.K, h.x, h.z, h.s);
+    if (!b.demo && V.trauma > 0) J.trauma = Math.min(1, J.trauma + V.trauma);
+    V.trauma = 0;
     perf.end('vfx'); perf.begin('juice');
     // the director reads this frame's juice events against the view they are drawn from; then the hit feel goes on the camera
     // (its rotational shake and kicks, the FOV punch), after cine()'s lookAt and before the render. The aim was taken in
@@ -547,6 +560,10 @@ export class Battle3D {
     f.impact.value = P.impact; f.lite.value = P.lite; f.lines.value = P.lines;
     if (P.lines > 0) { const s = this.project(P.at, this.scr), behind = s.x < -900; f.impUV.value.set(behind ? 0.5 : s.x / innerWidth, behind ? 1.25 : s.y / innerHeight); f.impSeed.value = P.seed; }
     this.view.vig.amount.value = P.vig; this.view.vig.color.value.copy(P.vigCol);
+    // G3's weather: a rain's lightning flashes the screen blue-white (OPTS.flash turns it down or off), the sun lowers the bloom
+    const WX = this.arena.weather, fm = flashMode(), lk = WX.flash * (fm === 'full' ? 0.32 : fm === 'reduced' ? 0.14 : 0);
+    if (lk > f.amount.value) { f.amount.value = lk; f.color.value.setRGB(0.82, 0.88, 1); }
+    if (this.view.bloom) this.view.bloom.threshold.value = 0.82 - 0.1 * WX.sun;
     // the near-lens dissolve (world/lens.ts): props at the lens or on its line to your Pokemon's body go see-through; tall
     // grass on the ground round the lens, to 0.6 m short of your Pokemon's centre (at least 3.5 m), too, but not at its feet
     const cp = this.camera.cam.position;

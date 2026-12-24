@@ -73,6 +73,14 @@ function emblemTexture() {
 const premul = (m: MeshBasicNodeMaterial) => { m.blending = CustomBlending; m.blendSrc = OneFactor; m.blendDst = OneMinusSrcAlphaFactor; m.blendSrcAlpha = OneFactor; m.blendDstAlpha = OneMinusSrcAlphaFactor; return m; };
 
 export class MegaCine {
+  private glowK = 0;
+  /** G3's effect lights: how bright the closing cocoon is (0 when none shows), its centre into `out` */
+  glow(out: Vector3) {
+    const c = this.cocoon;
+    if (!c.visible || c.position.y < -10) return 0;
+    out.copy(c.position);
+    return this.glowK;
+  }
   private cocoon: Mesh;
   private emblem: Mesh;
   private u = { k: uniform(0), crack: uniform(0) };
@@ -232,6 +240,7 @@ export class MegaCine {
     this.u.k.value = k; this.u.crack.value = crack;
     const pulse = 1 + 0.05 * Math.sin(t * (10 + crack * 30)) * (0.3 + crack);
     this.cocoon.visible = k > 0.01;
+    this.glowK = k * (1 + crack);
     this.cocoon.position.set(F.x + (crack ? rnd(-1, 1) * 0.02 * crack : 0), F.y, F.z);
     this.cocoon.scale.set(R * pulse, R * pulse * 1.08, R * pulse);
     if (mon.model) mon.model.fx.flash.value = Math.max(mon.model.fx.flash.value, sstep(0.5, 1.2, t) * 0.92);

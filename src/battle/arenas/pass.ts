@@ -5,6 +5,7 @@ import { loadAssets } from '../../world/assets';
 import { quiet } from '../../engine/timeout';
 import { fbm } from '../../world/noise';
 import { done, fog, hex, lights, ownCopy, particles, pools, sc, sdBox, skyDome, smooth, solids, tallGrass, terrain, world, type ArenaView } from './kit';
+import { REACT } from './react';
 
 /* Frostpeak Pass: a snowbound mountain pass at dusk. The court is packed snow between steep valley walls; frosted pines
    (the grove's pine, graded cold and white), snow-capped boulders and ice crystals are the cover, meltwater pools are the
@@ -147,17 +148,17 @@ export async function buildPass(ar: any): Promise<ArenaView> {
         g.add(m);
       });
       g.scale.setScalar(r / 0.8);
-      return { obj: g };
+      return { obj: g, col: '#bfe6ff' };
     }
     const prop = props.get('Rock_Medium_' + (1 + Math.floor(R() * 3)))!, foot = Math.max(prop.box.max.x - prop.box.min.x, prop.box.max.z - prop.box.min.z);
     const obj = ownCopy(prop, (r * 2.6) / foot);
     obj.rotation.y = R() * 6.28;
     // ice crystals thrust through each big boulder
     for (const [n, dx, dz, hh] of [['crystal_a', 0.35, 0.1, 3.0], ['crystal_b', -0.3, -0.25, 2.2]] as const) { const sp = crystal(n, hh * r); sp.position.set(dx * r, r * 1.0, dz * r); sp.rotation.set(0, R() * 6, -0.15); obj.add(sp); }
-    return { obj };
+    return { obj, col: '#a7b2c4' };
   });
   tallGrass(w, { lo: '#7d8c84', mid: '#c9d6d0', hi: '#f6faf8' });
   particles(w, { count: 320, area: [38, 28, 16], mode: 'fall', speed: 0.085, size: [0.05, 0.1], color: '#ffffff', opacity: 0.9, sway: 1.4, y0: 0 });
   particles(w, { count: 40, area: [40, 30, 3], mode: 'drift', speed: 0.06, size: [2.5, 5], color: '#dfe9ff', opacity: 0.1, sway: 3, y0: 0.4 });   // low ground haze
-  return done(w, sun);
+  return done(w, sun, { react: REACT.snow });
 }

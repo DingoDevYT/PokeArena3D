@@ -1,7 +1,7 @@
 import type { Renderer } from './engine/renderer';
 import { perf } from './engine/perf';
 import { Battle3D } from './battle/battle3d';
-import { Stage } from './battle/stage';
+import { STAGE, Stage } from './battle/stage';
 import { Lineup } from './battle/lineup';
 import { TRAINER_LIST } from './battle/trainer';
 import { avatarGPU, avatarIndex, loadAvatarIndex, thumbURL } from './avatar/index';
@@ -13,17 +13,20 @@ import type { Look, Slot } from './avatar/types';
 export function createR3D(R: Renderer) {
   const battle = new Battle3D(R);
   let stage: Stage | undefined;
-  const st = () => (stage ??= new Stage(R));
+  // the menus' studio draws through the battle's post chain (perf P17)
+  const st = () => (stage ??= new Stage(battle.view));
   let lineup: Lineup | undefined;
   const api = {
     battle,
+    /** the menus' studio (stage.ts), once something has used it */
+    get stage() { return stage; },
     /** the fighters are built and on screen (LoadingScene waits for this before the fight shows) */
     get ready() { return battle.ready; },
     /** ?perf only (engine/perf.ts): p50 / p95 over 300 frames of GPU and frame ms, JS spans, draws, triangles, node builds
      *  (per frame, since GO!, in all), renderer memory and the render scale; null without ?perf */
     get perf() { return perf.report(); },
-    /** before a fight (LoadingScene, the title demo): arena + both teams' models */
-    load: (cfg: unknown, onProgress?: (f: number) => void) => battle.load(cfg, onProgress),
+    /** before a fight (LoadingScene, the title demo): arena + both teams' models. The menus' studio lets its models go. */
+    load: (cfg: unknown, onProgress?: (f: number) => void) => { stage?.release(); return battle.load(cfg, onProgress); },
     /** right after startBattle */
     attach: () => battle.attach(),
     /** drawBattle(dt) */
@@ -33,7 +36,15 @@ export function createR3D(R: Renderer) {
     toScreen: (x: number, y: number) => battle.toScreen(x, y),
     preview: (b: Battle, x: number, y: number, w: number, h: number, dt: number) => st().preview(b, x, y, w, h, dt),
     previewToScreen: (x: number, y: number) => st().toScreen(x, y),
-    showcase: (id: string, x: number, y: number, w: number, h: number) => st().showcase(id, x, y, w, h),
+    /** the team editor's Pokemon on a turntable in the rect, on its type's pastel (VISUAL-PLAN S1), framed at x1.3 itself */
+    showcase: (id: string, x: number, y: number, w: number, h: number, type?: string) => st().showcase(id, x, y, w, h, type || 'Normal'),
+    /** the stage frames the showcase at x1.3 (za-theme's zaShowcase passes its rect unchanged when this is >= 1.3) */
+    showcaseFit: 1.3,
+    /** reduced motion for the stage's push-in: the theme's ZA.calm unless set (null puts it back) */
+    get calm() { return STAGE.calm ?? !!window.ZA?.calm; },
+    set calm(v: boolean | null) { STAGE.calm = v; },
+    /** a one-shot clip on the turntable trainer (the creator's Choose: 'yes'); the selected pose comes back after it */
+    trainerReact: (clip: string) => stage?.trainerReact(clip) ?? false,
     /** battle setup's team tiles: a live head-cam of species id in the rect (false while it loads) */
     headcam: (id: string, type: string, x: number, y: number, w: number, h: number, radius: number, mirror = false) => (lineup ??= new Lineup(R)).draw(id, type, x, y, w, h, radius, mirror),
     /** the 3D trainers (trainer.ts): their list, and one on a turntable in the rect playing clip (false while it loads) */

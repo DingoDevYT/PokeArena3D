@@ -7,16 +7,29 @@
 @font-face { font-family: Silkscreen; font-weight: 400; font-display: block; src: url(../assets/ui/fonts/mplus-700.woff2) format('woff2'); }
 @font-face { font-family: Silkscreen; font-weight: 700; font-display: block; src: url(../assets/ui/fonts/mplus-700.woff2) format('woff2'); }
 @font-face { font-family: 'ZA Body'; font-weight: 500; font-display: swap; src: url(../assets/ui/fonts/mplus-500.woff2) format('woff2'); }
+/* the ellipsis: M PLUS draws U+2026 as a full-width, vertically centred CJK "···", so every zaFit truncation and every "Waiting…"
+   floated mid-line. These twins (same family and weight, defined later, so checked first for U+2026 only) take the glyph from a
+   system face that sets it on the baseline; where none of the local faces exists the rule fails and the M PLUS glyph stays */
+@font-face { font-family: Bungee; font-weight: 400; unicode-range: U+2026; src: local('Segoe UI Bold'), local('SegoeUI-Bold'), local('Helvetica Neue Bold'), local('HelveticaNeue-Bold'), local('Roboto Bold'), local('Roboto-Bold'), local('Arial Bold'), local('Arial-BoldMT'), local('DejaVu Sans Bold'); }
+@font-face { font-family: Silkscreen; font-weight: 400; unicode-range: U+2026; src: local('Segoe UI Semibold'), local('SegoeUI-Semibold'), local('Helvetica Neue Medium'), local('HelveticaNeue-Medium'), local('Roboto Medium'), local('Roboto-Medium'), local('Arial'), local('ArialMT'), local('DejaVu Sans'); }
+@font-face { font-family: Silkscreen; font-weight: 700; unicode-range: U+2026; src: local('Segoe UI Semibold'), local('SegoeUI-Semibold'), local('Helvetica Neue Medium'), local('HelveticaNeue-Medium'), local('Roboto Medium'), local('Roboto-Medium'), local('Arial'), local('ArialMT'), local('DejaVu Sans'); }
+@font-face { font-family: 'ZA Body'; font-weight: 500; unicode-range: U+2026; src: local('Segoe UI'), local('SegoeUI'), local('Helvetica Neue'), local('HelveticaNeue'), local('Roboto'), local('Roboto-Regular'), local('Arial'), local('ArialMT'), local('DejaVu Sans'); }
 /* the first paint is the Link Play ground the canvas draws (za-theme.js zaBuildBg 'link'), so boot -> title is a continuation, not a
    flash of another colour. The colour may only sit in the last layer; "html body" outranks base.css's body rule whatever the order */
 html, html body { background: radial-gradient(circle 80vw at 88% -12%, rgba(31,159,195,.95), rgba(2,128,168,.5) 45%, rgba(2,128,168,0) 100%),
   radial-gradient(circle 70vw at 10% 112%, rgba(28,158,194,.95), rgba(2,128,168,.5) 45%, rgba(2,128,168,0) 100%) #03183a; }
-/* touch controls: dark glass discs with a neon rim */
-html #touch .tb { background: rgba(8, 30, 70, .6); border-width: 2px; text-shadow: none; font-weight: 400;
-  box-shadow: 0 0 14px -2px currentColor, inset 0 0 0 1px rgba(255,255,255,.2); opacity: .92; }
-html #touch .tb.dn { background: rgba(127, 246, 255, .85); color: #04202a; }
-html #touch .st { border: 2px solid rgba(180,240,255,.6); background: rgba(8,30,70,.35); }
-html #touch .kn { background: rgba(240,252,255,.85); border: 2px solid #7ff6ff; }
+/* touch controls as HUD slabs (VISUAL-PLAN §1.2 hudSlab, §1.4, §1.5): flat navy discs, a 2px rim in the button's own colour, no glow,
+   no gloss; a press fills with the accent and ink. The move pills keep their flat type colour (zaTypeDeep is the HUD's job) and a held
+   one gets the 3u accent rim, never a halo (the retired pale-cyan neon) */
+html #touch .tb { background: rgba(1, 14, 34, .62); border-width: 2px; text-shadow: none; font-weight: 400; box-shadow: none; opacity: .92; }
+html #touch .tb.dn { background: #1fd9ff; color: #062039; }
+html #touch .tb.mv { background: var(--c, #556); border-color: rgba(255, 255, 255, .88); text-shadow: 0 1px 2px rgba(1, 14, 34, .6); }
+html #touch .tb.mv.dn { color: #fff; filter: brightness(1.12); box-shadow: 0 0 0 3px #1fd9ff; }
+html #touch .tb.mv .ti { filter: drop-shadow(0 1px 1px rgba(1, 14, 34, .6)); }
+/* the MEGA button wears the real Mega Evolution symbol (VISUAL-PLAN §1.9, rubric I2), not the generic DNA glyph touch.js masks in */
+html #touch .tb[data-k="MEGA"] .ic { background: url(../assets/ui/mega-symbol.png) center / contain no-repeat !important; -webkit-mask-image: none !important; mask-image: none !important; }
+html #touch .st { border: 2px solid rgba(255, 255, 255, .28); background: rgba(1, 14, 34, .35); }
+html #touch .kn { background: rgba(254, 254, 254, .88); border: 2px solid rgba(255, 255, 255, .88); }
 /* K2 (VISUAL-PLAN §3.2; visual-endcaps §2.2.2): the 3D canvas under a menu. za-hold: the paused fight, frozen and blurred on the
    compositor while the pause shows (za-theme.js zaHold; the 3% overscan hides the blur's soft edge); za-out: the fight fading to the
    page ground as you leave it (zaLeave). Every scene change clears both at once, skipping the transition (the setScene wrapper,

@@ -70,7 +70,7 @@ export const PATHS: { pts: number[][]; w: number }[] = [
   { pts: ROUTE.slice(0, 6).concat([[6, -98], [6, -112]]), w: 2.1 },
   { pts: [[-1, 54], [-3, 70], [-4, 80]], w: 2.4 },                       // the gate lane to the green
   { pts: [[-4, 80], [10, 74], [16, 66], [20, 63]], w: 2.0 },             // the green to the mill
-  { pts: [[-4, 80], [-18, 74], [-24, 70]], w: 2.0 },                     // the green to the barn
+  { pts: [[-4, 80], [-18, 73], [-24.5, 68.5]], w: 2.0 },                 // the green to the barn's porch
   { pts: [[-4, 80], [-6, 68]], w: 1.8 },                                 // the green to the Centre
   { pts: [[-4, 80], [14, 90], [29, 88]], w: 1.8 },                       // the green to the jetty
   { pts: [[-4, 80], [-10, 96], [-12, 104]], w: 1.6 },                    // down to the shore
@@ -104,7 +104,7 @@ export const BUILDINGS: Building[] = [
   { id: 'h5', kind: 'house', x: -41, z: 82, rot: Math.PI / 2, s: 1.9 },
   { id: 'h6', kind: 'house', x: -22, z: 55, rot: 0.25, s: 1.9 },
   { id: 'h7', kind: 'house', x: 23, z: 97, rot: -0.5, s: 1.8 },
-  { id: 'coop', kind: 'coop', x: -40, z: 57, rot: 0.6, s: 2.0 },
+  { id: 'coop', kind: 'coop', x: -42, z: 54.5, rot: 0.6, s: 2.0 },
   { id: 'gate', kind: 'gatehouse', x: 21, z: -119, rot: -Math.PI / 2, s: 2.4 },
   { id: 'bothy', kind: 'bothy', x: -49, z: -63, rot: -Math.PI / 2, s: 1.5 },
 ];
@@ -184,6 +184,18 @@ export const SPOTS: Record<string, XZ & { yaw: number; zone?: Zone }> = {
   'player@bar': { x: 21.5, z: -106.6, yaw: 1.75 },
   runner: { x: 17.5, z: -113.5, yaw: 1.2 },
   ashby: { x: 31.8, z: 88.6, yaw: Math.PI / 2 },
+  // ---- R03 Wardens' Gap (zone 'r03', its own ground): the walker off the bridge's east end (and back onto the overworld's deck), the
+  // gorge's Greenwalker, Old Wend asleep by the pool, the ferryman, the Warden at the gap, the gap's Greenwalker, the orchards' two Pickers
+  'r03@bridge': { x: -4.8, z: 141, yaw: Math.PI / 2, zone: 'r03' },
+  'bridge@east': { x: 44, z: -110, yaw: -Math.PI / 2 },
+  kit: { x: 6.6, z: 100, yaw: 0.1, zone: 'r03' },
+  oldwend: { x: -5.0, z: 62.4, yaw: 2.0, zone: 'r03' },
+  abel: { x: -7.6, z: 41.8, yaw: 1.4, zone: 'r03' },
+  ffion: { x: 15.4, z: 8.6, yaw: -1.4, zone: 'r03' },
+  'player@ffion': { x: 11.8, z: 9.6, yaw: 1.4, zone: 'r03' },
+  bea: { x: 13.8, z: -10, yaw: 0.2, zone: 'r03' },
+  hazel: { x: -1.5, z: -50, yaw: 1.35, zone: 'r03' },
+  corin: { x: 16.5, z: -88, yaw: -1.4, zone: 'r03' },
 };
 /** the partners in the pen, each on its spot */
 export const PARTNERS = ['vulpix', 'psyduck', 'oddish', 'eevee', 'machop', 'gastly'];
@@ -206,7 +218,7 @@ export const SIGNS: Sign[] = [
 /** Which ground the walker is on: the overworld (T01, R01, R02) or the Ringbarrow (D01, behind a dark door: 07's exclusive zones).
  *  The cave is laid out in the overworld's own x / z and is never drawn with it, so every query below (heights, the walk's edge,
  *  the colliders, the place) answers for ZONE.cur. */
-export type Zone = 'over' | 'cave' | 'gym';
+export type Zone = 'over' | 'cave' | 'gym' | 'r03';
 export const ZONE = { cur: 'over' as Zone };
 /** Kingpost Bridge's bar is off (S13, `gate.g1`): its deck is walkable to the R03 edge (S14) */
 export const GATE = { g1: false };
@@ -229,12 +241,14 @@ export const CAVE = {
     { pts: [[-1, 47], [13, 53.5], [26, 50]], hw: 3.4, y0: -6, y1: -6, floor: 'b' },                    // the hall to the grotto
     { pts: [[13.5, 53.5], [15.5, 59.5]], hw: 2.4, y0: -6, y1: -6, floor: 'b' },                        // to the crystal nook
     { pts: [[26, 50], [35, 44.5], [41.5, 40.5]], hw: 3, y0: -6, y1: -1.6, steps: 7, floor: 'b' },      // the grotto stair
+    { pts: [[8.6, 5.5], [8.6, 13.5]], hw: 1.5, y0: 0, y1: 0, floor: 'a' },                              // to the Offering Niche
   ] as CaveLane[],
   rooms: [
     { x: 15.5, z: 0, r: 0, hx: 17.5, hz: 6.5, y: 0, floor: 'a' },                                     // the lintel gallery
     { x: 17.5, z: -18, r: 6, y: 0, floor: 'a' },                                                       // the side chamber
     { x: -12, z: 46, r: 13, y: -6, floor: 'b' },                                                       // the Lintel Hall
     { x: 16, z: 64, r: 6, y: -6, floor: 'b' },                                                         // the crystal nook
+    { x: 8, z: 18, r: 0, hx: 6, hz: 5, y: 0, floor: 'a' },                                             // the Offering Niche (17 §5.2)
   ] as CaveRoom[],
   /** the pool off the wet passage, its water at y */
   pool: { x: -30.5, z: 24, r: 4.6, y: -6.35 },
@@ -246,11 +260,37 @@ export const CAVE = {
   /** the ninth lintel itself, fallen into the Lintel Hall (S08) */
   fallen: { x: -24.2, z: 47.6, yaw: 0.3 },
   /** cracks overhead: daylight falls through each (x, z, radius) */
-  shafts: [[14.5, -1.5, 2.2], [18, -18.5, 2.8], [-27.5, 24, 2.4], [-12, 45.5, 4.6], [16.5, 64.5, 2.4], [40.5, 41.5, 3.2]] as [number, number, number][],
+  shafts: [[14.5, -1.5, 2.2], [18, -18.5, 2.8], [-27.5, 24, 2.4], [-12, 45.5, 4.6], [16.5, 64.5, 2.4], [40.5, 41.5, 3.2], [7, 18.5, 2.6]] as [number, number, number][],
   /** the walls' height over the floor */
   wallH: 9,
 };
 for (let k = 0; k < 4; k++) for (const side of [-1, 1]) CAVE.lintels.push({ x: 29.5 - k * 8.7, z: side * 6.5, n: k * 2 + (side < 0 ? 1 : 2), side });
+
+/** 17 §5.2's Offering Niche (d01a, step 0): two 2 x 2 x 0.7 m blocks onto two plates in a 12 x 10 m chamber, 8 pushes at best. The
+ *  chamber in 2 m cells, i 0..5 west to east (x = 3 + 2i), j 0..4 north to south (z = 14 + 2j). A fallen lintel-stone fills one cell;
+ *  the two cells at the way in take no block (17 §10: a push that would cover a door cell is refused). Solved, the niche in the south
+ *  wall opens (`pz.niche`): a Revive and a lore note */
+export const NICHE = {
+  cell: (i: number, j: number) => ({ x: 3 + 2 * i, z: 14 + 2 * j }),
+  cols: 6, rows: 5,
+  door: [[2, 0], [3, 0]] as [number, number][],
+  rubble: [4, 3] as [number, number],
+  plates: [[0, 2], [5, 3]] as [number, number][],
+  blocks: [[3, 1], [3, 3]] as [number, number][],
+  /** the niche in the south wall, and the ring-stone that puts the blocks back (17 §5.1's reset marker) */
+  niche: { x: 8, z: 22.7 }, reset: { x: 12.6, z: 13.9 },
+  /** the block's half size and height */
+  half: 0.98, h: 0.7,
+};
+/** may a block slide into cell (i, j)? Inside the chamber, not the rubble's, a door cell or another block's */
+export function nicheFree(i: number, j: number, blocks: [number, number][], skip = -1) {
+  if (i < 0 || j < 0 || i >= NICHE.cols || j >= NICHE.rows) return false;
+  if (NICHE.rubble[0] === i && NICHE.rubble[1] === j) return false;
+  if (NICHE.door.some(([a, b]) => a === i && b === j)) return false;
+  return !blocks.some(([a, b], k) => k !== skip && a === i && b === j);
+}
+/** both plates covered */
+export const nicheSolved = (blocks: [number, number][]) => NICHE.plates.every(([a, b]) => blocks.some(([c, d]) => a === c && b === d));
 
 /** the cave's walk without the pool's cut, the piece nearest (x, z) and the floor height there */
 function caveNear(x: number, z: number) {
@@ -302,7 +342,9 @@ export function ceilCave(x: number, z: number) {
  *  Lintel Hall */
 export function caveWild(x: number, z: number): 'D01A' | 'D01B' | null {
   const n = caveNear(x, z);
-  if (n.d > 0 || x > 48 || n.lane === 2 || n.lane === 6 || Math.hypot(x - CAVE.rooms[2].x, z - CAVE.rooms[2].z) < CAVE.rooms[2].r + 3) return null;
+  if (n.d > 0 || x > 48 || n.lane === 2 || n.lane === 6 || n.lane === 7 || Math.hypot(x - CAVE.rooms[2].x, z - CAVE.rooms[2].z) < CAVE.rooms[2].r + 3) return null;
+  // (17 §5.1: puzzle rooms are nospawn)
+  if (x > 0 && x < 16 && z > 11 && z < 25) return null;
   return n.floor === 'a' ? 'D01A' : 'D01B';
 }
 /** the floor's height under (x, z), walls left out: the nearest chamber's or way's (cave.ts sets its masonry on it) */
@@ -335,9 +377,63 @@ export const GYM = {
   checkpoints: [{ x: 0, z: -9, yaw: 0 }, { x: 4, z: 7, yaw: Math.PI / 2 }, { x: 30, z: 19, yaw: 0 }, { x: 16, z: 26.5, yaw: -Math.PI / 2 }],
   /** the practice ring's chalk circle in the north infield */
   ring: { x: -4, z: 9, r: 7 },
-  /** the loft (3 m up along the north wall; 05's Loft Run is the next build: seen, not walked) */
+  /** the loft (3 m up along the north wall): a landing at each end, the long beam between them (05 §2.2's Loft Run) */
   loft: { z0: -46, z1: -39.5, y: 3 },
+  /** the barn's walls and ridge */
+  wallH: 7.0, ridge: 13.6,
+  /** 05 §2.2's hard branch, the Loft Run: six 0.5 m bale hops up to the west landing, then a 28 m beam 1.6 m wide under two hay
+   *  hooks (period 3.2 s, a 6 m arc: <= 5.9 m/s) to the east landing and the setting bell. A fall drops you to the floor */
+  run: {
+    arch: { x: -18.5, z: -27.0 },
+    beamZ: -42.75, beamX0: -13, beamX1: 15,
+    /** the two hooks: where they hang along the beam and their phase; the pivot's height, the rope, the period, the arc (m) */
+    hooks: [{ x: -4, ph: 0 }, { x: 7, ph: 1.15 }],
+    pivotY: 8.1, rope: 4.1, period: 3.2, arc: 6,
+    bell: { x: 21.2, z: -43.6 },
+  },
 };
+/** a raised floor the walker can stand on (the Loft Run's bales, landings and beam): a box with its top, and its underside (0: solid
+ *  to the ground; a beam's underside lets people walk beneath it) */
+export interface Plat extends Box { top: number; bot: number }
+/** the raised floors in each zone (only the gym has any) */
+export const PLATS: Record<Zone, Plat[]> = { over: [], cave: [], gym: [], r03: [] };
+{
+  const R0 = GYM.run, L = GYM.loft, lz = (L.z0 + L.z1) / 2, lhz = (L.z1 - L.z0) / 2;
+  PLATS.gym.push(
+    { x: (GYM.barn.x0 + R0.beamX0) / 2, z: lz, hx: (R0.beamX0 - GYM.barn.x0) / 2, hz: lhz, rot: 0, top: L.y, bot: 0 },        // the west landing
+    { x: (R0.beamX1 + GYM.barn.x1) / 2, z: lz, hx: (GYM.barn.x1 - R0.beamX1) / 2, hz: lhz, rot: 0, top: L.y, bot: 0 },        // the east landing
+    { x: (R0.beamX0 + R0.beamX1) / 2, z: R0.beamZ, hx: (R0.beamX1 - R0.beamX0) / 2, hz: 0.8, rot: 0, top: L.y, bot: L.y - 0.42 },   // the beam
+  );
+  // the bale hops: five stacks rising 0.5 m each from the arch to the west landing's front, 1.6 m deep and shoulder to shoulder, so a
+  // long hop meets the next face and drops onto the step it was meant for instead of overshooting into a gap
+  for (let k = 1; k <= 5; k++) PLATS.gym.push({ x: -18.5, z: L.z1 + 0.8 + (5 - k) * 1.6, hx: 1.2, hz: 0.8, rot: 0, top: k * 0.5, bot: 0 });
+}
+/** the step a walker takes without a hop (06 C5: faces from 0.35 m need one) */
+export const STEP = 0.3;
+function inPlat(x: number, z: number, p: Box, pad = 0) {
+  const c = Math.cos(p.rot), s = Math.sin(p.rot), dx = x - p.x, dz = z - p.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
+  return Math.abs(lx) <= p.hx + pad && Math.abs(lz) <= p.hz + pad;
+}
+/** what feet at height y stand on at (x, z): the zone's ground, or the highest raised floor under them no more than a step above */
+export function groundUnder(x: number, z: number, y: number) {
+  let g = standY(x, z);
+  for (const p of PLATS[ZONE.cur]) if (p.top <= y + STEP + 1e-3 && p.top > g && inPlat(x, z, p)) g = p.top;
+  return g;
+}
+/** the top of whatever solid stands at (x, z) (the ground, or a raised floor built down to it): the camera's floor */
+export function solidTop(x: number, z: number) {
+  let g = heightAt(x, z);
+  for (const p of PLATS[ZONE.cur]) if (p.bot < 0.5 && p.top > g && inPlat(x, z, p)) g = p.top;
+  return g;
+}
+/** the hay hooks at time t: each one's swing angle, where its hook hangs, and which way it is swinging across the beam (+z or -z) */
+export function hooksAt(t: number) {
+  const R0 = GYM.run, th = R0.arc / 2 / R0.rope, w = (Math.PI * 2) / R0.period;
+  return R0.hooks.map((h) => {
+    const a = th * Math.sin(w * t + h.ph);
+    return { a, x: h.x, y: R0.pivotY - R0.rope * Math.cos(a), z: R0.beamZ + R0.rope * Math.sin(a), dir: Math.cos(w * t + h.ph) >= 0 ? 1 : -1 };
+  });
+}
 /** the track's middle line at angle t, and its length per radian there */
 export const trackAt = (t: number) => ({ x: GYM.track.x + GYM.track.a * Math.cos(t), z: GYM.track.z + GYM.track.b * Math.sin(t) });
 const trackDs = (t: number) => Math.hypot(GYM.track.a * Math.sin(t), GYM.track.b * Math.cos(t));
@@ -375,13 +471,13 @@ export function sdGym(x: number, z: number) {
   const B = GYM.barn, P = GYM.pad;
   const barn = sdBox(x, z, (B.x0 + B.x1) / 2, (B.z0 + B.z1) / 2, (B.x1 - B.x0) / 2 - 0.55, (B.z1 - B.z0) / 2 - 0.55);
   const pad = sdBox(x, z, (P.x0 + P.x1) / 2, (P.z0 + P.z1) / 2 + 0.3, (P.x1 - P.x0) / 2 - 0.8, (P.z1 - P.z0) / 2 - 0.5);
-  // the loft's floor stands over nothing walkable: its front edge is the walk's edge (03 §8 rule 9)
-  return Math.max(Math.min(barn, pad), GYM.loft.z1 + 0.4 - z);
+  // (the loft's two landings are raised floors built down to the boards, PLATS: from below their fronts are walls)
+  return Math.min(barn, pad);
 }
 /** the gym's ground: boards in the barn, the paddock's turf with the track worn a hand's depth into it */
 export function heightGym(x: number, z: number) {
   const B = GYM.barn;
-  if (x > B.x0 - 1 && x < B.x1 + 1 && z > B.z0 - 1 && z < B.z1 + 0.3) return z < GYM.loft.z1 ? GYM.loft.y : 0.04;
+  if (x > B.x0 - 1 && x < B.x1 + 1 && z > B.z0 - 1 && z < B.z1 + 0.3) return 0.04;
   // beyond the paddock's walls the land rolls up a little (the farm's fields)
   const P = GYM.pad, out = Math.max(P.x0 - x, x - P.x1, P.z0 - z, z - P.z1);
   if (out > 0) return smooth(6, 34, out) * (2.5 + 2 * vnoise(x * 0.04, z * 0.04)) + vnoise(x * 0.3, z * 0.3) * 0.05;
@@ -391,15 +487,112 @@ export function heightGym(x: number, z: number) {
 /** the lid over the camera: the barn's tie-beams inside it, open sky over the paddock */
 export function ceilGym(x: number, z: number) {
   const B = GYM.barn;
-  return x > B.x0 - 0.5 && x < B.x1 + 0.5 && z > B.z0 - 0.5 && z < B.z1 + 0.5 ? 6.2 : 60;
+  return x > B.x0 - 0.5 && x < B.x1 + 0.5 && z > B.z0 - 0.5 && z < B.z1 + 0.5 ? GYM.wallH - 0.25 : 60;
 }
+// ---------------------------------------------------------------- R03 Wardens' Gap ----------------------------------------------------------------
+/** 03 §4.2's R03 at slice scale (Region v1, step 1, Lv 11-15): its own zone past Kingpost Bridge's east end, laid round its own origin
+ *  (x east, z south). The ledge road climbs north up the Wend's gorge on the east bank (the river below on the west), past the Gorge
+ *  Falls (Old Wend, 08 §10.2, asleep on the plunge pool's terrace) and the ferryman's landing, through the narrows of the gap itself
+ *  at the Warden post, then out over the orchards to the crest where the basin opens: the lake, and Lanternfair's roofs and bell
+ *  tower (T02, the next build). Walk pieces carry their own floor heights, as the Ringbarrow's do */
+export const R03 = {
+  /** the road's lanes: [x, z, y] points, the height linear along each; the side paths down to the falls terrace and the landing */
+  lanes: [
+    { pts: [[-6, 141, 0.5], [3, 137, 0.6], [4, 112, 1.6], [2, 86, 3.0], [3, 64, 4.0], [5, 40, 5.4], [7, 18, 6.8], [10, 2, 7.6]], hw: 4.2 },
+    { pts: [[10, 2, 7.6], [12, -18, 8.6], [10, -40, 10.0], [6, -70, 11.5], [2, -98, 12.5], [0, -122, 14.5], [0, -142, 13.0]], hw: 4.2 },
+    { pts: [[1.5, 73, 3.6], [-3.5, 68.5, 1.6], [-5.5, 65, 0.4]], hw: 1.7 },
+    { pts: [[3, 47, 5.1], [-2, 42.5, 4.3], [-5.5, 40, 3.9]], hw: 1.7 },
+  ],
+  /** level pieces: the falls terrace by the plunge pool, the ferry landing and its jetty, the Warden post's yard, the bridge's east
+   *  end; the orchards follow the road's height at their latitude (y null) */
+  rooms: [
+    { x: -6.2, z: 64, hx: 3.2, hz: 3.6, y: 0.4 },
+    { x: -6.5, z: 40, hx: 2.6, hz: 2.6, y: 3.9 },
+    { x: -10.6, z: 40, hx: 2.2, hz: 0.95, y: 4.0 },
+    { x: 17, z: 6, hx: 4.6, hz: 4.2, y: 7.6 },
+    { x: -6, z: 141, hx: 4.2, hz: 2.1, y: 0.5 },
+    { x: 2, z: -68, hx: 25, hz: 37, y: null as number | null },
+  ] as { x: number; z: number; hx: number; hz: number; y: number | null }[],
+  /** the Wend down the gorge (its centre line and half width); above the falls it runs at 3.0, below at -1.0 */
+  river: [[-14, 180], [-14, 140], [-13, 100], [-14, 64], [-15, 40], [-17, 18], [-27, 0], [-41, -30], [-47, -70], [-51, -110], [-57, -150], [-62, -185]] as number[][],
+  riverHW: 5, fallsZ: 60, waterUp: 3.0, waterDown: -1.0,
+  /** the falls' plunge pool, the ferry's punt, Kingpost's east end (walking west off it leaves), the crest, the end of the build */
+  pool: { x: -13.5, z: 66, r: 6 }, crestZ: -118, endZ: -139,
+  /** the tall grass (lurkers, 08 W1) and where each patch's table is */
+  grass: [{ x: 6, z: 92, r: 5.5 }, { x: -12, z: -52, r: 6 }, { x: 16, z: -78, r: 6 }, { x: -6, z: -96, r: 5 }],
+};
+/** the floor of R03's walk at (x, z): the nearest piece, how far outside it (+), and its height */
+function r03Near(x: number, z: number) {
+  let d = Infinity, y = 0, lane = -1;
+  R03.lanes.forEach((l, li) => {
+    let best = Infinity, by = 0;
+    for (let k = 1; k < l.pts.length; k++) {
+      const [ax, az, ay] = l.pts[k - 1], [bx, bz, bY] = l.pts[k], sx = bx - ax, sz = bz - az, L2 = sx * sx + sz * sz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / L2)), e = Math.hypot(x - (ax + sx * t), z - (az + sz * t));
+      if (e < best) { best = e; by = ay + (bY - ay) * t; }
+    }
+    const sd = best - l.hw;
+    if (sd < d) { d = sd; y = by; lane = li; }
+  });
+  for (const r of R03.rooms) {
+    const sd = sdBox(x, z, r.x, r.z, r.hx, r.hz);
+    if (sd < d) { d = sd; y = r.y ?? r03RoadY(z) + vnoise(x * 0.05, z * 0.05) * 0.35; lane = -1; }
+  }
+  return { d, y, lane };
+}
+/** the road's height at latitude z (lanes 0-1) */
+function r03RoadY(z: number) {
+  const pts = [...R03.lanes[0].pts, ...R03.lanes[1].pts.slice(1)];
+  for (let k = 1; k < pts.length; k++) { const [, az, ay] = pts[k - 1], [, bz, by] = pts[k]; if (z <= az && z >= bz) return ay + (by - ay) * ((az - z) / (az - bz || 1)); }
+  return z > pts[0][1] ? pts[0][2] : pts[pts.length - 1][2];
+}
+/** the Wend's water level at latitude z (the falls between) */
+export const r03Water = (z: number) => (z > R03.fallsZ ? R03.waterDown : R03.waterUp);
+/** distance to the river's centre line */
+export const r03River = (x: number, z: number) => lineDist(x, z, R03.river);
+/** signed distance to R03's walk (the river and the pool cut out of it, the jetty kept) */
+export function sdR03(x: number, z: number) {
+  const n = r03Near(x, z), dr = r03River(x, z) - R03.riverHW - 1.0, J = R03.rooms[2];
+  if (sdBox(x, z, J.x, J.z, J.hx, J.hz) < 0) return n.d;
+  return Math.max(n.d, -dr, R03.pool.r + 0.6 - Math.hypot(x - R03.pool.x, z - R03.pool.z));
+}
+/** R03's ground: each piece's floor; away from it the gorge's east wall and the hills rise, toward the Wend the bank drops to its bed,
+ *  and past the crest the land falls away to the basin */
+export function heightR03(x: number, z: number) {
+  const n = r03Near(x, z), out = Math.max(0, n.d), dr = r03River(x, z);
+  let h = n.y + vnoise(x * 0.4, z * 0.4) * 0.04 * smooth(0.2, -1, n.d);
+  // hills only away from the river's side (the road's river side stays level to the bank's lip)
+  const away = smooth(R03.riverHW + 9, R03.riverHW + 15, dr);
+  h += smooth(0.3, 9, out) * (9 + 7 * fbm2(x * 0.03, z * 0.03)) * away + smooth(0.2, 3, out) * fbm2(x * 0.2, z * 0.2) * 0.8;
+  // the river's cut: the bank drops to its bed (the water's level less 1.4), steeper in the gorge
+  const cut = smooth(R03.riverHW + 4.2, R03.riverHW + 0.4, dr);
+  h = h + (r03Water(z) - 1.4 - h) * cut;
+  // the plunge pool's bowl under the falls
+  const dp = Math.hypot(x - R03.pool.x, z - R03.pool.z);
+  if (dp < R03.pool.r + 2) h = Math.min(h, R03.waterDown - 1.8 + (h - (R03.waterDown - 1.8)) * smooth(R03.pool.r - 1.5, R03.pool.r + 2, dp));
+  // past the crest the land falls to the basin (the walk ends at endZ)
+  if (z < R03.crestZ - 8) h += (-16 - h) * smooth(R03.crestZ - 8, R03.crestZ - 48, z) * smooth(-0.5, 5, n.d + (R03.endZ - z) * 0.4);
+  return h;
+}
+/** R03's places, for the HUD's pennant */
+function placeR03(x: number, z: number) {
+  if (z > 136 && x < -1) return { id: 'R01', name: 'Kingpost Bridge' };
+  if (Math.hypot(x - R03.pool.x, z - R03.pool.z) < 15 || (z > 52 && z < 76 && x < 2)) return { id: 'R03', name: 'Gorge Falls' };
+  if (z > 14) return { id: 'R03', name: 'Wardens\u2019 Gap' };
+  if (z > -26) return { id: 'R03', name: 'The Warden Post' };
+  if (z > R03.crestZ + 6) return { id: 'R03', name: 'Gap Orchards' };
+  return { id: 'R03', name: 'Lanternfair Rise' };
+}
+/** the tall-grass patch a point is in (R03: the gorge's patch rolls R03A, the orchards' R03B) */
+export const grassR03 = (x: number, z: number) => R03.grass.find((g) => Math.hypot(x - g.x, z - g.z) < g.r - 0.4) ?? null;
+
 /** the lid over the camera in the walker's zone (FollowCam's tight boom) */
-export function ceilAt(x: number, z: number) { return ZONE.cur === 'gym' ? ceilGym(x, z) : ZONE.cur === 'cave' ? ceilCave(x, z) : GATE.g1 && onBridge(x, z) ? 3.4 : 900; }
+export function ceilAt(x: number, z: number) { return ZONE.cur === 'gym' ? ceilGym(x, z) : ZONE.cur === 'cave' ? ceilCave(x, z) : ZONE.cur === 'over' && GATE.g1 && onBridge(x, z) ? 3.4 : ZONE.cur === 'r03' && z > 137 && x < -1.5 ? 3.4 : 900; }
 
 /** signed distance (m) to the walkable ground of the zone the walker is in: negative inside */
-export function sdWalk(x: number, z: number) { return ZONE.cur === 'cave' ? sdCave(x, z) : ZONE.cur === 'gym' ? sdGym(x, z) : sdWalkOver(x, z); }
+export function sdWalk(x: number, z: number) { return ZONE.cur === 'cave' ? sdCave(x, z) : ZONE.cur === 'gym' ? sdGym(x, z) : ZONE.cur === 'r03' ? sdR03(x, z) : sdWalkOver(x, z); }
 /** the ground's height (m) at (x, z), in the walker's zone */
-export function heightAt(x: number, z: number) { return ZONE.cur === 'cave' ? heightCave(x, z) : ZONE.cur === 'gym' ? heightGym(x, z) : heightOver(x, z); }
+export function heightAt(x: number, z: number) { return ZONE.cur === 'cave' ? heightCave(x, z) : ZONE.cur === 'gym' ? heightGym(x, z) : ZONE.cur === 'r03' ? heightR03(x, z) : heightOver(x, z); }
 
 // ---------------------------------------------------------------- shapes ----------------------------------------------------------------
 /** signed distance (m) to the overworld's walkable ground: negative inside */
@@ -441,7 +634,8 @@ export function sdPath(x: number, z: number) {
   let d = Math.hypot(x - GREEN.x, z - GREEN.z) - GREEN.r;
   for (const p of PATHS) d = Math.min(d, lineDist(x, z, p.pts) - p.w);
   d = Math.min(d, sdBox(x, z, 6, -112, 12, 7));   // the yard's packed earth
-  for (const b of BUILDINGS) if (b.kind !== 'coop') { const f = front(b, 3.2); d = Math.min(d, Math.hypot(x - f.x, z - f.z) - 2.4); }
+  // (the barn's threshing apron: the trodden ground before its porch doors, wider than a house's doorstep)
+  for (const b of BUILDINGS) if (b.kind !== 'coop') { const f = front(b, b.kind === 'barn' ? 10 : 3.2); d = Math.min(d, Math.hypot(x - f.x, z - f.z) - (b.kind === 'barn' ? 3.4 : 2.4)); }
   return d;
 }
 /** a point `k` metres out from a building's door */
@@ -471,6 +665,7 @@ export function heightOver(x: number, z: number) {
 export function standY(x: number, z: number) {
   if (ZONE.cur === 'cave') return heightCave(x, z);
   if (ZONE.cur === 'gym') return heightGym(x, z);
+  if (ZONE.cur === 'r03') return heightR03(x, z);
   if (GATE.g1 && onBridge(x, z)) return Math.max(BRIDGE_DECK, heightOver(x, z));
   if (x >= JETTY.x0 - 0.2 && x <= JETTY.x1 && z >= JETTY.z0 - 0.2 && z <= JETTY.z1 + 0.2) return Math.max(DECK_Y, heightAt(x, z));
   return heightAt(x, z);
@@ -479,7 +674,7 @@ export function standY(x: number, z: number) {
 // ---------------------------------------------------------------- colliders ----------------------------------------------------------------
 /** what blocks a walker besides the walk's edge, per zone: building footprints, fences, rocks, trunks, the cave's pillars (people
  *  are added live) */
-export const SOLIDS: Record<Zone, { c: Circle[]; b: Box[] }> = { over: { c: [], b: [] }, cave: { c: [], b: [] }, gym: { c: [], b: [] } };
+export const SOLIDS: Record<Zone, { c: Circle[]; b: Box[] }> = { over: { c: [], b: [] }, cave: { c: [], b: [] }, gym: { c: [], b: [] }, r03: { c: [], b: [] } };
 /** world.ts and cave.ts register each footprint once they know the model's size (into the zone they build) */
 export function addSolid(c: Circle, zone: Zone = 'over') { SOLIDS[zone].c.push(c); }
 export function addBox(b: Box, zone: Zone = 'over') { SOLIDS[zone].b.push(b); }
@@ -501,9 +696,11 @@ function boxPush(p: XZ, r: number, b: Box) {
   p.x += wx * c + wz * s; p.z += -wx * s + wz * c;
 }
 
-/** Move a walker of radius r from p by (dx, dz), sliding along whatever it meets. Returns the new point (p is changed). */
-export function moveWalker(p: XZ, dx: number, dz: number, r: number, extra: Circle[] = []) {
-  const { c: SOLID_CIRCLES, b: SOLID_BOXES } = SOLIDS[ZONE.cur];
+/** Move a walker of radius r from p by (dx, dz), sliding along whatever it meets. Returns the new point (p is changed). fy: the
+ *  walker's feet height (the player, who hops): raised floors more than a step above it and low enough to meet the body block it;
+ *  without it the feet are on the ground (people and Pokemon walk round the bale stacks and under the beam). */
+export function moveWalker(p: XZ, dx: number, dz: number, r: number, extra: Circle[] = [], fy?: number) {
+  const { c: SOLID_CIRCLES, b: SOLID_BOXES } = SOLIDS[ZONE.cur], PL = PLATS[ZONE.cur];
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.25));
   for (let s = 0; s < steps; s++) {
     p.x += dx / steps; p.z += dz / steps;
@@ -511,6 +708,7 @@ export function moveWalker(p: XZ, dx: number, dz: number, r: number, extra: Circ
       for (const c of SOLID_CIRCLES) { const ox = p.x - c.x, oz = p.z - c.z, d = Math.hypot(ox, oz), m = c.r + r; if (d < m && d > 1e-5) { p.x = c.x + (ox / d) * m; p.z = c.z + (oz / d) * m; } }
       for (const c of extra) { const ox = p.x - c.x, oz = p.z - c.z, d = Math.hypot(ox, oz), m = c.r + r; if (d < m && d > 1e-5) { p.x = c.x + (ox / d) * m; p.z = c.z + (oz / d) * m; } }
       for (const b of SOLID_BOXES) boxPush(p, r, b);
+      if (PL.length) { const y = fy ?? standY(p.x, p.z); for (const b of PL) if (b.top > y + STEP + 1e-3 && b.bot < y + 1.7) boxPush(p, r, b); }
       // the walk's edge: pushed back in along the distance field's gradient
       const d = sdWalk(p.x, p.z) + r;
       if (d > 0) {
@@ -535,6 +733,7 @@ export function placeAt(x: number, z: number) {
   if (ZONE.cur === 'cave') {
     const H = CAVE.rooms[2];
     if (Math.hypot(x - H.x, z - H.z) < H.r + 2) return { id: 'D01', name: 'The Lintel Hall' };
+    if (x > 1.5 && x < 14.5 && z > 12.5 && z < 24) return { id: 'D01', name: 'The Offering Niche' };
     return caveFloor(x, z) === 'a' ? { id: 'D01', name: 'The Ringbarrow' } : { id: 'D01', name: 'Ringbarrow Depths' };
   }
   if (ZONE.cur === 'gym') {
@@ -543,6 +742,7 @@ export function placeAt(x: number, z: number) {
     const n = trackNear(x, z);
     return n.d < 0 && z > GYM.baleZ ? { id: 'G01', name: 'The Pens' } : { id: 'G01', name: 'Stampede Yard' };
   }
+  if (ZONE.cur === 'r03') return placeR03(x, z);
   if (GATE.g1 && onBridge(x, z)) return { id: 'R01', name: 'Kingpost Bridge' };
   if (z > TOWN.z0 - 2) return { id: 'T01', name: 'Brambleford' };
   if (Math.hypot(x - RING.x, z - RING.z) < RING.r + 8) return { id: 'R02', name: 'The Old Ring' };
@@ -551,5 +751,5 @@ export function placeAt(x: number, z: number) {
   return { id: 'R01', name: 'Wend Meadows' };
 }
 /** the tall-grass patch a point is in (its route's table), or null */
-export const grassAt = (x: number, z: number) => ZONE.cur !== 'over' ? null : GRASS.find((g) => Math.hypot(x - g.x, z - g.z) < g.r - 0.4) ?? null;
+export const grassAt = (x: number, z: number) => ZONE.cur === 'r03' ? grassR03(x, z) : ZONE.cur !== 'over' ? null : GRASS.find((g) => Math.hypot(x - g.x, z - g.z) < g.r - 0.4) ?? null;
 export const inGrass = (x: number, z: number) => !!grassAt(x, z);

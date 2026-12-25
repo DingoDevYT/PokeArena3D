@@ -3,8 +3,9 @@ import {
   SphereGeometry, SRGBColorSpace, Vector3, type BufferGeometry, type Material, type Object3D,
 } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
-  atan, attribute, clamp, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionWorld, smoothstep, step, texture, time, uniform, uv, vec2, vec3,
+  atan, attribute, clamp, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionWorld, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import { done, fog, hex, lights, ownCopy, sc, skyDome, tallGrass, terrain, world, type ArenaView, type World } from '../battle/arenas/kit';
 import { instanceProps, loadProps, plank, type Placement, type Prop } from '../world/props';
@@ -35,6 +36,8 @@ export interface SliceWorld {
   stakeAt(where: 'edge' | 'centre'): void;
   /** Kingpost Bridge's bar off (S13) or on, and Juno's note on its post */
   gateOpen(open: boolean): void;
+  /** the Threshing Barn's doors: barred until the First Ring, then open */
+  barnOpen(open: boolean): void;
   /** the buildings' instanced parts: index.ts lets only those near the walker cast shadows (the sun's box is 64 m across) */
   buildings: InstancedMesh[];
   /** the Mart's stall */
@@ -162,7 +165,8 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   }
   // a few trees inside the town and along the route (shade, and something to walk round)
   const SHADE: [string, number, number, number][] = [
-    ['Tree_2', -24, 84, 1.2], ['Tree_1', 4, 70, 1.05], ['Tree_3', -27, 80, 1.25], ['Tree_5', -2, 97, 1.1], ['Tree_1', -38, 102, 1.1],
+    // (the green's east tree stands clear of the Mart: at (4, 70) the clerk's talk shot sat inside its canopy, bug hunt V9)
+    ['Tree_2', -24, 84, 1.2], ['Tree_1', 6, 79, 1.05], ['Tree_3', -27, 80, 1.25], ['Tree_5', -2, 97, 1.1], ['Tree_1', -38, 102, 1.1],
     ['Tree_2', -12, 12, 1.2], ['Tree_3', 19, 18, 1.15], ['Tree_1', -11, -62, 1.2], ['Tree_5', 17, -32, 1.1], ['Tree_2', -16, -102, 1.25], ['Pine_2', 26, -98, 1.1],
   ];
   for (const [n, x, z, s] of SHADE) {
@@ -263,7 +267,29 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   let hi = 0;
   // buildings sharing a model and a roof colour are one instanced draw per part (the town's 11 were ~44 draws a pass)
   const kinds = new Map<string, { prop: Prop; roof: string; list: { b: M.Building; y: number; rot: number }[] }>();
+  // G01's Threshing Barn is a model of its own (a weatherboarded barn with its midstrey porch and threshing doors), not the farmhouse
+  let barnSet: ((open: boolean) => void) | null = null;
   for (const b of M.BUILDINGS) {
+    if (b.kind === 'barn') {
+      const y = Math.min(M.heightOver(b.x, b.z), ...[-6, 6].flatMap((dx) => [-8, 8].map((dz) => M.heightOver(b.x + dx, b.z + dz)))) - 0.05;
+      const tb = threshingBarn(R);
+      // each part one instance at the barn's place: an InstancedMesh's sphere is in the world's frame, so index.ts's shadow cut reads it
+      const mw = new Matrix4().compose(new Vector3(b.x, y, b.z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), b.rot), new Vector3(1, 1, 1));
+      const mk = (geo: BufferGeometry, mat: Material, name: string) => {
+        const im = new InstancedMesh(geo, mat, 1); im.setMatrixAt(0, mw); im.computeBoundingSphere();
+        im.castShadow = im.receiveShadow = true; im.name = name; root.add(im); buildingMeshes.push(im); return im;
+      };
+      for (const p of tb.parts) mk(p.geo, p.mat, 'building');
+      const shut = mk(tb.shut.geo, tb.shut.mat, 'building'), open = mk(tb.open.geo, tb.open.mat, 'building');
+      barnSet = (o) => { shut.visible = !o; open.visible = o; };
+      barnSet(false);
+      // footprints: the barn and its porch (the doors' front left free), turned as the model is
+      const c = Math.cos(b.rot), s = Math.sin(b.rot), toW = (lx: number, lz: number) => ({ x: b.x + lx * c + lz * s, z: b.z - lx * s + lz * c });
+      for (const f of tb.foot) { const p = toW(f.x, f.z); M.addBox({ x: p.x, z: p.z, hx: f.hx, hz: f.hz, rot: b.rot }); }
+      for (const f of tb.posts) { const p = toW(f.x, f.z); M.addSolid({ x: p.x, z: p.z, r: f.r }); }
+      doors[b.id] = toW(0, tb.doorZ + 1.4);
+      continue;
+    }
     const prop = b.kind === 'coop' ? coop : house;
     if (!prop) continue;
     const rot = b.rot + (b.kind === 'coop' ? 0 : HOUSE_TURN);
@@ -365,6 +391,7 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
     far: [{ o: mart, x: M.MART_STALL.x, z: M.MART_STALL.z }, { o: jettyG, x: (M.JETTY.x0 + M.JETTY.x1) / 2, z: M.JETTY.z0 }, { o: weirG, x: M.RIVER_X + M.RIVER_W / 2, z: -30 },
       { o: wheel, x: wheel.position.x, z: wheel.position.z }, { o: campG, x: -4, z: -16 }],
     tick(dt) { wheel.rotation.x -= dt * 0.6; stake.userData.t = (stake.userData.t ?? 0) + dt; const p = stake.getObjectByName('pennant'); if (p) p.rotation.y = Math.sin(stake.userData.t * 2.3) * 0.25; },
+    barnOpen(open) { barnSet?.(open); },
     gateOpen(open) {
       const bar = bridgeG.getObjectByName('kingpost-bar'); if (bar) bar.visible = !open;
       note.visible = open;
@@ -384,7 +411,7 @@ const HOUSE_TURN = 0;
 
 /** One draw per material: every mesh under `g` baked into g's own frame and merged with the others that share its material
  *  (the covered bridge was 31 draws, the mill wheel 27; 23 §3's route budget is 350 in all). g keeps its transform. */
-function mergeByMaterial<T extends Group>(g: T, shadow = true): T {
+export function mergeByMaterial<T extends Group>(g: T, shadow = true): T {
   g.updateMatrixWorld(true);
   const inv = new Matrix4().copy(g.matrixWorld).invert(), rel = new Matrix4();
   const buckets = new Map<Material, BufferGeometry[]>(), old: Mesh[] = [];
@@ -420,7 +447,7 @@ function roofTint(obj: Object3D, col: string) {
   });
 }
 
-const wood = (base = '#8a5a38', dark = '#5b3822', board = 0.22, along?: Parameters<typeof plank>[3]) => {
+export const wood = (base = '#8a5a38', dark = '#5b3822', board = 0.22, along?: Parameters<typeof plank>[3]) => {
   const m = new MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
   m.colorNode = plank(base, dark, board, along);
   return m;
@@ -532,7 +559,7 @@ function claimStake() {
 
 /** the weir across the Wend, with its foam */
 /** a signpost: a post and a board with a darker rim, its face toward +z */
-function signpost(post: Material, board: Material) {
+export function signpost(post: Material, board: Material) {
   const g = new Group();
   const p = new Mesh(new BoxGeometry(0.16, 1.35, 0.16), post); p.position.y = 0.67; g.add(p);
   const rim = new Mesh(new BoxGeometry(1.36, 0.78, 0.1), post); rim.position.set(0, 1.18, 0.02); g.add(rim);
@@ -641,6 +668,199 @@ function martStall() {
     M.addSolid({ x: S.x + lx * c + zz * s, z: S.z - lx * s + zz * c, r: 0.16 });
   }
   return g;
+}
+
+/** G01's Threshing Barn from outside (05 §2.1; 24's `g01` kit at slice size): a long weatherboarded barn on a stone plinth under a
+ *  steep clay-tile roof, its midstrey porch out in front with the tall threshing doors (barred until the First Ring, then swung
+ *  open on the dark of the threshing floor), a loft door and hoist beam in the porch's gable, owl holes in the gables, a bull
+ *  weathervane, a board over the doors, bales and a hay cart by the porch. Built in its own frame, the doors toward +z; one geometry
+ *  per material (world.ts instances each once at the barn's place). */
+function threshingBarn(R: World['R']) {
+  const L = 17, D = 10, WH = 5.0, RIDGE = 11.4, PW = 3.4, PZ1 = 8.4, PH = 5.4, PR = 9.2, DW = 2.25, DH = 4.7;
+  const boards: BufferGeometry[] = [], frame: BufferGeometry[] = [], roof: BufferGeometry[] = [], stone: BufferGeometry[] = [], dark: BufferGeometry[] = [], straw: BufferGeometry[] = [], iron: BufferGeometry[] = [];
+  const box = (list: BufferGeometry[], w: number, h: number, d: number, x: number, y: number, z: number, ry = 0, rx = 0, rz = 0) => {
+    const g = new BoxGeometry(w, h, d); if (rz) g.rotateZ(rz); if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); g.translate(x, y, z); list.push(g); return g;
+  };
+  /** a triangular slab: corners (u, y) in the plane x = at (axis 'x', u along z) or z = at (axis 'z', u along x), t thick */
+  const tri = (list: BufferGeometry[], axis: 'x' | 'z', at: number, t: number, p: [number, number][]) => {
+    const P = (u: number, y: number, s: number) => (axis === 'x' ? [at + s * t / 2, y, u] : [u, y, at + s * t / 2]);
+    const v = [P(p[0][0], p[0][1], -1), P(p[1][0], p[1][1], -1), P(p[2][0], p[2][1], -1), P(p[0][0], p[0][1], 1), P(p[1][0], p[1][1], 1), P(p[2][0], p[2][1], 1)];
+    const f = [[0, 2, 1], [3, 4, 5], [0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4], [2, 0, 3], [2, 3, 5]];
+    const pos: number[] = []; for (const q of f) for (const i of q) pos.push(...v[i]);
+    const g = new BoxGeometry(1, 1, 1).toNonIndexed(); g.setAttribute('position', new Float32BufferAttribute(pos, 3)); g.deleteAttribute('normal'); g.computeVertexNormals();
+    g.setAttribute('uv', new Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); list.push(g); return g;
+  };
+  const T = 0.3;
+  // ---- the plinth: dressed stone a little proud of the boards, deep enough to meet the ground on the slope
+  {
+    const pal = ['#8f8a80', '#a39d90', '#7f7a71', '#b2ab9c'];
+    const course = (x0: number, z0: number, x1: number, z1: number) => {
+      const len = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / len, uz = (z1 - z0) / len, yaw = Math.atan2(ux, uz) - Math.PI / 2;
+      for (let row = 0; row < 3; row++) {
+        let s = row % 2 ? -0.3 : 0;
+        while (s < len) {
+          const w = Math.min(len - Math.max(0, s), R.range(0.7, 1.2)), c = Math.max(0, s) + w / 2;
+          if (w > 0.15) { const g = new BoxGeometry(w - 0.05, 0.42, 0.62); g.rotateY(yaw); g.translate(x0 + ux * c, -0.62 + row * 0.44, z0 + uz * c); stone.push(tint(g, R.pick(pal))); }
+          s += w;
+        }
+      }
+    };
+    const hx = L / 2 + 0.12, hz = D / 2 + 0.12;
+    course(-hx, hz, -PW - 0.1, hz); course(PW + 0.1, hz, hx, hz); course(-hx, -hz, hx, -hz); course(-hx, -hz, -hx, hz); course(hx, -hz, hx, hz);
+    course(-PW - 0.1, hz, -PW - 0.1, PZ1 + 0.1); course(PW + 0.1, hz, PW + 0.1, PZ1 + 0.1);
+    // the threshing floor's sill: a broad flag across the doorway
+    box(stone, DW * 2 + 0.6, 0.3, 1.2, 0, 0.0, PZ1 + 0.3); tint(stone[stone.length - 1], '#b8b1a2');
+  }
+  // ---- the walls: weatherboard (boards along y), the long walls, the gables up to the ridge; the porch's sides, its front round the doors
+  const y0 = 0.25;
+  box(boards, L, WH - y0, T, 0, (WH + y0) / 2, -D / 2);
+  for (const s of [-1, 1]) box(boards, L / 2 - PW, WH - y0, T, s * (PW + (L / 2 - PW) / 2), (WH + y0) / 2, D / 2);
+  for (const s of [-1, 1]) { box(boards, T, WH - y0, D, s * L / 2, (WH + y0) / 2, 0); tri(boards, 'x', s * L / 2, T, [[-D / 2 - 0.1, WH], [D / 2 + 0.1, WH], [0, RIDGE - 0.15]]); }
+  for (const s of [-1, 1]) box(boards, T, PH - y0, PZ1 - D / 2, s * PW, (PH + y0) / 2, (D / 2 + PZ1) / 2);
+  for (const s of [-1, 1]) box(boards, PW - DW, PH - y0, T, s * (DW + (PW - DW) / 2), (PH + y0) / 2, PZ1);
+  box(boards, DW * 2, PH - DH, T, 0, (PH + DH) / 2, PZ1);
+  tri(boards, 'z', PZ1, T, [[-PW - 0.1, PH], [PW + 0.1, PH], [0, PR - 0.12]]);
+  // ---- the roofs: two clay-tile slopes from the eaves to the ridge, the porch's gable roof running back into them
+  {
+    const run = D / 2 + 0.85, rise = RIDGE - WH + 0.3, len = Math.hypot(run, rise), ang = Math.atan2(rise, run);
+    for (const s of [-1, 1]) box(roof, L + 1.3, 0.22, len, 0, WH - 0.2 + rise / 2 + 0.05, s * run / 2, 0, s * ang);
+    const prun = PW + 0.6, prise = PR - PH + 0.2, plen = Math.hypot(prun, prise), pang = Math.atan2(prise, prun);
+    // (from the porch's front, 0.6 m over it, back to where its ridge meets the main roof's slope)
+    const back = D / 2 + 0.85 - ((PR - WH) / (RIDGE - WH)) * (D / 2 + 0.85), dep = PZ1 + 0.6 - back;
+    for (const s of [-1, 1]) box(roof, plen, 0.2, dep, s * prun / 2, PH - 0.15 + prise / 2, back + dep / 2, 0, 0, -s * pang);
+    // the ridge tiles
+    box(roof, L + 1.4, 0.32, 0.5, 0, RIDGE + 0.12, 0); box(roof, 0.5, 0.3, dep, 0, PR + 0.08, back + dep / 2);
+  }
+  // ---- the frame: corner posts, the wall plate, the sole plate on the plinth, the door frame (posts, lintel), braces on the doors' cheeks
+  const oak: [number, number][] = [[-L / 2, -D / 2], [L / 2, -D / 2], [-L / 2, D / 2], [L / 2, D / 2], [-PW, D / 2], [PW, D / 2], [-PW, PZ1], [PW, PZ1]];
+  for (const [x, z] of oak) box(frame, 0.34, (z === PZ1 || Math.abs(x) === PW ? PH : WH) - y0 + 0.1, 0.34, x, ((z === PZ1 || Math.abs(x) === PW ? PH : WH) + y0) / 2, z);
+  for (const z of [-D / 2, D / 2]) box(frame, L + 0.4, 0.26, 0.4, 0, WH, z);
+  for (const x of [-L / 2, L / 2]) box(frame, 0.4, 0.26, D + 0.4, x, WH, 0);
+  box(frame, L + 0.3, 0.2, 0.42, 0, y0 + 0.1, -D / 2); box(frame, 0.42, 0.2, D + 0.3, -L / 2, y0 + 0.1, 0); box(frame, 0.42, 0.2, D + 0.3, L / 2, y0 + 0.1, 0);
+  for (const s of [-1, 1]) box(frame, 0.3, DH + 0.15, 0.4, s * (DW + 0.1), (DH + 0.15) / 2 + 0.1, PZ1 + 0.06);
+  box(frame, DW * 2 + 0.9, 0.34, 0.44, 0, DH + 0.2, PZ1 + 0.06);
+  box(frame, PW * 2 + 0.5, 0.24, 0.38, 0, PH, PZ1 + 0.02);
+  // barge boards up the porch's gable, and the main gables'
+  {
+    const prun = PW + 0.6, prise = PR - PH + 0.2, plen = Math.hypot(prun, prise), pang = Math.atan2(prise, prun);
+    for (const s of [-1, 1]) box(frame, plen + 0.2, 0.3, 0.12, s * prun / 2, PH + prise / 2 + 0.05, PZ1 + 0.62, 0, 0, -s * pang);
+    const run = D / 2 + 0.85, rise = RIDGE - WH + 0.3, len = Math.hypot(run, rise), ang = Math.atan2(rise, run);
+    for (const sx of [-1, 1]) for (const s of [-1, 1]) box(frame, 0.12, 0.3, len + 0.2, sx * (L / 2 + 0.66), WH + rise / 2 + 0.02, s * run / 2, 0, s * ang);
+  }
+  // the loft door in the porch's gable and the hoist beam over it, its pulley block and rope with a hay hook
+  box(frame, 1.5, 1.5, 0.12, 0, PH + 1.15, PZ1 + 0.2);
+  for (const s of [-1, 1]) box(frame, 0.14, 1.7, 0.18, s * 0.82, PH + 1.15, PZ1 + 0.22);
+  box(frame, 1.8, 0.14, 0.18, 0, PH + 2.0, PZ1 + 0.22);
+  box(frame, 0.3, 0.3, 2.2, 0, PR - 1.25, PZ1 + 0.9);
+  box(iron, 0.22, 0.34, 0.2, 0, PR - 1.6, PZ1 + 1.85);
+  { const g = new CylinderGeometry(0.025, 0.025, 2.4, 5); g.translate(0, PR - 2.95, PZ1 + 1.85); iron.push(g); }
+  { const g = new CylinderGeometry(0.05, 0.05, 0.36, 6); g.rotateZ(Math.PI / 2); g.translate(0, PR - 4.2, PZ1 + 1.85); iron.push(g); for (const s of [-1, 1]) { const h = new CylinderGeometry(0.035, 0.035, 0.42, 5); h.rotateZ(s * 0.5); h.translate(s * 0.22, PR - 4.38, PZ1 + 1.85); iron.push(h); } }
+  // owl holes high in the gables, and the threshing floor's dark beyond the open doors
+  for (const s of [-1, 1]) tri(dark, 'x', s * (L / 2 + T / 2 + 0.01), 0.02, [[-0.55, RIDGE - 2.9], [0.55, RIDGE - 2.9], [0, RIDGE - 1.95]]);
+  box(dark, DW * 2 - 0.05, DH - 0.05, 0.05, 0, DH / 2 + 0.15, PZ1 - 1.6);
+  for (const s of [-1, 1]) box(dark, 0.05, DH, 1.6, s * (DW - 0.05), DH / 2 + 0.15, PZ1 - 0.8);
+  box(dark, DW * 2 - 0.1, 0.05, 1.6, 0, DH + 0.15, PZ1 - 0.8);
+  // ---- the weathervane: an iron arrow on the ridge with a little bull on it, the four points below
+  {
+    const cx = 0, cy = RIDGE + 0.3;
+    { const g = new CylinderGeometry(0.04, 0.05, 1.8, 6); g.translate(cx, cy + 0.9, 0); iron.push(g); }
+    box(iron, 0.06, 0.06, 1.7, cx, cy + 1.5, 0); box(iron, 0.06, 0.06, 1.2, cx, cy + 1.5, 0, Math.PI / 2);
+    box(iron, 0.05, 0.05, 2.4, cx, cy + 2.0, 0.1, Math.PI / 2); box(iron, 0.04, 0.32, 0.32, cx - 1.15, cy + 2.0, 0.1, Math.PI / 4 + Math.PI / 2);
+    box(iron, 0.9, 0.42, 0.06, cx + 0.15, cy + 2.38, 0.1); box(iron, 0.34, 0.3, 0.06, cx + 0.72, cy + 2.52, 0.1);
+    for (const lx of [-0.2, 0.42]) box(iron, 0.08, 0.3, 0.06, cx + lx, cy + 2.05, 0.1);
+    for (const s of [-1, 1]) box(iron, 0.06, 0.22, 0.05, cx + 0.84, cy + 2.72, 0.1 + s * 0.02, 0, 0, s * 0.6);
+  }
+  // ---- the threshing doors: shut (two ledged leaves across the doorway, a bar over them) or swung wide against the porch's cheeks
+  const leaf = (list: BufferGeometry[], hinge: number, ang: number) => {
+    const s = Math.sign(hinge), add = (g: BufferGeometry) => { g.translate(-s * DW / 2, 0, 0); g.rotateY(-s * ang); g.translate(hinge, 0, PZ1 + 0.24); list.push(g); };
+    const b = new BoxGeometry(DW - 0.04, DH - 0.08, 0.12); b.translate(0, DH / 2 + 0.1, 0); add(b);
+    for (const y of [0.7, DH / 2 + 0.1, DH - 0.55]) { const g = new BoxGeometry(DW - 0.2, 0.2, 0.08); g.translate(0, y, 0.09); add(g); }
+    for (const k of [0, 1]) { const y0b = k ? DH / 2 + 0.1 : 0.7, y1b = k ? DH - 0.55 : DH / 2 + 0.1, len = Math.hypot(DW - 0.4, y1b - y0b); const g = new BoxGeometry(0.18, len, 0.07); g.rotateZ(Math.atan2(DW - 0.4, y1b - y0b) * s); g.translate(0, (y0b + y1b) / 2, 0.09); add(g); }
+  };
+  const shutG: BufferGeometry[] = [], openG: BufferGeometry[] = [];
+  for (const s of [-1, 1]) { leaf(shutG, s * DW, 0); leaf(openG, s * DW, 1.95); }
+  box(shutG, DW * 2 + 0.5, 0.2, 0.16, 0, 2.3, PZ1 + 0.42);
+  // ---- by the porch: bales stacked against its west cheek, a hay cart on the east side, a water trough
+  const balesAt: { x: number; z: number; r: number }[] = [];
+  {
+    const bale = (x: number, y: number, z: number, yaw: number) => { const g = new RoundedBoxGeometry(1.2, 0.5, 0.62, 2, 0.08); g.rotateY(yaw + R.range(-0.06, 0.06)); g.translate(x, y + 0.25, z); straw.push(g); };
+    for (let k = 0; k < 3; k++) for (let lv = 0; lv < 3 - k; lv++) bale(-PW - 1.0, lv * 0.5, D / 2 + 0.8 + k * 1.3, Math.PI / 2);
+    for (let k = 0; k < 2; k++) bale(-PW - 2.0, 0, D / 2 + 0.9 + k * 1.3, Math.PI / 2 + 0.1);
+    balesAt.push({ x: -PW - 1.4, z: D / 2 + 2.0, r: 1.5 });
+    // the cart: its bed with a load of hay, two spoked wheels, the shafts down on the ground
+    const cx = PW + 3.0, cz = PZ1 + 0.4;
+    box(frame, 1.6, 0.22, 2.8, cx, 1.0, cz); for (const s of [-1, 1]) box(frame, 0.1, 0.5, 2.8, cx + s * 0.8, 1.3, cz); box(frame, 1.6, 0.5, 0.1, cx, 1.3, cz - 1.4);
+    { const g = new RoundedBoxGeometry(1.5, 0.7, 2.5, 2, 0.3); g.translate(cx, 1.55, cz); straw.push(g); }
+    for (const s of [-1, 1]) {
+      const w = new CylinderGeometry(0.62, 0.62, 0.1, 18, 1, true); w.rotateZ(Math.PI / 2); w.translate(cx + s * 0.92, 0.66, cz); frame.push(w);
+      for (let k = 0; k < 6; k++) box(frame, 0.05, 1.2, 0.07, cx + s * 0.92, 0.66, cz, 0, (k / 6) * Math.PI);
+      box(frame, 0.08, 0.08, 2.6, cx + s * 0.45, 0.45, cz + 2.4, 0, -0.32);
+    }
+    box(frame, 2.0, 0.5, 0.7, -PW - 1.4, 0.25, PZ1 + 1.4);
+    balesAt.push({ x: cx, z: cz, r: 1.5 }, { x: cx, z: cz + 2.6, r: 0.4 }, { x: -PW - 1.4, z: PZ1 + 1.4, r: 0.7 });
+  }
+  // ---- the board over the doors
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 192;
+  {
+    const c = cv.getContext('2d')!;
+    c.fillStyle = '#efe4c8'; c.fillRect(0, 0, 1024, 192);
+    c.strokeStyle = '#5a3a26'; c.lineWidth = 14; c.strokeRect(10, 10, 1004, 172);
+    c.fillStyle = '#5a3a26'; c.font = 'bold 100px "Bungee", "Arial Black", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('THRESHING BARN', 512, 102);
+  }
+  const signT = new CanvasTexture(cv); signT.colorSpace = SRGBColorSpace; signT.anisotropy = 4;
+  const signM = new MeshStandardNodeMaterial({ roughness: 0.7, metalness: 0 }); signM.colorNode = texture(signT).rgb;
+  const sign = new PlaneGeometry(3.8, 0.72); sign.translate(0, DH + 0.72, PZ1 + 0.29);
+  // ---- materials
+  // tarred weatherboard, weathered grey-brown where the sun has had it: darker than the town's timber houses, so the barn reads apart
+  const boardsM = wood('#4a3a32', '#211813', 0.24);
+  const frameM = wood('#a07a50', '#5e4430', 0.4, positionWorld.x.add(positionWorld.z));
+  const roofM = new MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
+  {
+    // clay tiles in courses down each slope (the course by height), each tile a slightly different red; lichen on the old ones
+    const row = positionWorld.y.mul(4.2).floor(), cell = positionWorld.x.add(positionWorld.z).mul(2.1).add(row.mul(0.5)).floor();
+    const h1 = sin(cell.mul(91.7).add(row.mul(13.1))).mul(43758.5).fract();
+    const edge = smoothstep(0.0, 0.14, positionWorld.y.mul(4.2).fract());
+    const lich = smoothstep(0.6, 0.8, mx_noise_float(vec3(positionWorld.mul(0.9))).mul(0.5).add(0.5));
+    roofM.colorNode = mix(mix(hex('#7a3424'), hex('#a8573a'), h1.mul(0.75).add(mx_noise_float(vec3(positionWorld.mul(0.5))).mul(0.12))), hex('#8f8a5a'), lich.mul(0.3)).mul(mix(float(0.6), float(1), edge));
+  }
+  const stoneM = new MeshStandardNodeMaterial({ roughness: 0.92, metalness: 0, vertexColors: true });
+  stoneM.colorNode = vec3(attribute<'vec3'>('color', 'vec3')).mul(mix(float(0.86), float(1.08), mx_noise_float(vec3(positionWorld.mul(2.2))).mul(0.5).add(0.5)));
+  const darkM = new MeshBasicNodeMaterial({ fog: true }); darkM.colorNode = mix(hex('#24170f'), hex('#0e0907'), uv().y.oneMinus().mul(0.5).add(0.25));
+  const ironM = new MeshStandardNodeMaterial({ roughness: 0.55, metalness: 0.5 }); ironM.colorNode = hex('#33302e');
+  const strawM = new MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
+  {
+    const p = positionWorld, fib = mx_noise_float(vec3(p.x.mul(18), p.y.mul(3), p.z.mul(18))).mul(0.5).add(0.5).max(mx_noise_float(vec3(p.x.mul(3), p.y.mul(18), p.z.mul(3))).mul(0.5).add(0.5));
+    strawM.colorNode = mix(hex('#b98d3c'), hex('#ecd287'), smoothstep(0.3, 0.85, fib));
+  }
+  const doorM = wood('#7a5236', '#4a3022', 0.3, positionWorld.x.add(positionWorld.z));
+  const parts = [
+    { geo: merge(boards), mat: boardsM as Material }, { geo: merge(frame), mat: frameM as Material }, { geo: merge(iron), mat: ironM as Material },
+    { geo: merge(roof), mat: roofM as Material }, { geo: merge(stone), mat: stoneM as Material }, { geo: merge(dark), mat: darkM as Material },
+    { geo: merge(straw), mat: strawM as Material }, { geo: merge([sign]), mat: signM as Material },
+  ];
+  return {
+    parts: parts.filter((p) => p.geo) as { geo: BufferGeometry; mat: Material }[],
+    shut: { geo: merge(shutG)!, mat: doorM as Material }, open: { geo: merge(openG)!, mat: doorM as Material },
+    foot: [{ x: 0, z: 0, hx: L / 2 + 0.35, hz: D / 2 + 0.35 }, { x: 0, z: (D / 2 + PZ1) / 2 + 0.1, hx: PW + 0.3, hz: (PZ1 - D / 2) / 2 + 0.2 }],
+    posts: balesAt, doorZ: PZ1,
+  };
+}
+/** one geometry from many (each made unindexed; position, normal, uv and vertex colours where all have them) */
+function merge(geos: BufferGeometry[]) {
+  if (!geos.length) return null;
+  const list = geos.map((g) => { const u = g.index ? g.toNonIndexed() : g; if (u !== g) g.dispose(); return u; });
+  const keep = ['position', 'normal', 'uv', ...(list.every((g) => g.attributes.color) ? ['color'] : [])];
+  for (const g of list) { for (const k of Object.keys(g.attributes)) if (!keep.includes(k)) g.deleteAttribute(k); if (!g.attributes.uv) g.setAttribute('uv', new Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); if (!g.attributes.normal) g.computeVertexNormals(); }
+  const m = mergeGeometries(list, false); for (const g of list) g.dispose();
+  m?.computeBoundingSphere();
+  return m;
+}
+/** a geometry painted one colour (vertex colours) */
+function tint<T extends BufferGeometry>(g: T, col: string): T {
+  const c = new Color(col), n = g.attributes.position.count, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+  g.setAttribute('color', new Float32BufferAttribute(a, 3)); return g;
 }
 
 export type { Prop };

@@ -3,7 +3,7 @@ import {
 } from 'three/webgpu';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { float, floor, fract, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionWorld, sin, smoothstep, time, uv, vec2, vec3 } from 'three/tsl';
-import { done, fog, hex, lights, particles, solids, tallGrass, terrain, world, type ArenaView } from '../battle/arenas/kit';
+import { done, fog, hex, lift, lights, particles, solids, tallGrass, terrain, world, type ArenaView } from '../battle/arenas/kit';
 import { addTheme } from '../battle/arena';
 import { plank } from '../world/props';
 import { noise2 } from '../world/noise';
@@ -15,35 +15,17 @@ import { addMerged, stoneGeo } from './gym';
    Shared layout (05 §2.3): the threshing stone (r 1.4), four posts, two troughs. Keeper's ground `g01.k`, Swept: 2 bales and 4 straw
    heaps (the bulls charge freely). Walker's ground `g01.w`, Stacked: 8 breakable bales that stop the dashes, 2 heaps. The straw heaps
    are the sim's tall grass (hide in them), drawn as the kit's blades in straw colours. Registered with the battle's arena themes
-   (src/battle/arena.ts addTheme) under both ids. Without a baked terrain the loft shelves stay scenery (05's 1.2 m shelves need
-   make-arena's terrain cells: the next build). */
+   (src/battle/arena.ts addTheme) under both ids. The 1.2 m loft shelves are the sim's own terrain (arena-data.ts), drawn as decking. */
 
-const PX = 40, CX = 1360, CY = 1040;
-const at = (x: number, z: number) => ({ x: CX + x * PX, y: CY + z * PX });
-/** the sim arena for a G01 ground: 'k' the keeper's (Swept), 'w' the walker's (Stacked) */
-export function barnArena(ground: 'k' | 'w') {
-  const rock = (x: number, z: number, r: number, prop: string, hp?: number) => ({ kind: 'rock', ...at(x, z), r: r * PX, prop, ...(hp ? { hp } : {}) });
-  const grass = (x: number, z: number, r: number) => ({ kind: 'grass', ...at(x, z), r: r * PX });
-  const fixed = 1e9;
-  const shared = [
-    rock(0, 0, 1.4, 'stone', fixed),
-    rock(-12, -8, 0.45, 'post', fixed), rock(12, 8, 0.45, 'post', fixed), rock(-12, 8, 0.45, 'post', fixed), rock(12, -8, 0.45, 'post', fixed),
-    rock(-6, -15.5, 0.9, 'trough', fixed), rock(6, 15.5, 0.9, 'trough', fixed),
-  ];
-  const swept = [rock(-8, 5.5, 0.95, 'bale'), rock(8, -5.5, 0.95, 'bale'), grass(-18, -12, 2.6), grass(18, 12, 2.6), grass(-19, 12.5, 2.3), grass(19, -12.5, 2.3)];
-  const stacked = [rock(-6, 4.5, 0.95, 'bale'), rock(6, -4.5, 0.95, 'bale'), rock(-15, -3, 0.95, 'bale'), rock(15, 3, 0.95, 'bale'), rock(-9, 13, 0.95, 'bale'), rock(9, -13, 0.95, 'bale'),
-    rock(-3, -11, 0.95, 'bale'), rock(3, 11, 0.95, 'bale'), grass(-19, 12.5, 2.3), grass(19, -12.5, 2.3)];
-  return {
-    id: ground === 'k' ? 'g01.k' : 'g01.w', name: 'Threshing Barn', desc: ground === 'k' ? 'Keeper\u2019s ground: Swept' : 'Walker\u2019s ground: Stacked',
-    w: 2720, h: 2080, wall: 160, spawns: [[480, 1040], [2240, 1040]], weather: '',
-    obstacles: [...shared, ...(ground === 'k' ? swept : stacked)],
-  };
-}
+import { SHELF, barnArena, sdShelf, shelfHeight } from './arena-data';
+export { barnArena };
 
 export async function buildBarnArena(ar: any): Promise<ArenaView> {   // eslint-disable-line @typescript-eslint/no-explicit-any
   const w = world(ar, 4471);
-  w.heightAt = () => 0;
   const { root, R, HX, HZ } = w;
+  // the floor: the sim's shelves inside the court (lift), carried on out to the walls along the north and south (the shelves run the
+  // barn's whole length); 0 elsewhere
+  const heightAt = w.heightAt = (x: number, z: number) => (Math.abs(x) <= HX && Math.abs(z) <= HZ ? lift(w, x, z) : shelfHeight(Math.max(-HX, Math.min(HX, x)), Math.max(-HZ, Math.min(HZ, z))));
   // ---------- inside the barn: warm hay-dust haze, the sky light carrying it, the sun low through the great doors' side ----------
   fog(w, '#b8b2a6', 70, 230);
   const sun = lights(w, { sky: '#f4f2ee', ground: '#a8906e', hemi: 1.85, sun: '#fff0d6', sunI: 1.7, dir: [0.25, 0.8, -0.55], ambient: 0.18, shadowFar: 200 });
@@ -51,8 +33,14 @@ export async function buildBarnArena(ar: any): Promise<ArenaView> {   // eslint-
 
   // ---------- the floor: packed earth, straw, the threshing floor's flagstones round the stone ----------
   terrain(w, {
-    size: 160, res: 64, grid: 40, height: () => 0, masks: [null, null, null],
-    shade: ({ xz }) => {
+    size: 160, res: 256, grid: 40, height: heightAt, masks: [sdShelf, null, null], range: 2,
+    // the shelves' faces: upright boards on a dark sill, nailed to posts every 2 m
+    cliff: ({ xz }) => {
+      const k = xz.x.add(xz.y).mul(4.2), seam = smoothstep(0.0, 0.1, fract(k)).mul(smoothstep(1.0, 0.9, fract(k)));
+      const post = smoothstep(0.06, 0.0, fract(xz.x.add(xz.y).mul(0.5)).sub(0.5).abs().sub(0.04));
+      return mix(hex('#4a3322'), mix(hex('#8a6440'), hex('#a57a52'), mx_noise_float(vec3(xz.mul(3), 1)).mul(0.5).add(0.5)), seam).mul(mix(float(1), float(0.6), post));
+    },
+    shade: ({ xz, a }) => {
       const low = mx_fractal_noise_float(vec3(xz.mul(0.14), 2), 3, 2, 0.5).mul(0.5).add(0.5), mid = mx_noise_float(vec3(xz.mul(0.8), 4)).mul(0.5).add(0.5);
       let earth = mix(hex('#86705a'), hex('#ad9676'), low.mul(0.7).add(mid.mul(0.3)));
       earth = earth.mul(mix(float(1), float(0.82), smoothstep(0.1, 0.02, mx_worley_noise_float(vec2(xz.mul(1.8))))));
@@ -66,9 +54,26 @@ export async function buildBarnArena(ar: any): Promise<ArenaView> {   // eslint-
       // straw strewn thick by the walls, thin across the court
       const strand = smoothstep(0.62, 0.9, mx_noise_float(vec3(xz.x.mul(9), xz.y.mul(1.6), 3)).max(mx_noise_float(vec3(xz.x.mul(1.6), xz.y.mul(9), 7))));
       const edge = smoothstep(HX - 6, HX + 2, xz.x.abs()).max(smoothstep(HZ - 6, HZ + 2, xz.y.abs()));
-      return mix(earth, mix(hex('#cfa850'), hex('#f0d98a'), mid), strand.mul(edge.mul(0.6).add(0.3)).mul(float(1).sub(ring)));
+      const floorC = mix(earth, mix(hex('#cfa850'), hex('#f0d98a'), mid), strand.mul(edge.mul(0.6).add(0.3)).mul(float(1).sub(ring)));
+      // the loft shelves and their ramps: worn decking boards (across the barn), straw caught in the joints
+      const deck = mix(plank('#a27a50', '#6a4a30', 0.32, positionWorld.x) as unknown as ReturnType<typeof hex>, hex('#d8b65e'), strand.mul(0.35));
+      return mix(floorC, deck, smoothstep(0.08, -0.08, a));
     },
   });
+  // the shelves' front edges: a timber kerb along each, the two hay ramps' side rails
+  {
+    const kerb: BufferGeometry[] = [], edgeZ = HZ - SHELF.depth;
+    for (const s of [-1, 1]) {
+      // (gaps where the ramps come down)
+      const ramps = SHELF.ramps.map(([a, b]) => (s < 0 ? [a, b] : [-b, -a]) as [number, number]).sort((p, q) => p[0] - q[0]);
+      let x = -HX - 4.5;
+      for (const [a, b] of [...ramps, [HX + 4.5, HX + 4.5] as [number, number]]) {
+        if (a - x > 0.3) { const g = new BoxGeometry(a - x, 0.22, 0.3); g.translate((a + x) / 2, SHELF.h + 0.02, s * (edgeZ + 0.12)); kerb.push(g); }
+        x = b;
+      }
+    }
+    addMerged(root, kerb, woodM('#6a4a32', '#3e2a1c', 0.4), 'shelf-kerb');
+  }
 
   // ---------- the barn: walls, posts, tie-beams, trusses, the roof, the great doors, the loft shelves ----------
   const boardsM = woodM('#9a7550', '#62462f', 0.3, positionWorld.y), frameM = woodM('#6a4a32', '#3e2a1c', 0.4);
@@ -123,7 +128,7 @@ export async function buildBarnArena(ar: any): Promise<ArenaView> {   // eslint-
     const list: BufferGeometry[] = [];
     const bale = (x: number, y: number, z: number, yaw: number) => { const g = new RoundedBoxGeometry(1.5, 0.75, 0.85, 2, 0.12); g.rotateY(yaw + R.range(-0.06, 0.06)); g.translate(x, y + 0.375, z); list.push(g); };
     for (let x = -WX + 1.5; x < WX - 1; x += 1.6) for (const s of [-1, 1]) { if (R() < 0.75) bale(x, 3.12, s * (WZ - 1.2), 0); if (R() < 0.55) bale(x + 0.3, 3.87, s * (WZ - 1.5), 0); }
-    for (const sx of [-1, 1]) for (let z = -WZ + 2; z < WZ - 1; z += 1.7) { if (Math.abs(z) < 4) continue; for (let lv = 0; lv < 1 + ((z * 3) & 1); lv++) bale(sx * (WX - 1.0), lv * 0.75, z, Math.PI / 2); }
+    for (const sx of [-1, 1]) for (let z = -WZ + 2; z < WZ - 1; z += 1.7) { if (Math.abs(z) < 4) continue; for (let lv = 0; lv < 1 + ((z * 3) & 1); lv++) bale(sx * (WX - 1.0), lv * 0.75 + heightAt(sx * (WX - 1.0), z), z, Math.PI / 2); }
     addMerged(root, list, strawM, 'bales');
   }
   // ---------- the cover the sim has: the stone, the posts, the troughs, the bales ----------

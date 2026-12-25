@@ -119,7 +119,7 @@ const ADV = (() => {
     if (b.who) {
       const pa = calm() ? 1 : ease((age - 0.06) / 0.18), ph = 36 * u, lab = String(b.who.short || b.who.name).toUpperCase();
       ctx.save(); ctx.globalAlpha *= pa; if (!calm()) ctx.translate(-24 * u * (1 - pa), 0);
-      if (K('zaPennant')) zaPennant(X(256), Y(560), null, ph, plateCol(b.who.plate), lab, { u, fs: 15 * u, track: 0.1, ink: '#fff' });
+      if (K('zaPennant')) zaPennant(X(256), Y(560), null, Math.max(ph, 22), plateCol(b.who.plate), lab, { u, fs: Math.max(15 * u, 11), track: 0.1, ink: '#fff' });   // (a phone's 0.45 u drew 7 px names: 11 px at least, bug hunt P8)
       else { rr(X(256), Y(560), 160 * u, ph, 4 * u); ctx.fillStyle = plateCol(b.who.plate); ctx.fill(); }
       ctx.restore();
     }
@@ -202,7 +202,7 @@ const ADV = (() => {
     const age = (now() - TS.t0) / 1000; if (!TS.s || age > 2.4) return;
     const F = FR(), u = F.u, a = c01(age / 0.15) * (1 - c01((age - 2) / 0.4)), s = pk(TS.s);
     ctx.save(); ctx.globalAlpha *= a; ctx.font = fB(22 * u); ctx.letterSpacing = '0px';
-    const g = 20 * u, tw = ctx.measureText(s).width, h = 40 * u, w = 20 * u + g + 10 * u + tw + 20 * u, x = VW / 2 - w / 2, y = F.Y(150);
+    const g = 20 * u, tw = ctx.measureText(s).width, h = 40 * u, w = 20 * u + g + 10 * u + tw + 20 * u, x = VW / 2 - w / 2, y = compact() ? Math.max(F.Y(150), 84) : F.Y(150);   // (below a phone's pause header: P8)
     rr(x, y - h / 2, w, h, 4 * u); ctx.fillStyle = TS.ok ? (ZA.mint || '#1ce1b6') : (ZA.hudSlab || 'rgba(1,14,34,0.62)'); ctx.fill();
     glyph('ph-check', x + 20 * u + g / 2, y, g, TS.ok ? ZA.ink : '#fff');
     ctx.fillStyle = TS.ok ? ZA.ink : '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(s, x + 20 * u + g + 10 * u, y + u);
@@ -255,10 +255,10 @@ const ADV = (() => {
     });
     if (!h.party.length) {
       ctx.save(); ctx.font = fB(18 * u); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.shadowColor = 'rgba(1,22,51,0.7)'; ctx.shadowBlur = 6 * u; ctx.fillText('No partner yet \u00B7 Kingpost Bridge is north', C ? 12 : X(44), C ? 70 : Y(806)); ctx.restore();
+      ctx.shadowColor = 'rgba(1,22,51,0.7)'; ctx.shadowBlur = 6 * u; ctx.fillText(h.place === 'Kingpost Bridge' ? 'No partner yet \u00B7 Choose one in the Partner Pen' : 'No partner yet \u00B7 Kingpost Bridge is north', C ? 12 : X(44), C ? 70 : Y(806)); ctx.restore();
     }
     // the place, top left (a small pennant once the banner has gone)
-    if (h.place && (now() - BN.t0) / 1000 > 3.2 && K('zaPennant')) zaPennant(C ? 10 : X(40), C ? 12 : Y(36), null, 30 * u, ZA.mint || '#1ce1b6', h.place.toUpperCase(), { u, fs: 15 * u, track: 0.1, glyph: 'ph-map-pin', ink: ZA.ink });
+    if (h.place && (now() - BN.t0) / 1000 > 3.2 && K('zaPennant')) zaPennant(C ? 10 : X(40), C ? 12 : Y(36), null, 30 * u, ZA.mint || '#1ce1b6', h.place.toUpperCase(), { u, fs: 15 * u, track: 0.1, glyph: 'ph-globe', ink: ZA.ink });
     // the talk prompt, bottom centre: the active device's glyph, the verb and who or what; on a phone a big slab to tap
     if (h.prompt) {
       const gl = T ? null : INPUT.usingPad ? 'xbox_a' : 'key_e', gh = 30 * u, s = h.prompt.verb + '  ' + pk(h.prompt.label), up = T ? Math.max(u, 0.7) : u;
@@ -320,7 +320,7 @@ const ADV = (() => {
       ctx.font = fB(19 * u); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText(pk(`KEEPER ${String(o.keeper).toUpperCase()}`), tx, by + 44 * u);
       if (K('zaTypeBadge')) zaTypeBadge(o.type, tx + 13 * u, by + 84 * u, 26 * u);
       ctx.font = fB(22 * u); ctx.fillStyle = '#fff'; ctx.fillText(pk(o.type + ' type'), tx + 34 * u, by + 85 * u);
-      const rows = [['ph-disc', o.tm], ['ph-sparkle', o.lore]];
+      const rows = [['ph-target', o.tm], ['ph-star-four', o.lore]];
       rows.forEach(([gl, s], k) => { const y = by + 140 * u + k * 46 * u; glyph(gl, tx + 12 * u, y, 24 * u, ZA.mint || '#1ce1b6'); ctx.font = fBR(23 * u); ctx.fillStyle = '#fff'; ctx.fillText(pk(s), tx + 36 * u, y + u); });
       ctx.restore();
     };
@@ -574,8 +574,8 @@ const ADV = (() => {
     if (!g) return;
     ctx.save(); ctx.globalAlpha *= E(0, 0.16); ctx.fillStyle = 'rgba(1,22,51,0.66)'; ctx.fillRect(0, 0, VW, VH); ctx.restore();
     hot(0, 0, VW, VH, {});
-    ctx.save(); ctx.globalAlpha *= E(0, 0.22); if (K('zaHeader')) zaHeader(SH.title.toUpperCase(), undefined, 'storefront'); ctx.restore();
-    if (K('zaTabs') && !C) zaTabs(F, ['Buy', 'Sell'], SH.tab, ['ph-shopping-cart', 'ph-coins'], E(0.04, 0.22), k => shopTab(k));
+    ctx.save(); ctx.globalAlpha *= E(0, 0.22); if (K('zaHeader')) zaHeader(SH.title.toUpperCase(), undefined, 'house'); ctx.restore();
+    if (K('zaTabs') && !C) zaTabs(F, ['Buy', 'Sell'], SH.tab, ['ph-arrow-fat-down', 'ph-arrow-fat-up'], E(0.04, 0.22), k => shopTab(k));
     if (K('zaPennant')) zaPennant(C ? VW - 150 : X(1220), C ? 12 : Y(40), null, 34 * u, ZA.chip || '#1c2a44', 'MONEY ' + num(g.money), { u, fs: 17 * u, ink: '#fff' });
     const rows = shopRows(), st = SH.st;
     st.sel = Math.max(0, Math.min(rows.length - 1, st.sel | 0));
@@ -665,7 +665,7 @@ const ADV = (() => {
     ctx.shadowColor = 'rgba(1,22,51,0.6)'; ctx.shadowBlur = 20 * u; ctx.shadowOffsetY = 5 * u; ctx.fillStyle = '#fff'; ctx.fillText('CIRRA', X(96), Y(150)); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
     const tw = ctx.measureText('CIRRA').width; ctx.letterSpacing = '0px';
     if (K('zaPennant')) zaPennant(X(96) + tw + 20 * u, Y(150) - 22 * u, null, 44 * u, ZA.accent || '#1fd9ff', 'ADVENTURE', { u, fs: 22 * u, ink: ZA.ink });
-    ctx.font = fBR(24 * u); ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fillText('Brambleford, Wend Meadows, Shepherd\u2019s Spur and the Ringbarrow under it. Vertical slice.', X(98), Y(216));
+    ctx.font = fBR(24 * u); ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fillText('Brambleford, Wend Meadows, Shepherd\u2019s Spur, the Ringbarrow and the Threshing Barn; Wardens\u2019 Gap beyond.', X(98), Y(216));
     ctx.restore();
     // the list: the one primary bar, then option rows
     const items = titleItems();
@@ -677,7 +677,7 @@ const ADV = (() => {
     if (info && K('zaInfoCard')) {
       ctx.save(); ctx.globalAlpha *= E(0.1, 0.3);
       zaInfoCard(X(760), Y(330), 520 * u, 290 * u, {
-        glyph: 'ph-floppy-disk', title: info.name, chip: info.place, over3d: true,
+        glyph: 'ph-fill-identification-card', title: info.name, chip: info.place, over3d: true,
         cols: [['PARTY', info.party.length ? info.party.map(p => 'Lv ' + p.level).join(' \u00B7 ') : 'None'], ['SAVED', new Date(info.t).toLocaleDateString()]],
         body: (bx, by, bw, bh) => { info.party.forEach((p, k) => { const im = typeof portrait === 'function' ? portrait(p.species) : null, s = 76 * u, x = bx + 28 * u + k * (s + 10 * u), y = by + (bh - s) / 2; const sp = DEX.species[p.species]; if (K('zaPastel')) zaPastel(x, y, s, s, (sp && sp.types[0]) || 'Normal', 10 * u); if (im) ctx.drawImage(im, x + 3 * u, y + 3 * u, s - 6 * u, s - 6 * u); }); },
       }, u);
@@ -716,7 +716,7 @@ const ADV = (() => {
       const g = game(); if (g) g.toTitle();
     },
     toTitle() { this.mode = 'title'; TI.t0 = now(); TI.st.sel = 0; FD.a = 0; FD.to = 0; D.cur = null; },
-    leave() { const g = game(); if (g) g.toTitle(); this.mode = 'title'; if (typeof MenuScene !== 'undefined') setScene(MenuScene); },
+    leave() { const g = game(); if (g) { g.toTitle(); g.release(); } this.mode = 'title'; if (typeof MenuScene !== 'undefined') setScene(MenuScene); },
     update(dt) {
       const g = game();
       fadeTick(dt);
@@ -750,7 +750,8 @@ const ADV = (() => {
       this._hudA = (this._hudA ?? 1) + (hudA - (this._hudA ?? 1)) * 0.2;
       drawEmotes(h.emotes);
       drawHud(Object.assign({}, h, { prompt: D.cur || PZ.on || BG.on || SH.on || AW.on || h.busy ? null : h.prompt }), this._hudA);
-      drawBanner();
+      // (the zone's banner stays under the pause, the Bag, the shop and the award: their scrims don't cover it)
+      if (!PZ.on && !BG.on && !SH.on && !AW.on) drawBanner();
       drawBox();
       drawSplash();
       drawAward();
@@ -1032,11 +1033,14 @@ const ADV = (() => {
       const F = FR(), u = F.u, T = touch(), pad = INPUT.usingPad, me = mine(), m = me && me.team[me.cur];
       const mv0 = m && m.moves[0], nm = m ? (m.name || (m.sp && m.sp.name) || 'your partner') : 'your partner';
       const mv = mv0 ? (mv0.name || (DEX.moves[mv0.id] || {}).name || 'a move') : 'a move';
+      // the keys and buttons as bound (Controls' rebinding, za-theme.js zaActGlyphs: the battle HUD's own source), else the defaults
+      const B1 = (id, dev, def) => { try { if (typeof zaActGlyphs === 'function') { const g = zaActGlyphs(id, dev); if (g && g.length) return g.slice(0, 1); } } catch {} return def; };
+      const padM1 = (() => { try { return typeof zaActName === 'function' ? zaActName('m1', 'pad') || 'A' : 'A'; } catch { return 'A'; } })();
       const row = {
-        move: [T ? [] : pad ? ['xbox_ls'] : ['key_w', 'key_a', 'key_s', 'key_d'], T ? `The left stick moves ${nm}` : `Move ${nm} round it`],
-        aim: [T ? [] : pad ? ['xbox_rs', 'xbox_a'] : ['mouse_left'], T ? `Tap a move button: ${mv}` : pad ? `Aim with the right stick, A for ${mv}` : `Aim with the mouse, click for ${mv}`],
-        dodge: [T ? [] : pad ? ['xbox_lb'] : ['key_space'], T ? 'Its wind-up is the warning: tap DODGE' : 'Its wind-up is the warning: dodge-jump'],
-        lock: [T ? [] : pad ? ['xbox_r3'] : ['key_tab'], 'Lock on to keep it in view'],
+        move: [T ? [] : pad ? ['xbox_ls'] : [...B1('up', 'kb', ['key_w']), ...B1('left', 'kb', ['key_a']), ...B1('down', 'kb', ['key_s']), ...B1('right', 'kb', ['key_d'])], T ? `The left stick moves ${nm}` : `Move ${nm} round it`],
+        aim: [T ? [] : pad ? ['xbox_rs', ...B1('m1', 'pad', ['xbox_a'])] : B1('m1', 'kb', ['mouse_left']), T ? `Tap a move button: ${mv}` : pad ? `Aim with the right stick, ${padM1} for ${mv}` : `Aim with the mouse, then use ${mv}`],
+        dodge: [T ? [] : pad ? B1('dodge', 'pad', ['xbox_lb']) : B1('dodge', 'kb', ['key_space']), T ? 'Its wind-up is the warning: tap DODGE' : 'Its wind-up is the warning: dodge-jump'],
+        lock: [T ? [] : pad ? B1('lock', 'pad', ['xbox_r3']) : B1('lock', 'kb', ['key_tab']), 'Lock on to keep it in view'],
       }[k];
       const a = calm() ? 1 : ease((now() - TT.tipT) / 1000 / 0.25), y = F.Y(212), gh = 28 * u, txt = pk(row[1]);
       ctx.save(); ctx.globalAlpha *= a; if (!calm()) ctx.translate(0, -10 * u * (1 - a));

@@ -5,7 +5,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
-  attribute, cameraPosition, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionGeometry, positionWorld, sin, smoothstep, step, time, uv, vec2, vec3,
+  attribute, cameraPosition, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionGeometry, positionWorld, sin, smoothstep, step, time, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import { done, fog, hex, lights, particles, sc, world, type ArenaView, type World } from '../battle/arenas/kit';
 import { noise2, type Rng } from '../world/noise';
@@ -34,6 +34,8 @@ export interface CaveWorld {
   tick(dt: number): void;
   /** the pickups' bodies, by id (index.ts hides one once taken) */
   pickups: Record<string, Group>;
+  /** the Offering Niche's moving parts (index.ts runs the puzzle): the two blocks, each plate's glow (0..1), the niche's slab and its find */
+  niche: { blocks: Mesh[]; plates: { value: number }[]; slab: Mesh; ball: Group };
 }
 
 /** where the Delvers' torches burn, and the Stakers' dropped lantern in the Lintel Hall */
@@ -193,10 +195,11 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
     };
     // the barrow passage (hw 3.1) from the gallery to the door
     for (const side of [-1, 1]) run('x', 33, 61.2, side * 3.55, 3.7, 0.8);
-    // the gallery's walls (hz 6.5): a niche under each of the eight lintels, the side chamber's opening on the north
+    // the gallery's walls (hz 6.5): a niche under each of the eight lintels, the side chamber's opening on the north, the Offering
+    // Niche's way in on the south
     for (const side of [-1, 1]) {
       const gaps: [number, number, number][] = M.CAVE.lintels.filter((l) => l.side === side).map((l) => [l.x - 1.3, l.x + 1.3, 2.55]);
-      if (side < 0) gaps.push([13.7, 18.9, 9]);
+      if (side < 0) gaps.push([13.7, 18.9, 9]); else gaps.push([6.9, 10.3, 9]);
       run('x', -1.6, 33, side * 6.95, 4.3, 0.9, gaps);
       run('z', side * 3.5, side * 7.4, 33.4, 4.3, 0.8);                  // the east end, beside the passage
       run('z', side * 3.95, side * 7.4, -2.0, 4.3, 0.8);                 // the west end, beside the ramp
@@ -239,6 +242,24 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
       merged.computeBoundingSphere();
       const mesh = new Mesh(merged, mat); mesh.castShadow = mesh.receiveShadow = true; mesh.name = name; root.add(mesh);
     };
+    // ---- the Offering Niche (17 §5.2): its south wall of dressed stone round the niche, a carved lintel over it, the dark of the niche;
+    // the fallen lintel-stone in its cell; the ring-stone that resets the blocks; the passage's two cheeks
+    {
+      const N = M.NICHE;
+      // (the niche is raised, an altar's height, and shallow: the rock behind the wall rises fast)
+      run('x', 2.0, 14.0, 23.45, 4.2, 0.9, [[7.0, 9.0, 2.5]]);
+      for (const s of [-1, 1]) run('z', 6.6, 12.9, 8.6 + s * 2.05, 3.2, 0.7);
+      const lg = new RoundedBoxGeometry(2.9, 0.55, 0.95, 2, 0.07); lg.translate(N.niche.x, 2.78, 23.1); lintels.push(lg);
+      const back = new BoxGeometry(1.9, 1.3, 0.1); back.translate(N.niche.x, 1.85, 23.5); darks.push(back);
+      const sill = stoneGeo(2.0, 1.2, 0.9, R, 0.12); sill.translate(N.niche.x, 0.6, 23.45); blocks.push(paint(sill, '#9a8f7e', 0));
+      const rb = N.cell(N.rubble[0], N.rubble[1]);
+      for (const [dx, dz, w, h, d, ry] of [[0, 0, 2.6, 0.9, 1.2, 0.35], [-0.5, 0.55, 1.1, 0.55, 0.9, -0.4], [0.6, -0.6, 0.9, 0.45, 0.8, 0.9]] as const) {
+        const g = stoneGeo(w, h, d, R, 0.2); g.rotateY(ry); g.translate(rb.x + dx, h / 2, rb.z + dz); blocks.push(paint(g, '#b2a690', 0));
+      }
+      M.addBox({ x: rb.x, z: rb.z, hx: 1.0, hz: 1.0, rot: 0 }, 'cave');
+      const rs = stoneGeo(0.6, 1.5, 0.45, R, 0.2); rs.translate(N.reset.x, 0.75, N.reset.z); blocks.push(paint(rs, '#8c8274', 0));
+      M.addSolid({ x: N.reset.x, z: N.reset.z, r: 0.35 }, 'cave');
+    }
     add(blocks, stoneM, 'barrow-stone'); add(lintels, lintelM, 'lintels'); add(darks, darkM, 'niches');
     // colliders: the passage beams are overhead; the uprights of the ninth slot, the fallen lintel, the door frame
     for (const e of [-1, 1]) M.addSolid({ x: M.CAVE.ninth.x, z: e * 3.95, r: 0.5 }, 'cave');
@@ -366,11 +387,44 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
     g.add(ball); g.position.set(p.x, M.heightCave(p.x, p.z) + 0.2, p.z); g.rotation.set(0.3, R() * 6, 0.2);
     root.add(g); pickups[p.id] = g;
   }
+  // the Offering Niche's moving parts: the two blocks (index.ts slides them), the plates (they glow when weighed down; after three resets
+  // they pulse, 17 §5.1), the slab over the niche (it slides aside when both are down) and the item ball on the niche's sill
+  const niche: CaveWorld['niche'] = { blocks: [], plates: [], slab: new Mesh(), ball: new Group() };
+  {
+    const N = M.NICHE;
+    const blockM = new MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
+    {
+      // dressed stone with a ring cut in its top: the walkers' offering stones
+      const p = positionGeometry, r = p.xz.length();
+      const ring = smoothstep(0.05, 0.0, r.sub(0.55).abs()).mul(step(0.3, p.y));
+      blockM.colorNode = mix(hex('#a49884'), hex('#c9bca4'), mx_noise_float(vec3(positionWorld.mul(1.9))).mul(0.5).add(0.5)).mul(float(1).sub(ring.mul(0.45)));
+    }
+    const bg = stoneGeo(N.half * 2 - 0.04, N.h, N.half * 2 - 0.04, R, 0.12); bg.translate(0, N.h / 2, 0);
+    for (let k = 0; k < 2; k++) { const m = new Mesh(bg, blockM); m.castShadow = m.receiveShadow = true; m.name = 'niche-block'; root.add(m); niche.blocks.push(m); }
+    for (const [i, j] of N.plates) {
+      const c = N.cell(i, j), on = uniform(0);
+      const m = new MeshStandardNodeMaterial({ roughness: 0.8, metalness: 0 });
+      const q = positionGeometry.xz.length(), carve = smoothstep(0.06, 0.0, q.sub(0.62).abs()).add(smoothstep(0.05, 0.0, q.sub(0.3).abs()));
+      m.colorNode = mix(hex('#7c7466'), hex('#3d3a35'), carve.min(1));
+      m.emissiveNode = hex('#7fe8d0').mul(carve.min(1).mul(on));
+      const g = new CylinderGeometry(0.95, 1.0, 0.1, 28); g.translate(0, 0.03, 0);
+      const mesh = new Mesh(g, m); mesh.position.set(c.x, floorY(c.x, c.z), c.z); mesh.receiveShadow = true; mesh.name = 'niche-plate';
+      root.add(mesh); niche.plates.push(on as unknown as { value: number });
+    }
+    const sm = new MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 }); sm.colorNode = mix(hex('#8f8676'), hex('#b4a993'), mx_noise_float(vec3(positionWorld.mul(2.4))).mul(0.5).add(0.5));
+    niche.slab = new Mesh(new BoxGeometry(2.05, 1.32, 0.22), sm); niche.slab.position.set(N.niche.x, 1.86, 22.98); niche.slab.castShadow = true; niche.slab.name = 'niche-slab';
+    root.add(niche.slab);
+    const ballM = new MeshStandardNodeMaterial({ roughness: 0.35, metalness: 0, vertexColors: true });
+    const top = paint(new SphereGeometry(0.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), '#e8342c', 0), bot = paint(new SphereGeometry(0.2, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), '#f4f4f4', 0);
+    const band = paint(new CylinderGeometry(0.203, 0.203, 0.035, 16, 1, true), '#1b1b22', 0);
+    niche.ball.add(new Mesh(mergeGeometries([top, bot, band], false)!, ballM)); niche.ball.position.set(N.niche.x, 1.42, 23.3); niche.ball.rotation.set(0.3, 1.2, 0.2); niche.ball.name = 'pickup';
+    root.add(niche.ball);
+  }
   onProgress?.(0.85);
 
   const view = done(w, sun, { hudSeat: 0.26 });
   onProgress?.(1);
-  return { view, w, pickups, tick() { /* the flames and the water run on time() in their shaders */ } };
+  return { view, w, pickups, niche, tick() { /* the flames and the water run on time() in their shaders */ } };
 }
 
 /** the floor's height under (x, z), without walls: the nearest chamber's or way's */
@@ -381,6 +435,7 @@ function onStair(x: number, z: number) { return M.CAVE.lanes[6] && M.lineDist(x,
 function builtAt(x: number, z: number) {
   if (x > 32.5 && Math.abs(z) > 2.7 && Math.abs(z) < 4.4) return true;                       // the passage walls
   if (x > -2.3 && x < 33.8 && Math.abs(z) > 5.9 && Math.abs(z) < 7.8) return true;           // the gallery walls and niches
+  if (x > 1.0 && x < 15 && z > 5.5 && z < 24.5) return true;                                  // the Offering Niche: its floor is the puzzle's
   return Math.hypot(x - M.CAVE.fallen.x, z - M.CAVE.fallen.z) < 2.2;
 }
 /** the point `s` metres along a polyline */

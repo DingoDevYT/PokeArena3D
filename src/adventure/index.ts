@@ -14,6 +14,7 @@ import { SightCones } from './sight';
 import { segDist3 } from '../battle/arenas/kit';
 import { buildGym, type GymWorld } from './gym';
 import { barnArena, registerBarn } from './arena-barn';
+import { buildR03, SIGNS3, TOWN3, type R03World } from './r03';
 import * as M from './map';
 import * as S from './story';
 import { speciesById } from '../engine/models';
@@ -59,7 +60,8 @@ const num = (n: number) => Math.round(n).toLocaleString('en-US');
  *  overworld on the menu's town theme (adventure.js), the fights on these */
 const MUSIC = { wild: 'assets/music/hgss-kanto-trainer.mp3', trainer: 'assets/music/xy-trainer.mp3', rival: 'assets/music/bw-rival.mp3', boss: 'assets/music/bw2-kanto-gym-leader.mp3' };
 
-interface Talkable { id: string; x: number; z: number; r: number; verb: string; label: string; run: () => Promise<void> }
+/** something to talk to or use; y: the height it is reached from (the setting bell up on the loft), else the ground under it */
+interface Talkable { id: string; x: number; z: number; r: number; verb: string; label: string; run: () => Promise<void>; y?: number }
 interface Emote { at: () => Vector3; glyph: string; t0: number; foe?: boolean; life: number }
 
 /** before you have a partner, the route trainers just talk */
@@ -145,6 +147,15 @@ export class Slice {
   badges: string[] = [];
   /** S14's splash band, once per walk out onto the bridge */
   private splashed = false;
+  /** the walker's feet (06 §3.3): height, vertical speed, on the ground; the coyote and hop-buffer timers */
+  private air = { y: 0, vy: 0, on: true, coyote: 0, buf: 0, top: 0 };
+  private spacePrev = false;
+  /** G01's Loft Run (05 §2.2's hard branch): the hooks' clock, a knock's stun, falls (a hint after three), the arch's hint shown */
+  private loft = { t: 0, stun: 0, falls: 0, arch: false };
+  /** the stick or keys' wish this frame (m/s): what a push against a block reads */
+  private want = { x: 0, z: 0 };
+  /** 17 §5.2's Offering Niche: each block's cell, its collider, a slide in progress, the push being held, resets, the slab's opening */
+  private nicheS = { at: [] as [number, number][], boxes: [] as M.Box[], slide: null as null | { k: number; fx: number; fz: number; tx: number; tz: number; t: number }, push: { k: -1, dx: 0, dz: 0, t: 0 }, resets: 0, slabT: 0 };
 
   constructor(private R: Renderer, private battle: Battle3D) {
     this.scene.add(this.root);
@@ -163,13 +174,8 @@ export class Slice {
     // the shared light rig and fog come into this scene (the battle takes them back for its fights)
     w.view.show(this.scene);
     this.player = new Person(savedLook(), this.root, 'you');
-    for (const [id, c] of Object.entries(S.CAST)) {
-      const look = presetLook(c.preset, c.dye);
-      look.then((l) => { this.looks[id] = l; }, () => null);
-      const p = new Person(look, this.root, id);
-      p.rest = c.rest ?? 'idle';
-      this.people[id] = p;
-    }
+    // (R03's people come with R03's world, the first time its seam is crossed)
+    for (const id of Object.keys(S.CAST)) if (!R03_CAST.includes(id)) this.addPerson(id);
     this.pen = M.PARTNERS.map((id, i) => { const s = M.partnerSpot(i); return new Mon(id, this.root).at(s.x, s.z, s.yaw); });
     this.slowbro = new Mon('slowbro', this.root).at(M.SPOTS.slowbro.x, M.SPOTS.slowbro.z, M.SPOTS.slowbro.yaw);
     this.slowbro.pose = 'Sleep';
@@ -186,9 +192,13 @@ export class Slice {
     this.follower = new Follower(this.root);
     this.cones = new SightCones(this.root);
     this.placeAll();
+    // the routes' wild Pokemon (08 W1): a body per species of R01's and R02's lists, loaded and compiled with the rest, behind the title
+    const routeIds = [...new Set([...S.TABLES.R01.rows, ...S.TABLES.R02.rows].map(([id]) => id))].filter((id) => DEX.species[id] && speciesById(id));
+    for (const id of routeIds) if (!this.wildPool.has(id)) { const m = new Mon(id, this.root); m.zone = 'over'; m.hidden = true; this.wildPool.set(id, m); this.extras.push(m); }
     let n = 0;
     const all = [this.player.load(), ...Object.values(this.people).map((p) => p.load()), ...this.pen.map((m) => m!.load()), this.slowbro.load(), ...this.extras.map((m) => m.load())];
     await Promise.all(all.map((p) => p.catch(() => null).then(() => { this.progress = 0.6 + 0.3 * (++n / all.length); })));
+    this.initRouteWild();
     // every body and the ground compiled now, behind the title, so walking in builds nothing
     const s0 = M.SPOTS.start;
     this.player.at(s0.x, s0.z, s0.yaw);
@@ -205,8 +215,21 @@ export class Slice {
     for (const p of Object.values(this.people)) p.fade(1);
     for (const m of this.pen) m?.fade(1);
     this.placeAll();
+    // (the route's wild bodies were out for the compile only: they come out where the spawner puts them)
+    for (const m of this.wildPool.values()) { m.hidden = true; m.prepFade(); }
     this.progress = 1;
     this.state = 'ready';
+  }
+
+  /** a townsperson in their look (a trainer wears it in the fight too) */
+  private addPerson(id: string) {
+    const c = S.CAST[id];
+    const look = presetLook(c.preset, c.dye);
+    look.then((l) => { this.looks[id] = l; }, () => null);
+    const p = new Person(look, this.root, id);
+    p.rest = c.rest ?? 'idle';
+    this.people[id] = p;
+    return p;
   }
 
   // ------------------------------------------------------------------ who stands where ------------------------------------------------------------------
@@ -252,6 +275,9 @@ export class Slice {
     this.placePonyta();
     if (this.meowth) this.meowth.hidden = true;
     this.placeOnix();
+    // Old Wend sleeps by the falls' pool until it is beaten or caught
+    const O = this.oldWend;
+    if (O) { const s = M.SPOTS.oldwend; O.hidden = !!this.flags['elder.oldwend']; if (!O.hidden) { O.at(s.x, s.z, s.yaw); O.pose = 'Sleep'; } }
   }
   /** S08's Onix lies coiled before Wynn until it is beaten or caught */
   private placeOnix() {
@@ -264,7 +290,13 @@ export class Slice {
     const j = this.people.juno, p = this.ponyta;
     if (!p || !j) return;
     p.hidden = j.hidden;
-    p.at(j.x + Math.cos(j.yaw) * 1.6, j.z - Math.sin(j.yaw) * 1.6, j.yaw);
+    // at her side while she stands; on the move it trails a step behind her, so it follows her own line through the pen's gap and
+    // never clips the fence beside it (bug hunt V7)
+    const tx = j.speed > 0.5 ? j.x - Math.sin(j.yaw) * 1.9 : j.x + Math.cos(j.yaw) * 1.6, tz = j.speed > 0.5 ? j.z - Math.cos(j.yaw) * 1.9 : j.z - Math.sin(j.yaw) * 1.6;
+    const d = Math.hypot(tx - p.x, tz - p.z);
+    if (d > 4 || p.hidden) p.at(tx, tz, j.yaw);
+    else { const k = Math.min(1, 0.12 + (j.speed > 0.5 ? 0.3 : 0)); p.x += (tx - p.x) * k; p.z += (tz - p.z) * k; p.yaw = j.yaw; }
+    p.speed = j.speed > 0.5 ? j.speed : d > 0.3 ? 2 : 0;
   }
   /** someone whose place changed with the story moves there once nobody is looking (out of sight, beyond the cull) */
   private relocate() {
@@ -287,7 +319,7 @@ export class Slice {
     this.money = S.START_MONEY; this.bag = {}; this.lastHeal = 'centre';
     this.setZone('over');
     this.resetWorld();
-    const s = M.SPOTS.start; this.player.at(s.x, s.z, s.yaw); this.cam.behind(s.yaw);
+    const s = M.SPOTS.start; this.player.at(s.x, s.z, s.yaw); this.cam.behind(s.yaw); this.feet();
     this.mode = 'world';
     this.run(() => this.intro());
   }
@@ -306,15 +338,15 @@ export class Slice {
     this.mode = 'world';
     this.place = '';
     this.busy = true;
-    const zone: M.Zone = s.zone === 'cave' || s.zone === 'gym' ? s.zone : 'over';
-    const ready = zone === 'cave' ? this.ensureCave() : zone === 'gym' ? this.ensureGym() : Promise.resolve();
+    const zone: M.Zone = s.zone === 'cave' || s.zone === 'gym' || s.zone === 'r03' ? s.zone : 'over';
+    const ready = zone === 'cave' ? this.ensureCave() : zone === 'gym' ? this.ensureGym() : zone === 'r03' ? this.ensureR03() : Promise.resolve();
     return ready.then(() => undefined).then(async () => {
       this.setZone(zone);
       this.resetWorld();
       const p = M.moveWalker({ x: s.pos.x, z: s.pos.z }, 0, 0, 0.4);
-      this.player.at(p.x, p.z, s.pos.yaw); this.player.zone = zone; this.cam.behind(s.pos.yaw);
+      this.player.at(p.x, p.z, s.pos.yaw); this.player.zone = zone; this.cam.behind(s.pos.yaw); this.feet();
       this.follower.warp(p.x - Math.sin(s.pos.yaw) * 2, p.z - Math.cos(s.pos.yaw) * 2, zone);
-      if (zone !== 'over') { this.tickActors(0); this.cam.update(0, p.x, M.standY(p.x, p.z), p.z, null); await (zone === 'cave' ? this.warmCave() : this.warmGym()); }
+      if (zone !== 'over') { this.tickActors(0); this.cam.update(0, p.x, M.standY(p.x, p.z), p.z, null); await (zone === 'cave' ? this.warmCave() : zone === 'r03' ? this.warmR03() : this.warmGym()); }
       this.busy = false;
     });
   }
@@ -333,11 +365,14 @@ export class Slice {
     this.world?.stakeAt(this.flags.stake === 'centre' ? 'centre' : 'edge');
     // S13: Kingpost Bridge's bar comes off with gate.g1
     M.GATE.g1 = !!this.flags.gate1; this.world?.gateOpen(M.GATE.g1);
+    // the Threshing Barn's doors stand open from the First Ring (04 S02: the gym opens at rv.n >= 1)
+    this.world?.barnOpen(!!this.flags.ring);
     this.course.cp = 0; this.course.knocks = [0, 0, 0, 0]; this.course.hinted = [0, 0, 0, 0];
     this.emotes = []; this.busy = false; this.grace = S.ENCOUNTER.grace; this.sightOff = 0;
     this.cones?.hideAll();
-    // the cave's finds already taken stay gone
+    // the cave's finds already taken stay gone; the Offering Niche as the flags have it
     if (this.cave) for (const p of PICKUPS) this.cave.pickups[p.id].visible = !this.flags[p.id];
+    this.nicheReset();
   }
   save(): boolean {
     if (this.mode !== 'world') return false;
@@ -349,7 +384,7 @@ export class Slice {
   /** the save the title offers to continue (null: none) */
   saveInfo() {
     const s = S.readSave(); if (!s) return null;
-    const was = M.ZONE.cur; M.ZONE.cur = s.zone === 'cave' || s.zone === 'gym' ? s.zone : 'over';
+    const was = M.ZONE.cur; M.ZONE.cur = s.zone === 'cave' || s.zone === 'gym' || s.zone === 'r03' ? s.zone : 'over';
     const place = M.placeAt(s.pos.x, s.pos.z).name; M.ZONE.cur = was;
     return { name: s.name, t: s.t, place, money: s.money ?? S.START_MONEY, party: s.party.map((p) => ({ species: p.species, level: p.level })) };
   }
@@ -372,6 +407,8 @@ export class Slice {
       if (p.moves.includes(it.move)) return { ok: false, text: 'Knows it' };
       return legalMoves(DEX.species[p.species]).includes(it.move) ? { ok: true, text: 'Able' } : { ok: false, text: 'Not able' };
     }
+    // a Revive: only for a fainted member, back with half its HP (15 §1.2)
+    if (it.revive) return !p ? { ok: false, text: 'Not able' } : p.hp > 0 ? { ok: false, text: 'Not fainted' } : { ok: true, text: `+${Math.floor(S.maxHp(p) * it.revive)} HP` };
     if (!p || !it.heal) return { ok: false, text: 'Not able' };
     if (p.hp <= 0) return { ok: false, text: 'Fainted' };
     const max = S.maxHp(p), gain = Math.min(it.heal, max - p.hp);
@@ -382,6 +419,7 @@ export class Slice {
     const v = this.itemPreview(id, k), p = this.party[k];
     if (!v.ok || !p) return { ok: false, text: 'It won\u2019t have any effect.' };
     if (!this.take(id)) return { ok: false, text: 'There are none left.' };
+    if (S.ITEMS[id].revive) { p.hp = Math.max(1, Math.floor(S.maxHp(p) * (S.ITEMS[id].revive ?? 0.5))); try { AUDIO.gen('heal', 0.5); } catch { /* no sound */ } return { ok: true, text: `${S.monName(p)} came round with ${p.hp} HP.` }; }
     const max = S.maxHp(p), gain = Math.min(S.ITEMS[id].heal ?? 0, max - p.hp);
     p.hp += gain;
     try { AUDIO.gen('heal', 0.5); } catch { /* no sound */ }
@@ -450,14 +488,14 @@ export class Slice {
   /** the zone's 3D world: shown in this scene, the other taken out (the shared light rig takes this one's values) */
   private setZone(z: M.Zone) {
     M.ZONE.cur = z; this.zone = z; this.cam.tight = z !== 'over'; this.cam.jump();
-    const views = { over: this.world?.view, cave: this.cave?.view, gym: this.gym?.view };
-    for (const k of ['over', 'cave', 'gym'] as const) if (k !== z) views[k]?.hide();
+    const views = { over: this.world?.view, cave: this.cave?.view, gym: this.gym?.view, r03: this.r03?.view };
+    for (const k of ['over', 'cave', 'gym', 'r03'] as const) if (k !== z) views[k]?.hide();
     views[z]?.show(this.scene);
     this.cones?.hideAll(); this.caveAcc = 0; this.grassAcc = 0; this.place = '';
     for (const w of [...this.wilds]) this.despawnWild(w);
     if (z !== 'gym') for (let k = 0; k < 3; k++) this.gym?.dust(k, 0, 0, 0, 0);
   }
-  private get here() { return this.zone === 'cave' && this.cave ? this.cave : this.zone === 'gym' && this.gym ? this.gym : this.world; }
+  private get here() { return this.zone === 'cave' && this.cave ? this.cave : this.zone === 'gym' && this.gym ? this.gym : this.zone === 'r03' && this.r03 ? this.r03 : this.world; }
   /** G01's world, built the first time its door is walked through (behind the black), then kept */
   private ensureGym() {
     return (this.gymP ??= buildGym().then((g) => { this.gym = g; return g; }, (e) => { this.gymP = undefined; throw e; }));
@@ -492,11 +530,161 @@ export class Slice {
     await ui().fade(0, 0.5);
     this.save();
   }
+  // ------------------------------------------------------------------ R03 Wardens' Gap (03 §4.2; Region v1's first route) ------------------------------------------------------------------
+  r03?: R03World;
+  private r03P?: Promise<R03World>;
+  private r03Warm = false;
+  /** R03's named elder (08 §10.2): Old Wend, a big Slowpoke asleep by the Gorge Falls' pool */
+  private oldWend?: Mon;
+  /** R03's world and people, built the first time the bridge's east end is crossed (behind the black), then kept */
+  private ensureR03() {
+    return (this.r03P ??= buildR03().then(async (r) => {
+      this.r03 = r;
+      const fresh = R03_CAST.filter((id) => !this.people[id]).map((id) => this.addPerson(id));
+      const ow = this.oldWend = new Mon('slowpoke', this.root); ow.zone = 'r03'; ow.pose = 'Sleep'; this.extras.push(ow);
+      const ids = [...new Set([...S.TABLES.R03A.rows, ...S.TABLES.R03B.rows].map(([id]) => id))].filter((id) => DEX.species[id] && speciesById(id));
+      for (const id of ids) if (!this.wildPool.has(id)) { const m = new Mon(id, this.root); m.zone = 'r03'; m.hidden = true; this.wildPool.set(id, m); this.extras.push(m); }
+      await Promise.all([...fresh.map((p) => p.load()), ow.load(), ...[...this.wildPool.values()].map((m) => m.load())].map((p) => p.catch(() => null)));
+      ow.root.scale.setScalar(1.3);
+      for (const m of this.wildPool.values()) m.prepFade();
+      for (const p of fresh) { p.fade(0.5); p.fade(1); }
+      this.initR03Wild();
+      this.placeAll();
+      return r;
+    }, (e) => { this.r03P = undefined; throw e; }));
+  }
+  private async warmR03() {
+    if (this.r03Warm) return;
+    this.r03Warm = true;
+    // the wild bodies and the folk stand before the lens for the compile (a hidden one compiles nothing), then back where they belong
+    const P = this.player, pool = [...this.wildPool.values()].filter((m) => m.hidden);
+    pool.forEach((m, i) => { m.at(P.x + Math.sin(this.cam.yaw) * (5 + (i % 4)) + ((i % 3) - 1) * 1.6, P.z + Math.cos(this.cam.yaw) * (5 + (i % 4))); m.zone = 'r03'; m.y = P.y; m.hidden = false; m.root.visible = true; m.update(0); });
+    try { await this.R.renderer.compileAsync(this.scene, this.cam.cam); } catch { /* compiles on first draw */ }
+    for (const m of pool) { m.hidden = true; m.root.visible = false; }
+  }
+  /** off Kingpost Bridge's east end into R03 (S14's seam: a dark door, 0.4 s each way) */
+  private async enterR03() {
+    await ui().fade(1, 0.4);
+    try { await this.ensureR03(); } catch (e) { console.error('[adventure] r03', e); await ui().fade(0, 0.4); ui().toast('Wardens\u2019 Gap could not be built'); return; }
+    this.setZone('r03');
+    this.arrive('r03@bridge');
+    await this.warmR03();
+    await sleep(0.15);
+    await ui().fade(0, 0.5);
+    if (!this.flags.r03in) { this.flags.r03in = true; await this.say(null, 'The far end of Kingpost Bridge. The road climbs north up the Wend\u2019s gorge, toward the gap in the hills.'); }
+    this.save();
+  }
+  private async exitR03() {
+    await ui().fade(1, 0.4);
+    this.setZone('over');
+    this.arrive('bridge@east');
+    await sleep(0.15);
+    await ui().fade(0, 0.5);
+    this.save();
+  }
+  /** R03's walk: where wild ones may appear (R03A the gorge, R03B the orchards), and a lurker in each tall-grass patch */
+  private initR03Wild() {
+    const was = M.ZONE.cur; M.ZONE.cur = 'r03';
+    const R3 = M.R03, spots: (M.XZ & { f: WildZone })[] = [], keep = [...R03_CAST, 'oldwend'].map((k) => M.SPOTS[k]).filter(Boolean);
+    for (let x = -30; x <= 32; x += 3) for (let z = -132; z <= 128; z += 3) {
+      if (M.sdR03(x, z) > -1.8 || M.lineDist(x, z, R3.lanes[0].pts) < 5 || M.lineDist(x, z, R3.lanes[1].pts) < 5.5 || R3.grass.some((g) => Math.hypot(x - g.x, z - g.z) < g.r + 1.5)) continue;
+      if (keep.some((s) => Math.hypot(x - s.x, z - s.z) < 8) || Math.hypot(x - R3.pool.x, z - R3.pool.z) < 14) continue;
+      spots.push({ x, z, f: z > 5 ? 'R03A' : 'R03B' });
+    }
+    this.wildSpots.r03 = spots;
+    M.ZONE.cur = was;
+    this.lurkersBy.r03 = R3.grass.map((g) => ({ g: { ...g, zone: (g.z > 5 ? 'R03A' : 'R03B') as WildZone }, t: 4 + Math.random() * 6, sp: '', lv: 0, x: g.x, z: g.z, rust: -1 }));
+  }
+  /** the Warden at the gap logs the walker through (first time near the post), and heals from the Warden's kit after (R03 has no Centre) */
+  private async ffionLogs() {
+    this.flags['r03.ffion'] = true;
+    const F = this.people.ffion, s = M.SPOTS['player@ffion'];
+    this.emote(() => F.head(new Vector3()), '!', false);
+    await sleep(0.5);
+    await this.walkTo(this.player, s.x, s.z, 3.4);
+    this.face('ffion');
+    F.play('command', true);
+    await this.say('ffion', 'Hold up, walker. Warden Ffion Rees, Wardens\u2019 Gap. Tamsin\u2019s runner came through at dawn: you\u2019ll be the Pell walker.');
+    await this.say('ffion', 'Keeper\u2019s mark, rung at the Old Ring. Gap Log, entry one: walker through, all in order. Noted.');
+    await this.say('ffion', 'Lanternfair\u2019s over the orchards and down the rise. Report to the Warden post there. Tamsin\u2019s to be posted down there after the fair.');
+    if (this.hurt()) { await this.say('ffion', 'And you\u2019ve been in the long grass. Hold still. Warden\u2019s kit.'); await this.heal(this.lastHeal); }
+    this.save();
+  }
+  private async talkFfion() {
+    this.face('ffion');
+    if (!this.flags['r03.ffion']) { await this.ffionLogs(); return; }
+    await this.say('ffion', this.flags.r03reveal ? 'Seen the basin from the rise? Lanternfair\u2019s the hub. Every gap road meets there.' : 'The Pickers battle anyone with a mark. They\u2019re fair about it. Mostly.');
+    if (this.hurt()) { await this.say('ffion', 'Hold still. Warden\u2019s kit.'); await this.heal(this.lastHeal); }
+  }
+  /** 03 §3.3: the R03 ferryman teaches Surf (6,000, or 500 and a hard lesson, from 1 badge): the river is in spate this season */
+  private async talkAbel() {
+    this.face('abel');
+    if (!this.flags['r03.abel']) {
+      this.flags['r03.abel'] = true;
+      await this.say('abel', 'Abel Brack. I ferry folk over the Wend and I teach their partners to swim it. Surf, the walkers call it.');
+      await this.say('abel', 'Six thousand for the gentle lesson. Five hundred if your partner\u2019s brave enough for the hard one.');
+    }
+    await this.say('abel', 'Not this season, mind. The Wend\u2019s in spate from the hills. Come back when the water drops, and bring a partner who likes it wet.');
+  }
+  /** Old Wend: asleep by the pool; woken, a fight (no fleeing it); beaten, the bounty under it; caught, it joins */
+  private async talkOldWend() {
+    const O = this.oldWend; if (!O) return;
+    this.player.face(O.x, O.z);
+    const k = await ui().ask(null, 'A Slowpoke as big as a boat, asleep with its tail in the plunge pool. The Wardens call it <k>Old Wend</k>. Wake it?', ['Wake it', 'Let it sleep'], { cancel: 1 });
+    if (k !== 0) return;
+    if (!this.alive()) { await this.say(null, 'Not with your partner in that state.'); return; }
+    O.pose = ''; O.roar();
+    try { AUDIO.cry('slowpoke', 0.8); } catch { /* no sound */ }
+    this.emote(() => O.head(new Vector3()), '?', false);
+    await sleep(1.0);
+    const t = S.ELDER;
+    const r = await this.fight('wild', { name: 'Old Wend', team: S.teamOf(t), tier: t.tier, music: MUSIC.boss, boss: true });
+    if (r !== 'win' && r !== 'caught') { O.pose = 'Sleep'; return; }
+    this.flags['elder.oldwend'] = r === 'caught' ? 'caught' : 'ko';
+    O.hidden = true;
+    if (r === 'caught' && this.caught) { const p = this.caught; this.caught = null; await this.say(null, `Gotcha! Old Wend was caught! It joins {name}\u2019s party with ${p.hp} HP.`); }
+    else await this.say(null, 'Old Wend yawns enormously, rolls into the pool and sinks out of sight.');
+    if (!this.flags['elder.oldwend.bounty']) {
+      this.flags['elder.oldwend.bounty'] = true;
+      this.give('kingsrock', 1);
+      try { AUDIO.gen('statUp', 0.4); } catch { /* no sound */ }
+      await this.say(null, 'Where it slept, something glints in the shallows. {name} found a <k>King\u2019s Rock</k>!');
+    }
+    this.save();
+  }
+  /** 03 §4.2's reveal: from the crest the basin opens below, Lanternfair round its bell tower (once) */
+  private async reveal() {
+    this.flags.r03reveal = true;
+    const P = this.player;
+    await this.walkTo(P, 0.3, M.R03.crestZ - 3, 3.0);
+    P.face(TOWN3.x, TOWN3.z);
+    this.cam.frame(new Vector3(P.x - 3.5, P.y + 3.4, P.z + 6.5), new Vector3(TOWN3.x, TOWN3.y + 10, TOWN3.z));
+    await sleep(1.3);
+    ui().banner('Lanternfair', 'The hub of Cirra, where the four gap roads meet');
+    await sleep(1.6);
+    await this.say(null, 'Below the rise the land opens like a bowl: the lake, the Wend\u2019s two arms, and the roofs of <k>Lanternfair</k> round its bell tower.');
+    await this.say(null, 'Somewhere down there is the Warden post, and a Kettering who doesn\u2019t like to be kept waiting.');
+    this.save();
+  }
+  /** R03's talkables: its people, Old Wend, the signs */
+  private r03Talkables(out: Talkable[]) {
+    const P = this.people, person = (id: string, run: () => Promise<void>, verb = 'Talk', r = 3.2) => { const p = P[id]; if (p && !p.hidden && p.zone === 'r03') out.push({ id, x: p.x, z: p.z, r, verb, label: S.CAST[id].name, run }); };
+    person('ffion', () => this.talkFfion());
+    person('abel', () => this.talkAbel());
+    const O = this.oldWend;
+    if (O && !O.hidden && O.zone === 'r03') out.push({ id: 'oldwend', x: O.x, z: O.z, r: 3.8, y: O.y, verb: 'Look', label: 'Old Wend', run: () => this.talkOldWend() });
+    for (const s of SIGNS3) out.push({ id: 'sign3:' + s.title, x: s.x, z: s.z, r: 2.2, verb: 'Read', label: s.title, run: () => this.say(null, s.text) });
+    return out;
+  }
+
   /** D01's world, built the first time a door is walked through (behind the black), then kept */
   private ensureCave() {
     return (this.caveP ??= buildCave().then(async (c) => {
       this.cave = c;
       for (const p of PICKUPS) c.pickups[p.id].visible = !this.flags[p.id];
+      // the Offering Niche's blocks get their colliders (they move: index.ts slides them)
+      this.nicheS.boxes = M.NICHE.blocks.map(() => { const b: M.Box = { x: 0, z: 0, hx: M.NICHE.half, hz: M.NICHE.half, rot: 0 }; M.addBox(b, 'cave'); return b; });
+      this.nicheReset();
       await this.initCaveWild();
       return c;
     }, (e) => { this.caveP = undefined; throw e; }));
@@ -515,7 +703,7 @@ export class Slice {
   /** the walker (and the lead at heel) stand at a spot after a door: the camera behind them, everyone where the flags say */
   private arrive(k: string) {
     const s = M.SPOTS[k], z = this.zone;
-    this.player.at(s.x, s.z, s.yaw); this.player.zone = z; this.vel.x = this.vel.z = 0;
+    this.player.at(s.x, s.z, s.yaw); this.player.zone = z; this.vel.x = this.vel.z = 0; this.feet();
     this.follower.warp(s.x - Math.sin(s.yaw) * 1.8, s.z - Math.cos(s.yaw) * 1.8, z);
     this.placeAll();
     this.tickActors(0);
@@ -569,6 +757,92 @@ export class Slice {
     try { AUDIO.gen('statUp', 0.4); } catch { /* no sound */ }
     await this.say(null, `{name} found <k>${p.n > 1 ? p.n + ' ' : 'a '}${S.ITEMS[p.item].name}${p.n > 1 ? 's' : ''}</k>!`);
     this.save();
+  }
+  // ---- 17 §5.2: the Offering Niche, two blocks onto two plates (8 pushes at best); solved, the niche opens on a Revive and a lore note
+  /** the blocks where they began (or on the plates, once solved), the slab shut or open, the find there or taken */
+  private nicheReset() {
+    const N = this.nicheS, C = this.cave; if (!C || !N.boxes.length) return;
+    const solved = !!this.flags['pz.niche'];
+    N.at = (solved ? M.NICHE.plates : M.NICHE.blocks).map(([i, j]) => [i, j] as [number, number]);
+    N.slide = null; N.push = { k: -1, dx: 0, dz: 0, t: 0 }; N.slabT = solved ? 1 : 0;
+    N.at.forEach(([i, j], k) => { const c = M.NICHE.cell(i, j); N.boxes[k].x = c.x; N.boxes[k].z = c.z; C.niche.blocks[k].position.set(c.x, M.caveFloorY(c.x, c.z), c.z); });
+    C.niche.slab.position.x = M.NICHE.niche.x + (solved ? 1.95 : 0);
+    C.niche.ball.visible = solved && !this.flags['pz.niche.got'];
+  }
+  private nicheTick(dt: number) {
+    const N = this.nicheS, C = this.cave, P = this.player; if (!C || !N.boxes.length) return;
+    // (after a push, a short rest before the next one can build: it wears off with time, pushing or not)
+    if (N.push.t < 0) N.push.t = Math.min(0, N.push.t + dt);
+    // a slide in progress: 2 m in 0.6 s (17 §4.3), eased
+    if (N.slide) {
+      const s = N.slide; s.t = Math.min(1, s.t + dt / 0.6); const e = s.t * s.t * (3 - 2 * s.t), x = s.fx + (s.tx - s.fx) * e, z = s.fz + (s.tz - s.fz) * e;
+      N.boxes[s.k].x = x; N.boxes[s.k].z = z; C.niche.blocks[s.k].position.set(x, M.caveFloorY(x, z), z);
+      if (s.t >= 1) { N.slide = null; if (!this.flags['pz.niche'] && M.nicheSolved(N.at)) void this.run(() => this.nicheSolved()); }
+    }
+    // the plates glow while weighed down; after three resets the plates pulse, so the goal shows (17 §5.1)
+    const pulse = N.resets >= 3 && !this.flags['pz.niche'] ? 0.35 + 0.35 * Math.sin(performance.now() / 300) : 0;
+    M.NICHE.plates.forEach(([i, j], k) => { const on = N.at.some(([a, b]) => a === i && b === j) && !N.slide ? 1 : pulse; const u = C.niche.plates[k]; u.value += (on - u.value) * Math.min(1, dt * 6); });
+    if (this.flags['pz.niche'] && N.slabT < 1) { N.slabT = Math.min(1, N.slabT + dt / 1.4); const e = N.slabT * N.slabT * (3 - 2 * N.slabT); C.niche.slab.position.x = M.NICHE.niche.x + 1.95 * e; }
+    // a push: the walker leaning on a block's face, square to it, for 0.35 s
+    const wl = Math.hypot(this.want.x, this.want.z);
+    if (this.busy || N.slide || this.flags['pz.niche'] || wl < 0.5 || this.air.y > 0.6) { N.push.t = Math.min(N.push.t, 0); return; }
+    const ux = this.want.x / wl, uz = this.want.z / wl, H = M.NICHE.half;
+    let hit = -1, dx = 0, dz = 0;
+    N.at.forEach(([i, j], k) => {
+      const c = M.NICHE.cell(i, j), ox = P.x - c.x, oz = P.z - c.z;
+      if (Math.abs(ox) >= Math.abs(oz)) { if (Math.abs(oz) < 0.8 && Math.abs(ox) < H + 0.65 && -Math.sign(ox) * ux > 0.75) { hit = k; dx = -Math.sign(ox); dz = 0; } }
+      else if (Math.abs(ox) < 0.8 && Math.abs(oz) < H + 0.65 && -Math.sign(oz) * uz > 0.75) { hit = k; dx = 0; dz = -Math.sign(oz); }
+    });
+    if (hit < 0) { N.push.t = Math.min(N.push.t, 0); return; }
+    if (N.push.k !== hit || N.push.dx !== dx || N.push.dz !== dz) N.push = { k: hit, dx, dz, t: Math.min(N.push.t, 0) };
+    if (N.push.t >= 0 && (N.push.t += dt) < 0.35) return;
+    if (N.push.t < 0.35) return;
+    N.push.t = -0.3;
+    const [i, j] = N.at[hit], ni = i + dx, nj = j + dz;
+    if (M.nicheFree(ni, nj, N.at, hit)) {
+      N.at[hit] = [ni, nj];
+      const f = M.NICHE.cell(i, j), t = M.NICHE.cell(ni, nj);
+      N.slide = { k: hit, fx: f.x, fz: f.z, tx: t.x, tz: t.z, t: 0 };
+      try { AUDIO.gen('hit', 0.3); } catch { /* no sound */ }
+    } else { try { AUDIO.gen('hit', 0.12); } catch { /* no sound */ } }
+  }
+  private async nicheSolved() {
+    this.flags['pz.niche'] = true;
+    try { AUDIO.gen('statUp', 0.5); } catch { /* no sound */ }
+    this.emote(() => new Vector3(M.NICHE.niche.x, 2.4, M.NICHE.niche.z - 0.6), '!', false);
+    await sleep(0.4);
+    await this.say(null, 'Both plates sink a finger\u2019s depth with a grinding sigh. In the south wall, the stone slab over the niche slides aside.');
+    if (this.cave) this.cave.niche.ball.visible = !this.flags['pz.niche.got'];
+    this.save();
+  }
+  private async nicheTake() {
+    const N = M.NICHE.niche;
+    this.player.face(N.x, N.z);
+    if (!this.flags['pz.niche.got']) {
+      this.flags['pz.niche.got'] = true;
+      if (this.cave) this.cave.niche.ball.visible = false;
+      this.give('revive', 1);
+      try { AUDIO.gen('statUp', 0.4); } catch { /* no sound */ }
+      await this.say(null, '{name} found a <k>Revive</k>!');
+      await this.say(null, 'Under it, a slate scratched in the old hand: <k>\u201CWHAT THE RING SETTLES STAYS SETTLED.\u201D</k>');
+      await this.say(null, 'Below, in a dozen hands and none of them new: <k>left one, took one. Walk well.</k> The walkers of Cirra left their first winnings here, and took a stranger\u2019s for the road.');
+      this.save();
+      return;
+    }
+    await this.say(null, 'The slate in the niche: <k>\u201CWHAT THE RING SETTLES STAYS SETTLED.\u201D</k> Left one, took one. Walk well.');
+  }
+  /** the ring-stone by the way in (17 §5.1's reset marker) */
+  private async nicheResetStone() {
+    if (this.flags['pz.niche']) { await this.say(null, 'A ring is cut in the stone, worn smooth by hands. The offering has been made.'); return; }
+    const k = await ui().ask(null, 'A ring is cut in the stone, worn smooth by hands. Put the blocks back where they began?', ['Yes', 'No'], { cancel: 1 });
+    if (k !== 0) return;
+    await ui().fade(1, 0.3);
+    this.nicheS.resets++;
+    this.nicheReset();
+    try { AUDIO.gen('hit', 0.25); } catch { /* no sound */ }
+    await sleep(0.1);
+    await ui().fade(0, 0.3);
+    if (this.nicheS.resets === 3) ui().toast('The two plates glow: a block on each', false);
   }
   // ---- S07: Breck comes up the ramp at a run (they dug, it woke, they ran)
   private async breckRuns() {
@@ -679,6 +953,7 @@ export class Slice {
     const weak = this.party.some((p) => p.hp <= 0 || p.hp < S.maxHp(p) * 0.5);
     if (weak) { await this.say('steward', 'Your party\u2019s worn. The Centre\u2019s two minutes up the lane, and the bulls will wait.'); return; }
     await this.say('steward', 'His bull stares the strength out of a puncher. Swap it out and the stare wears off.');
+    if (!this.flags['g01.set']) { await this.say('steward', 'The hard way\u2019s the Loft Run: up the bales, along the beam under the hay hooks. Ring the bell at the far end and Hob lets you pick the ground.'); return; }
     await this.say('steward', 'Watch the dust, then go. The bulls never run faster than you do.');
   }
   /** 05 §1.5's Keeper's Lore: at the gym, the Steward switches a Normal-type party member between its ability and its hidden one
@@ -719,9 +994,16 @@ export class Slice {
     const k = await ui().ask(this.who('hob'), 'Ready for the threshing floor? Three of mine against yours.', ['Ready', 'Not yet'], { cancel: 1 });
     if (k !== 0) { await this.say('hob', 'Sharpen up, then. I\u2019ll be here.'); return; }
     const t = S.KEEPER;
+    // 05 K4, §1.1 step 6: with the setting bell rung, the walker picks the ground (`g01.walker`); else it is the keeper's
+    let ground: 'k' | 'w' = 'k';
+    if (this.flags['g01.set']) {
+      const g = await ui().ask(this.who('hob'), 'You rang my bell, so the ground\u2019s yours to pick. My floor swept clean for the bulls, or yours, stacked with bales?', ['Swept: Hob\u2019s ground', 'Stacked: the walker\u2019s ground'], { cancel: 0 });
+      ground = g === 1 ? 'w' : 'k'; this.flags['g01.walker'] = ground === 'w';
+      await this.say('hob', ground === 'w' ? 'Stacked it is. Eight bales; my bulls will have to go round. Fair\u2019s fair.' : 'Swept, then. Brave. The bulls like room to run.');
+    }
     await this.say('hob', t.lines.say);
     this.cam.talk(null);
-    const r = await this.fight('trainer', { name: 'Keeper Hob', who: 'hob', team: S.teamOf(t), tier: t.tier, music: MUSIC.boss, trainer: t, arena: barnArena('k') });
+    const r = await this.fight('trainer', { name: 'Keeper Hob', who: 'hob', team: S.teamOf(t), tier: t.tier, music: MUSIC.boss, trainer: t, arena: barnArena(ground) });
     if (r !== 'win') return;   // a loss blacked out to the Centre (05 §8: the course and the beaten hands stay beaten)
     await this.badgeAward();
   }
@@ -752,6 +1034,71 @@ export class Slice {
     this.arrive('barn@out');
     await sleep(0.2);
     await ui().fade(0, 0.5);
+    this.save();
+  }
+  /** the walker's feet set down on whatever is under them (a door, a warp, a knock) */
+  private feet() { const P = this.player; Object.assign(this.air, { y: M.standY(P.x, P.z), vy: 0, on: true, coyote: 0, buf: 0, top: M.standY(P.x, P.z) }); P.yAir = this.air.y; P.y = this.air.y; }
+  /** 06 §3.3 at slice size: on the ground the feet follow it (a step up of a tread eases; off an edge more than 0.35 m down they
+   *  fall); a hop launches at 7.14 m/s under g 29.75 (apex 0.85 m, 0.48 s), a fall lands on the ground or a raised floor (PLATS) */
+  private vertical(dt: number) {
+    const A = this.air, P = this.player, G = 29.75;
+    A.buf -= dt; A.coyote -= dt;
+    const g = M.groundUnder(P.x, P.z, A.y);
+    if (A.on) {
+      if (g < A.y - 0.35) { A.on = false; A.vy = 0; A.coyote = 0.1; A.top = A.y; }
+      else if (g > A.y + 1.2) A.y = g;
+      else if (g > A.y) A.y = Math.min(g, A.y + (g - A.y) * Math.min(1, dt * 16) + dt * 1.5);
+      else A.y = g;
+    }
+    if (A.buf > 0 && (A.on || A.coyote > 0) && !this.busy) { A.vy = 7.14; A.on = false; A.buf = 0; A.coyote = 0; A.top = A.y; }
+    if (!A.on) {
+      A.vy -= G * dt; A.y += A.vy * dt; A.top = Math.max(A.top, A.y);
+      const g2 = M.groundUnder(P.x, P.z, A.y);
+      if (A.vy <= 0 && A.y <= g2) {
+        const drop = A.top - g2;
+        A.y = g2; A.vy = 0; A.on = true;
+        // a long drop: a thump, and on the Loft Run a fall counted (three earn a hint)
+        if (drop > 1.6) {
+          try { AUDIO.gen('hit', 0.25); } catch { /* no sound */ }
+          if (this.zone === 'gym' && g2 < 0.5 && P.z < M.GYM.loft.z1 + 12 && ++this.loft.falls === 3) ui().toast('Loft Run: cross under a hook just as it swings away from the beam', false);
+        }
+      }
+    }
+    P.yAir = A.y;
+  }
+  /** G01's Loft Run each frame: the two hay hooks swing (05 §2.2: 3.2 s, a 6 m arc, <= 5.9 m/s); one that meets a walker up on the
+   *  beam knocks them off it, sideways the way it swings (a fall to the floor, no respawn); the arch names the sprint and the hop */
+  private loftTick(dt: number) {
+    const L = this.loft, P = this.player, A = this.air, Ly = M.GYM.loft.y;
+    L.t += dt;
+    const hs = M.hooksAt(L.t);
+    hs.forEach((h, k) => this.gym?.hook(k, h.a));
+    if (this.busy) return;
+    const Ar = M.GYM.run.arch, dA = Math.hypot(P.x - Ar.x, P.z - Ar.z);
+    if (dA < 3 && !L.arch && A.y < 0.4) { L.arch = true; ui().toast(INPUT.usingPad ? 'Loft Run \u00B7 hold B to sprint, LB to hop' : 'Loft Run \u00B7 hold Shift to sprint, Space to hop', true); }
+    else if (dA > 9) L.arch = false;
+    if (A.y < Ly - 0.6 || L.stun > 0) return;
+    for (const h of hs) {
+      if (Math.abs(P.x - h.x) < 0.8 && Math.abs(P.z - h.z) < 0.78 && Math.abs(A.y + 1.1 - h.y) < 1.3) {
+        L.stun = 0.45; this.vel.x *= 0.3; this.vel.z = h.dir * 5.2; A.vy = 2.6; A.on = false; A.top = A.y;
+        this.emote(() => P.head(new Vector3()), '!', true);
+        try { AUDIO.gen('hit', 0.5); } catch { /* no sound */ }
+        break;
+      }
+    }
+  }
+  /** the setting bell at the Loft Run's end (05 K4, §1.1 step 5: `g01.set`): Hob will let the walker choose the ground at his gate */
+  private async ringBell() {
+    const B = M.GYM.run.bell;
+    this.player.face(B.x, B.z);
+    this.gym?.ring();
+    try { AUDIO.gen('statUp', 0.5); } catch { /* no sound */ }
+    await sleep(0.5);
+    if (this.flags['g01.set']) { await this.say(null, 'The bell swings, and its note rolls round the barn again.'); return; }
+    this.flags['g01.set'] = true;
+    await this.say(null, 'The setting bell rings out over the threshing floor. Out in the pens, somebody whoops.');
+    ui().toast('Walker\u2019s ground earned \u00B7 Stacked', true);
+    await this.say(null, 'Hob will let you choose the ground at his gate: his <k>Swept</k> floor, or the walker\u2019s <k>Stacked</k> one, eight bales that stop a bull\u2019s charge.');
     this.save();
   }
   /** where a gym save or a knock puts the walker: the last checkpoint reached */
@@ -792,7 +1139,7 @@ export class Slice {
     await sleep(0.2);
     await ui().fade(1, 0.3);
     const c = this.safeSpot();
-    P.at(c.x, c.z, c.yaw); this.vel.x = this.vel.z = 0;
+    P.at(c.x, c.z, c.yaw); this.vel.x = this.vel.z = 0; this.feet();
     this.follower.warp(c.x - Math.sin(c.yaw) * 1.8, c.z - Math.cos(c.yaw) * 1.8, 'gym');
     this.cam.behind(c.yaw); this.cam.jump();
     this.tickActors(0);
@@ -808,7 +1155,7 @@ export class Slice {
       if (k === 0) {
         await ui().fade(1, 0.3);
         C.cp = seg + 1; const d = this.safeSpot();
-        P.at(d.x, d.z, d.yaw); this.follower.warp(d.x - Math.sin(d.yaw) * 1.8, d.z - Math.cos(d.yaw) * 1.8, 'gym'); this.cam.behind(d.yaw); this.cam.jump();
+        P.at(d.x, d.z, d.yaw); this.feet(); this.follower.warp(d.x - Math.sin(d.yaw) * 1.8, d.z - Math.cos(d.yaw) * 1.8, 'gym'); this.cam.behind(d.yaw); this.cam.jump();
         this.flags['g01.assist'] = ((this.flags['g01.assist'] as number) | 0) | (1 << seg);
         await sleep(0.1); await ui().fade(0, 0.3);
       }
@@ -824,6 +1171,10 @@ export class Slice {
     out.push({ id: 'gym-door', x: D.x - 1.2, z: D.z, r: 2.6, verb: 'Leave', label: 'Brambleford', run: () => this.exitGym() });
     const R0 = M.GYM.ring;
     out.push({ id: 'gym-ring', x: R0.x, z: R0.z, r: 2.4, verb: 'Look', label: 'Practice ring', run: () => this.say(null, 'A ring chalked on the turf, scuffed where the farmhands practise. Two walk in, and the ring keeps both.') });
+    // the Loft Run: its arch, and the setting bell on the east landing (reached from up there only)
+    const Ar = M.GYM.run.arch, Bl = M.GYM.run.bell;
+    out.push({ id: 'loft-arch', x: Ar.x, z: Ar.z + 0.6, r: 2.2, verb: 'Read', label: 'Loft Run', run: () => this.say(null, `LOFT RUN. Up the bales, along the beam, ring the bell. Mind the hooks. <k>${INPUT.usingPad ? 'Hold B to sprint, LB to hop' : 'Hold Shift to sprint, Space to hop'}.</k> \u2014 H. Garrow`) });
+    out.push({ id: 'bell', x: Bl.x, z: Bl.z + 0.35, r: 2.4, y: M.GYM.loft.y, verb: 'Ring', label: 'Setting bell', run: () => this.ringBell() });
     return out;
   }
 
@@ -1021,7 +1372,7 @@ export class Slice {
     }
     if (!this.flags.partner) {
       if (!this.flags.tamsin) {
-        await this.say('tamsin', 'Ring Log, entry one: new walker, one partner, no sense of direction yet. Noted.');
+        await this.say('tamsin', 'Ring Log, entry one: new walker, no partner yet, no sense of direction either. Noted.');
         await this.say('tamsin', 'The Wardens lend partners to walkers on their Ringing Day. The pen\u2019s just there.');
         this.flags.tamsin = true;
       }
@@ -1121,7 +1472,8 @@ export class Slice {
     j.at(s.x, s.z, s.yaw); j.hidden = false; j.fadeK = 1; this.placePonyta();
     // up the yard and in through the pen's open east side (nobody walks through its fence)
     const inPen = Math.abs(this.player.x - M.PEN.x) < M.PEN.hx && Math.abs(this.player.z - M.PEN.z) < M.PEN.hz;
-    if (inPen) await this.walkTo(j, M.PEN.x + M.PEN.hx + 2, M.PEN.z, 4.5);
+    // (in through the middle of the gap, well clear of the fence's ends)
+    if (inPen) { await this.walkTo(j, M.PEN.x + M.PEN.hx + 3.5, M.PEN.z, 4.5); await this.walkTo(j, M.PEN.x + M.PEN.hx - 1.5, M.PEN.z, 4.5); }
     await this.walkTo(j, this.player.x, this.player.z, 4.5, 2.6);
     this.face('juno');
     try { AUDIO.cry('ponyta', 0.5); } catch { /* no sound */ }
@@ -1129,8 +1481,8 @@ export class Slice {
     await this.say('juno', 'Ketterings have rung at that stone for five generations. Father\u2019s waiting up the Spur. Don\u2019t keep the stones waiting.');
     this.cam.talk(null);
     // back out, round the pen's north side, toward the Spur's lane at the yard's west end
-    if (inPen) await this.walkTo(j, M.PEN.x + M.PEN.hx + 2, M.PEN.z, 5);
-    await this.walkTo(j, M.PEN.x + M.PEN.hx + 2, M.PEN.z - M.PEN.hz - 4, 5);
+    if (inPen) { await this.walkTo(j, M.PEN.x + M.PEN.hx - 1.5, M.PEN.z, 5); await this.walkTo(j, M.PEN.x + M.PEN.hx + 3.5, M.PEN.z, 5); }
+    await this.walkTo(j, M.PEN.x + M.PEN.hx + 3.5, M.PEN.z - M.PEN.hz - 4, 5);
     await this.walkTo(j, M.YARD.x0 + 3, M.PEN.z - M.PEN.hz - 4, 5);
     await this.fadeOut(j, 0.5);
     if (this.ponyta) this.ponyta.hidden = true;
@@ -1150,7 +1502,8 @@ export class Slice {
     const cfg = {
       arena: foe.arena ?? this.arena(M.placeAt(this.player.x, this.player.z).name), weather: '',
       player: { name: this.name, avatar: safe(() => profileAvatar(), ''), sprite: safe(() => avatarSprite(profileAvatar()), ''), team },
-      cpu: { name: foe.name, cpu: true, tier: foe.tier, team: foe.team.map(S.simSet) },
+      // a cast member's bust (their look, baked in bake.html?looks) for the HUD and Loading; a wild Pokemon has none
+      cpu: { name: foe.name, cpu: true, tier: foe.tier, team: foe.team.map(S.simSet), sprite: foe.who && S.CAST[foe.who] ? `assets/hd/trainer/adv/${foe.who}.webp` : undefined },
       music: foe.music,
     };
     const look = foe.who ? this.looks[foe.who] : null, fc = foe.who ? S.CAST[foe.who] : null;
@@ -1222,29 +1575,86 @@ export class Slice {
   // faster than the walker's sprint, 08 W4), the shy bolt, the rest watch. Touch one and the fight is with that one.
   private wildPool = new Map<string, Mon>();
   private wilds: { m: Mon; sp: string; lv: number; zone: WildZone; home: M.XZ; tx: number; tz: number; st: 'idle' | 'walk' | 'charge' | 'flee' | 'watch'; t: number; seen: boolean }[] = [];
-  private wildSpots: (M.XZ & { f: WildZone })[] = [];
+  /** where wild ones may appear, per zone, with the table each point rolls (08 W6: baked once) */
+  private wildSpots: Partial<Record<M.Zone, (M.XZ & { f: WildZone })[]>> = {};
   private wildT = 0;
   private async initCaveWild() {
     const ids = [...new Set([...S.TABLES.D01A.rows, ...S.TABLES.D01B.rows].map(([id]) => id))].filter((id) => DEX.species[id] && speciesById(id));
     for (const id of ids) if (!this.wildPool.has(id)) { const m = new Mon(id, this.root); m.zone = 'cave'; m.hidden = true; this.wildPool.set(id, m); this.extras.push(m); }
     await Promise.all([...this.wildPool.values()].map((m) => m.load().catch(() => null)));
     for (const m of this.wildPool.values()) m.prepFade();
-    this.wildSpots = [];
-    for (let x = -40; x <= 70; x += 2.5) for (let z = -30; z <= 72; z += 2.5) { const f = M.caveWild(x, z); if (f && M.sdCave(x, z) < -1.6) this.wildSpots.push({ x, z, f }); }
+    const spots: (M.XZ & { f: WildZone })[] = [];
+    for (let x = -40; x <= 70; x += 2.5) for (let z = -30; z <= 72; z += 2.5) { const f = M.caveWild(x, z); if (f && M.sdCave(x, z) < -1.6) spots.push({ x, z, f }); }
+    this.wildSpots.cave = spots;
+  }
+  /** R01's and R02's open ground (08 W1): off the lanes, out of the town, the bridge yard and the tall grass (the lurkers' own), clear
+   *  of the Old Ring, the bothy, the two mouths and every trainer's spot; each point rolls its route's list */
+  private initRouteWild() {
+    const was = M.ZONE.cur; M.ZONE.cur = 'over';
+    const spots: (M.XZ & { f: WildZone })[] = [], keep = ['cass', 'tam', 'ivy', 'ellis', 'pip', 'bryony', 'moray', 'tamsin@grotto', 'tamsin@barrow'].map((k) => M.SPOTS[k]).filter(Boolean);
+    for (let x = -112; x <= 30; x += 3) for (let z = -122; z <= 46; z += 3) {
+      if (z > M.TOWN.z0 - 8 || (z < M.YARD.z1 + 4 && x > M.YARD.x0 - 2) || M.sdWalkOver(x, z) > -2.5 || M.sdPath(x, z) < 1.4 || M.sdWater(x, z) < 3) continue;
+      if (Math.hypot(x - M.RING.x, z - M.RING.z) < M.RING.r + 7 || Math.hypot(x - M.BOTHY.x, z - M.BOTHY.z) < 12 || Math.hypot(x - M.BARROW.x, z - M.BARROW.z) < M.BARROW.r + 5) continue;
+      if (Math.hypot(x - M.GROTTO.x, z - M.GROTTO.z) < 8 || M.GRASS.some((g) => Math.hypot(x - g.x, z - g.z) < g.r + 1.5) || keep.some((s) => Math.hypot(x - s.x, z - s.z) < 8)) continue;
+      const id = M.placeAt(x, z).id;
+      if (id === 'R01' || id === 'R02') spots.push({ x, z, f: id });
+    }
+    this.wildSpots.over = spots;
+    M.ZONE.cur = was;
+    this.lurkersBy.over = M.GRASS.map((g) => ({ g, t: 4 + Math.random() * 6, sp: '', lv: 0, x: g.x, z: g.z, rust: -1 }));
+  }
+  /** 08 W1's one hidden kind: a lurker in each tall-grass patch. Armed, it sits at a point in the patch; a walker within 4 m makes the
+   *  grass rustle for 0.7 s (08 §7.3), then it steps out: a shy one bolts, any other starts the fight (09's ambush). 45 s to re-arm */
+  private lurkersBy: Partial<Record<M.Zone, { g: M.Circle & { zone: WildZone }; t: number; sp: string; lv: number; x: number; z: number; rust: number }[]>> = {};
+  private get lurkers() { return this.lurkersBy[this.zone] ?? []; }
+  private lurkTick(dt: number, ready: boolean) {
+    const P = this.player;
+    for (const L of this.lurkers) {
+      if (L.rust >= 0) {
+        L.rust += dt;
+        if (L.rust < 0.7) continue;
+        L.rust = -1; L.t = 45;
+        const m = this.wildPool.get(L.sp);
+        if (!m || this.busy || !ready) { L.sp = ''; continue; }
+        m.at(L.x, L.z, Math.atan2(P.x - L.x, P.z - L.z)); m.zone = this.zone; m.y = M.heightAt(L.x, L.z); m.hidden = false; m.speed = 0; m.fade(1);
+        const w = { m, sp: L.sp, lv: L.lv, zone: L.g.zone, home: { x: L.x, z: L.z }, tx: L.x, tz: L.z, st: 'idle' as const, t: 3, seen: true };
+        this.wilds.push(w);
+        try { AUDIO.cry(L.sp, 0.55); } catch { /* no sound */ }
+        if ((TEMPER[L.sp] ?? 'calm') === 'shy') { this.emote(() => m.head(new Vector3()), '!', false); (w as { st: string }).st = 'flee'; w.t = 3; }
+        else { this.emote(() => m.head(new Vector3()), '!', true); const ww = w; void this.run(async () => { const r = await this.wild(ww.zone, { species: ww.sp, level: ww.lv }); if (r !== 'lose') this.despawnWild(ww); }); }
+        L.sp = '';
+        continue;
+      }
+      if ((L.t -= dt) > 0) continue;
+      if (!L.sp) {
+        // armed: a species not already out, hidden at a point well inside the patch
+        const roll = S.rollTable(L.g.zone, (id) => this.wildPool.has(id) && !this.wilds.some((w) => w.sp === id));
+        const a = Math.random() * Math.PI * 2, r = Math.random() * Math.max(0.5, L.g.r - 2);
+        L.sp = roll.species; L.lv = roll.level; L.x = L.g.x + Math.cos(a) * r; L.z = L.g.z + Math.sin(a) * r;
+      }
+      if (ready && !this.busy && this.sightOff <= 0 && Math.hypot(P.x - L.x, P.z - L.z) < 4 && Math.hypot(P.x - L.g.x, P.z - L.g.z) < L.g.r + 0.5 && !this.wilds.some((w) => w.sp === L.sp)) {
+        // the rustle's telegraph: the blades thrash (render's pusher) and a "…" rises over the spot
+        L.rust = 0;
+        const lx = L.x, lz = L.z;
+        this.emote(() => this.tmpV.set(lx, M.heightAt(lx, lz) + 1.3, lz), '\u2026', false);
+      }
+    }
   }
   private inView(x: number, y: number, z: number, r = 2) { return this.frustum.intersectsSphere(this.fsph.set(this.tmpV.set(x, y + 1, z), r)); }
   private despawnWild(w: (typeof this.wilds)[number]) { w.m.hidden = true; w.m.speed = 0; this.wilds = this.wilds.filter((x) => x !== w); }
   private wildTick(dt: number, ready: boolean) {
     const P = this.player;
-    for (const w of [...this.wilds]) { const d = Math.hypot(w.m.x - P.x, w.m.z - P.z); if (d > 55 && !this.inView(w.m.x, w.m.y, w.m.z)) this.despawnWild(w); }
-    if ((this.wildT -= dt) <= 0 && this.wilds.length < 4 && this.wildSpots.length) {
+    // (08 W1: out of view; the cave's chambers are close, so 16-45 m there; on the routes 24-55 m, inside the 62 m the bodies draw to)
+    const spots = this.wildSpots[this.zone] ?? [], cave = this.zone === 'cave', near = cave ? 16 : 24, far = cave ? 45 : 55, cap = cave ? 4 : 3;
+    for (const w of [...this.wilds]) { const d = Math.hypot(w.m.x - P.x, w.m.z - P.z); if (d > far + 10 && !this.inView(w.m.x, w.m.y, w.m.z)) this.despawnWild(w); }
+    if ((this.wildT -= dt) <= 0 && this.wilds.length < cap && spots.length) {
       this.wildT = 1.2;
       for (let tries = 0; tries < 12; tries++) {
-        const s = this.wildSpots[(Math.random() * this.wildSpots.length) | 0], d = Math.hypot(s.x - P.x, s.z - P.z);
-        if (d < 16 || d > 45 || this.inView(s.x, M.heightCave(s.x, s.z), s.z, 3) || this.wilds.some((w) => Math.hypot(w.home.x - s.x, w.home.z - s.z) < 8)) continue;
-        const roll = S.rollTable(s.f, (id) => this.wildPool.has(id) && !this.wilds.some((w) => w.sp === id));
+        const s = spots[(Math.random() * spots.length) | 0], d = Math.hypot(s.x - P.x, s.z - P.z);
+        if (d < near || d > far || this.inView(s.x, M.heightAt(s.x, s.z), s.z, 3) || this.wilds.some((w) => Math.hypot(w.home.x - s.x, w.home.z - s.z) < 8)) continue;
+        const roll = S.rollTable(s.f, (id) => this.wildPool.has(id) && !this.wilds.some((w) => w.sp === id) && !this.lurkers.some((l) => l.sp === id && l.rust >= 0));
         const m = this.wildPool.get(roll.species); if (!m) continue;
-        m.at(s.x, s.z, Math.random() * Math.PI * 2); m.y = M.heightCave(s.x, s.z); m.hidden = false; m.speed = 0; m.fade(1);
+        m.at(s.x, s.z, Math.random() * Math.PI * 2); m.y = M.heightAt(s.x, s.z); m.hidden = false; m.speed = 0; m.fade(1); m.zone = this.zone;
         this.wilds.push({ m, sp: roll.species, lv: roll.level, zone: s.f, home: { x: s.x, z: s.z }, tx: s.x, tz: s.z, st: 'idle', t: 1 + Math.random() * 2, seen: false });
         break;
       }
@@ -1257,7 +1667,7 @@ export class Slice {
         w.st = temper === 'bold' ? 'charge' : temper === 'shy' ? 'flee' : 'watch'; w.t = temper === 'shy' ? 3.5 : 6;
       }
       let sp = 0, gx = w.tx, gz = w.tz;
-      if (w.st === 'idle') { if ((w.t -= dt) <= 0) { for (let k = 0; k < 6; k++) { const a = Math.random() * 6.283, r = 1.5 + Math.random() * 4, x = w.home.x + Math.cos(a) * r, z = w.home.z + Math.sin(a) * r; if (M.sdCave(x, z) < -0.8) { w.tx = x; w.tz = z; w.st = 'walk'; break; } } w.t = 1.5 + Math.random() * 2; } }
+      if (w.st === 'idle') { if ((w.t -= dt) <= 0) { for (let k = 0; k < 6; k++) { const a = Math.random() * 6.283, r = 1.5 + Math.random() * 4, x = w.home.x + Math.cos(a) * r, z = w.home.z + Math.sin(a) * r; if (M.sdWalk(x, z) < -0.8 && (cave || (M.sdPath(x, z) > 0.5 && z < M.TOWN.z0 - 4))) { w.tx = x; w.tz = z; w.st = 'walk'; break; } } w.t = 1.5 + Math.random() * 2; } }
       else if (w.st === 'walk') { sp = 1.1; if (Math.hypot(w.tx - m.x, w.tz - m.z) < 0.3) { w.st = 'idle'; w.t = 1.5 + Math.random() * 2.5; } }
       else if (w.st === 'charge') { sp = 3.4; gx = P.x; gz = P.z; if ((w.t -= dt) <= 0 || d > 16) { w.st = 'idle'; w.seen = false; w.home = { x: m.x, z: m.z }; w.t = 2; } }
       else if (w.st === 'flee') { sp = 3.8; gx = m.x - dx; gz = m.z - dz; if ((w.t -= dt) <= 0) { w.st = 'idle'; w.home = { x: m.x, z: m.z }; w.t = 2; w.seen = false; } }
@@ -1339,6 +1749,7 @@ export class Slice {
     await this.say(null, '{name} received <k>2 Potions</k>!');
     if (!this.alive() || this.hurt()) { await this.say('tamsin', 'Hold still. Warden\u2019s kit.'); await this.heal(this.lastHeal); }
     this.flags.ring = true;
+    this.world?.barnOpen(true);
     this.save();
     // ---- the sighting (50 s): Breck moves the stake onto the centre stone
     const Bk = this.people.breck, b0 = M.SPOTS.breck;
@@ -1392,6 +1803,8 @@ export class Slice {
     if (this.zone !== 'over') this.setZone('over');
     this.hallHold = false;
     this.arrive(bothy ? 'blackout@bothy' : 'blackout');
+    // the HUD's place pennant names where the walker woke, not the route they fell on (bug hunt P7)
+    this.place = M.placeAt(this.player.x, this.player.z).name;
     this.save();
     await sleep(0.4);
     await ui().fade(0, 0.6);
@@ -1407,6 +1820,7 @@ export class Slice {
     const person = (id: string, run: () => Promise<void>, verb = 'Talk', r = 3.2) => { const p = P[id]; if (p && !p.hidden && p.zone === this.zone) out.push({ id, x: p.x, z: p.z, r, verb, label: S.CAST[id].name, run }); };
     for (const t of S.TRAINERS) if (t.sight) person(t.who, () => this.talkTrainer(t));
     if (this.zone === 'cave') return this.caveTalkables(out);
+    if (this.zone === 'r03') return this.r03Talkables(out);
     if (this.zone === 'gym') return this.gymTalkables(out);
     person('clerk', () => this.talkClerk(), 'Shop', 3.8);   // across the counter
     person('edda', () => this.talkEdda());
@@ -1457,6 +1871,10 @@ export class Slice {
     out.push({ id: 'ninth', x: N.x + 0.6, z: N.z, r: 3.4, verb: 'Look', label: 'Empty slot', run: () => this.say(null, 'Two uprights, broken off at the top, and nothing across them: the ninth lintel\u2019s slot is empty. Beneath it the floor has fallen into a ramp of rubble, down into the dark.') });
     if (this.flags.cut) out.push({ id: 'fallen', x: M.CAVE.fallen.x + 1.4, z: M.CAVE.fallen.z, r: 3, verb: 'Read', label: 'Fallen lintel', run: () => this.say(null, 'The ninth lintel, where it fell. Line nine is chiselled off: old marks, smooth with damp. The far end broke away long before.') });
     for (const p of PICKUPS) if (!this.flags[p.id]) out.push({ id: p.id, x: p.x, z: p.z, r: 2, verb: 'Pick up', label: 'Item', run: () => this.takePickup(p) });
+    // the Offering Niche: the sealed niche (then its find), the ring-stone that resets the blocks
+    const Nn = M.NICHE, solved = !!this.flags['pz.niche'];
+    out.push({ id: 'niche', x: Nn.niche.x, z: Nn.niche.z - 1.4, r: 2.4, verb: solved ? (this.flags['pz.niche.got'] ? 'Read' : 'Take') : 'Look', label: 'Offering Niche', run: () => (solved ? this.nicheTake() : this.say(null, 'A niche in the wall under a carved lintel, sealed with a stone slab. Two worn plates are set in the floor, each cut with a ring, and two ring-cut blocks stand nearby. They look like they would slide.')) });
+    out.push({ id: 'niche-reset', x: Nn.reset.x, z: Nn.reset.z, r: 2.2, verb: 'Touch', label: 'Ring-stone', run: () => this.nicheResetStone() });
     const D = M.CAVE.door, Mo = M.CAVE.mouth;
     out.push({ id: 'door', x: D.x - 1, z: D.z, r: 2.4, verb: 'Leave', label: 'Shepherd\u2019s Spur', run: () => this.exitCave('door') });
     out.push({ id: 'mouth', x: Mo.x - 1.2, z: Mo.z + 0.6, r: 2.6, verb: 'Leave', label: 'Wend Meadows', run: () => this.exitCave('grotto') });
@@ -1486,7 +1904,8 @@ export class Slice {
     // ---- the walker: keys run, a stick (pad or touch) walks below half tilt
     const P = this.player, analog = INPUT.usingPad || !!(window.TOUCH?.on && (window.TOUCH.sx || window.TOUCH.sy));
     let wantX = 0, wantZ = 0, maxV = 0;
-    if (roam) {
+    this.loft.stun = Math.max(0, this.loft.stun - dt);
+    if (roam && this.loft.stun <= 0) {
       const mx = INPUT.mx, my = INPUT.my, mag = Math.min(1, Math.hypot(mx, my));
       if (mag > 0.05) {
         const mv = this.cam.moveVec(mx, my), l = Math.hypot(mv.x, mv.z) || 1;
@@ -1495,35 +1914,37 @@ export class Slice {
         wantX = (mv.x / l) * maxV * (analog ? Math.max(0.35, mag) : 1); wantZ = (mv.z / l) * maxV * (analog ? Math.max(0.35, mag) : 1);
       }
     }
-    const acc = Math.hypot(wantX, wantZ) > Math.hypot(this.vel.x, this.vel.z) ? 12 : 16;
-    this.vel.x += (wantX - this.vel.x) * Math.min(1, dt * acc); this.vel.z += (wantZ - this.vel.z) * Math.min(1, dt * acc);
+    // (in the air the walker keeps most of its way: steering eases, as 06 §3.3's hop carries the run)
+    this.want.x = wantX; this.want.z = wantZ;
+    const acc = (Math.hypot(wantX, wantZ) > Math.hypot(this.vel.x, this.vel.z) ? 12 : 16) * (this.air.on ? 1 : 0.35);
+    if (this.loft.stun <= 0) { this.vel.x += (wantX - this.vel.x) * Math.min(1, dt * acc); this.vel.z += (wantZ - this.vel.z) * Math.min(1, dt * acc); }
     const before = { x: P.x, z: P.z };
     if (!this.busy) {
-      const p = M.moveWalker({ x: P.x, z: P.z }, this.vel.x * dt, this.vel.z * dt, 0.42, this.solidPeople());
+      const p = M.moveWalker({ x: P.x, z: P.z }, this.vel.x * dt, this.vel.z * dt, 0.42, this.solidPeople(), this.air.y);
       P.x = p.x; P.z = p.z;
       const moved = Math.hypot(p.x - before.x, p.z - before.z);
       P.speed = dt > 0 ? moved / dt : 0;
-      if (Math.hypot(this.vel.x, this.vel.z) > 0.3) P.wantYaw = Math.atan2(this.vel.x, this.vel.z);
+      if (Math.hypot(this.vel.x, this.vel.z) > 0.3 && this.loft.stun <= 0) P.wantYaw = Math.atan2(this.vel.x, this.vel.z);
       this.steps += moved;
     }
     const moved = Math.hypot(P.x - before.x, P.z - before.z);
+    // ---- the hop and the fall (06 §3.3: Space or LB, v0 7.14 m/s, apex 0.85 m, 0.48 s; coyote 0.1 s, buffer 0.12 s); Space talks instead
+    // when there is someone to talk to
+    {
+      const sp = !!KEYS.Space, spEdge = sp && !this.spacePrev; this.spacePrev = sp;
+      if (roam && this.mode === 'world' && ((spEdge && !this.prompt) || INPUT.hit('LB'))) this.air.buf = 0.12;
+      this.vertical(dt);
+    }
     // ---- the rest of the world
     this.tickActors(dt);
     this.relocate();
     this.sightOff = Math.max(0, this.sightOff - dt);
     const ready = roam && this.flags.partner && this.alive();
-    // ---- tall grass: wild Pokemon, once there's a partner to fight them
-    const patch = M.grassAt(P.x, P.z);
-    if (ready && moved > 0 && patch) {
-      this.grassAcc += moved;
-      while (this.grassAcc >= 1) {
-        this.grassAcc -= 1;
-        if (this.grace > 0) { this.grace--; continue; }
-        if (Math.random() < S.ENCOUNTER.perMetre) { this.grassAcc = 0; void this.run(async () => { await this.wild(patch.zone); }); break; }
-      }
-    }
-    // ---- the Ringbarrow's wild Pokemon, walking where they can be seen (08 W1)
-    if (this.zone === 'cave') this.wildTick(dt, !!ready && roam);
+    // ---- wild Pokemon, walking where they can be seen (08 W1: the 2D grass roll is gone): the routes' and the Ringbarrow's, and a
+    // lurker in each tall-grass patch
+    void moved;
+    if (this.zone !== 'gym') this.wildTick(dt, !!ready && roam);
+    if (this.zone === 'over' || this.zone === 'r03') this.lurkTick(dt, !!ready && roam);
     // ---- the route trainers' eyes (12 §2.1): scanners turn between two yaws; inside 10 m a look is enough, 10-14 m takes 0.25 s
     for (const t of S.TRAINERS) {
       if (!t.sight || this.flags['beat.' + t.id]) continue;
@@ -1542,8 +1963,11 @@ export class Slice {
     }
     // ---- S06: walking up to the Old Ring with a partner starts the rite (within 22 m of its centre)
     if (this.zone === 'over' && ready && !this.busy && !this.flags.ring && this.spotOf('juno') === 'juno@ring' && !this.people.juno.hidden && Math.hypot(P.x - M.RING.x, P.z - M.RING.z) < 22) void this.run(() => this.rite());
+    if (this.zone === 'cave') this.nicheTick(dt);
     if (this.zone === 'cave' && !this.busy && roam) {
       const H = M.CAVE.rooms[2], dH = Math.hypot(P.x - H.x, P.z - H.z);
+      // the Offering Niche's one hint, the first time in: pushing is walking into a block
+      if (!this.flags.nicheSeen && P.x > 2 && P.x < 14 && P.z > 13.5 && P.z < 23) { this.flags.nicheSeen = true; ui().toast('Walk into a block and keep going to push it', false); }
       // ---- S07: at the gallery's west end, Breck comes up the ramp at a run (once, before line nine)
       if (!this.flags.breckRan && !this.flags.cut && P.x < 7 && M.caveFloor(P.x, P.z) === 'a') void this.run(() => this.breckRuns());
       // ---- S08: into the Lintel Hall while the Onix holds it (a declined pre-fight check holds it until the walker leaves the hall)
@@ -1556,15 +1980,21 @@ export class Slice {
     // ---- G01: the Stampede Yard's bulls and knocks; walking out of the side door
     if (this.zone === 'gym') {
       this.courseTick(dt);
+      this.loftTick(dt);
       if (!this.busy && roam && P.x > M.GYM.door.x - 0.95 && Math.abs(P.z - M.GYM.door.z) < 1.4) void this.run(() => this.exitGym());
     }
     // ---- S13: into Kingpost's yard with a keeper's mark and the barrow reported (04 §4.2)
     if (this.zone === 'over' && ready && !this.busy && !this.flags.gate1 && this.flags.d01done && this.badges.includes('g01') && P.z < M.YARD.z1 + 2 && P.x > M.YARD.x0 + 8) void this.run(() => this.kingpostOpens());
-    // ---- S14: out along the open bridge to the R03 edge, the slice's end band
-    if (this.zone === 'over' && M.GATE.g1) {
-      const far = P.x > M.BRIDGE.x1 - 4.5 && M.onBridge(P.x, P.z);
-      if (far && !this.splashed) { this.splashed = true; ui().splash('Kingpost Bridge is open', 'in Region v1 \u00B7 the slice ends here'); }
-      else if (P.x < M.BRIDGE.x1 - 10) this.splashed = false;
+    // ---- S14: off the open bridge's east end, the seam into R03 Wardens' Gap (Region v1's first route)
+    if (this.zone === 'over' && M.GATE.g1 && !this.busy && roam && P.x > M.BRIDGE.x1 - 2.2 && M.onBridge(P.x, P.z)) void this.run(() => this.enterR03());
+    // ---- R03: back west onto the bridge; the Warden at the gap; the reveal at the crest; the end of this build at the rise's far side
+    if (this.zone === 'r03') {
+      const R3 = M.R03;
+      if (!this.busy && roam && P.z > 137 && P.x < -9.6) void this.run(() => this.exitR03());
+      else if (!this.busy && ready && !this.flags['r03.ffion'] && Math.hypot(P.x - M.SPOTS.ffion.x, P.z - M.SPOTS.ffion.z) < 11) void this.run(() => this.ffionLogs());
+      else if (!this.busy && roam && !this.flags.r03reveal && P.z < R3.crestZ + 5) void this.run(() => this.reveal());
+      if (P.z < R3.endZ + 4 && !this.splashed) { this.splashed = true; ui().splash('Lanternfair is the next build', 'Wardens\u2019 Gap is open \u00B7 Region v1 begins here'); }
+      else if (P.z > R3.endZ + 12) this.splashed = false;
     }
     // ---- 12 §2.1's sight cones: each armed trainer within 30 m, in this zone; none while a script runs
     if (this.cones) {
@@ -1585,6 +2015,8 @@ export class Slice {
       for (const t of this.talkables()) {
         const dx = t.x - P.x, dz = t.z - P.z, d = Math.hypot(dx, dz);
         if (d > t.r || (d > 0.8 && (dx * fx + dz * fz) / d < 0.2)) continue;
+        // (only what is at the walker's own height: up on the loft, not the people on the floor below)
+        if (Math.abs((t.y ?? M.standY(t.x, t.z)) - this.air.y) > 1.6) continue;
         if (d < best) { best = d; this.prompt = t; }
       }
       const hit = INPUT.hit('OK') || (!INPUT.usingPad && INPUT.hit('M4'));
@@ -1609,6 +2041,7 @@ export class Slice {
     for (const p of Object.values(this.people)) if (!p.hidden && p.zone === this.zone) out.push({ x: p.x, z: p.z, r: 0.45 });
     if (this.zone === 'cave') { const o = this.onix; if (o && !o.hidden) out.push({ x: o.x, z: o.z, r: 1.6 }); return out; }
     if (this.zone === 'gym') return out;
+    if (this.zone === 'r03') { const O = this.oldWend; if (O && !O.hidden) out.push({ x: O.x, z: O.z, r: 1.3 }); return out; }
     for (const m of this.pen) if (m) out.push({ x: m.x, z: m.z, r: Math.max(0.4, m.model?.radius ?? 0.5) });
     if (this.slowbro) out.push({ x: this.slowbro.x, z: this.slowbro.z, r: 0.9 });
     if (this.dog) out.push({ x: this.dog.x, z: this.dog.z, r: this.flags.partner ? 1.2 : 2.6 });
@@ -1634,7 +2067,9 @@ export class Slice {
         const ux0 = T.b.x - T.a.x, uz0 = T.b.z - T.a.z, l = Math.hypot(ux0, uz0) || 1, ux = ux0 / l, uz = uz0 / l, k = 1.25 + (fm.model?.radius ?? 0.5);
         this.follower.park = { x: T.a.x - uz * k + ux * 1.0, z: T.a.z + ux * k + uz * 1.0, look: { x: (T.a.x + T.b.x) / 2, z: (T.a.z + T.b.z) / 2 } };
       } else this.follower.park = null;
-      this.follower.update(dt, this.player.x, this.player.z, [...Object.values(this.people).filter((p) => !p.hidden && p.zone === this.zone).map((p) => ({ x: p.x, z: p.z, r: 0.45 }))]);
+      // (the pen's partners block the lead too: it walked out of the pen through them, bug hunt V7)
+      const pen = this.zone === 'over' ? this.pen.filter((m): m is Mon => !!m && m !== this.follower.mon).map((m) => ({ x: m.x, z: m.z, r: Math.max(0.4, m.model?.radius ?? 0.5) })) : [];
+      this.follower.update(dt, this.player.x, this.player.z, [...Object.values(this.people).filter((p) => !p.hidden && p.zone === this.zone).map((p) => ({ x: p.x, z: p.z, r: 0.45 })), ...pen]);
     }
   }
 
@@ -1655,6 +2090,9 @@ export class Slice {
   }
   private render() {
     const w = this.here; if (!w) return;
+    // the shared light rig and fog: a battle's arena load (the menus' demo bout, any fight) takes them back into its own scene, and
+    // the adventure's title or walk drew unlit until a zone change (bug hunt V1): whenever the rig has left, this view takes it again
+    if (w.view.sun.parent !== w.w.root || w.w.root.parent !== this.scene) w.view.show(this.scene);
     const P = this.player, c = this.cam.cam, cave = this.zone === 'cave';
     // the sun's shadow box follows the walker (lights() kept it 64 m across); in the cave it stands almost overhead (03 §5)
     const sun = w.view.sun, fx = P?.x ?? -4, fz = P?.z ?? 76, fy = cave ? (P?.y ?? 0) : 0, D = cave ? SUN_CAVE : this.zone === 'gym' ? SUN_GYM : SUN_OVER;
@@ -1689,7 +2127,9 @@ export class Slice {
       if (Math.abs(this.followK - k) < 0.01) this.followK = k;
       fm.fade(this.followK);
     }
-    setPushers(P ? [{ x: P.x, z: P.z, radius: 1.3 }, ...(fm ? [{ x: fm.x, z: fm.z, radius: 1.1 }] : [])] : []);
+    // (a lurker's 0.7 s rustle takes a slot of its own: the blades thrash round its hidden spot, 08 §7.3)
+    const rustle = this.zone === 'over' || this.zone === 'r03' ? this.lurkers.filter((l) => l.rust >= 0).map((l) => ({ x: l.x + Math.sin(this.frameN * 0.9) * 0.45, z: l.z + Math.cos(this.frameN * 1.3) * 0.45, radius: 1.3 })) : [];
+    setPushers(P ? [{ x: P.x, z: P.z, radius: 1.3 }, ...(fm ? [{ x: fm.x, z: fm.z, radius: 1.1 }] : []), ...rustle].slice(0, 4) : []);
     // the near-lens dissolve: props at the lens or between it and the walker go see-through
     const world = this.mode === 'world' && P;
     LENS.on.value = world ? 1 : 0;
@@ -1766,7 +2206,13 @@ export class Slice {
   /** the title hands over: the walk begins (New Journey) or resumes (Continue) */
   get ready() { return this.state === 'ready'; }
   /** back to the title (Quit): the walker stops */
-  toTitle() { this.mode = 'title'; this.busy = false; this.prompt = null; LENS.on.value = 0; }
+  toTitle() {
+    this.mode = 'title'; this.busy = false; this.prompt = null; LENS.on.value = 0;
+    // the title's flyover is over Brambleford, whatever zone the walk was quit in (bug hunt V2), and lit by the shared rig (V1)
+    if (this.world) this.setZone('over');
+  }
+  /** leaving the adventure for the menus: the shared light rig and fog go back to the battle's arena (its demo bout draws next) */
+  release() { this.here?.view.hide(); this.battle.arena?.show(this.battle.scene); }
   /** a talk key pressed to close a menu must not also talk this frame */
   swallowTalk() { this.talkKey = true; }
 }
@@ -1777,6 +2223,9 @@ function norm3(x: number, y: number, z: number) { const l = Math.hypot(x, y, z);
 /** how D01's wild ones meet a walker (08 §2.3's temperaments at slice size: 98's corrections, Clefairy curious, Zubat bold in its roost) */
 const TEMPER: Record<string, 'bold' | 'shy' | 'calm' | 'curious'> = {
   zubat: 'bold', geodude: 'bold', cubone: 'bold', paras: 'bold', diglett: 'shy', kabuto: 'shy', omanyte: 'shy', psyduck: 'calm', gastly: 'calm', mimikyu: 'curious', clefairy: 'curious',
+  // the routes (R01, R02, R03): the fighters and the bull charge, the small fliers and the Nidoran♀ bolt, the rest watch or come close
+  mankey: 'bold', machop: 'bold', spearow: 'bold', tauros: 'bold', nidoranm: 'bold', doduo: 'curious', eevee: 'curious', farfetchd: 'curious',
+  pidgey: 'shy', caterpie: 'shy', nidoranf: 'shy', butterfree: 'shy', ledyba: 'shy', chansey: 'shy', bellsprout: 'calm', exeggcute: 'calm', slowpoke: 'calm',
 };
 /** the Ring Words lines 1-8, as the D01 lintels carry them (04 §1.2) */
 const RING_WORDS = ['Two walk in, and the ring keeps both.', 'No blow beyond the stones.', 'The partner fights; the walker answers for it.', 'What the ring settles stays settled.',
@@ -1785,9 +2234,13 @@ const RING_WORDS = ['Two walk in, and the ring keeps both.', 'No blow beyond the
 const SUB: Record<string, string> = {
   Brambleford: 'Mill town on the Wend', 'Kingpost Bridge': 'Warden gatehouse', 'Wend Meadows': 'Route 1 \u00B7 Willow water meadows',
   'Shepherd\u2019s Spur': 'Route 2 \u00B7 Grazing ridge', 'The Old Ring': 'Shepherd\u2019s Spur \u00B7 Where walkers first ring',
-  'The Ringbarrow': 'Under Shepherd\u2019s Spur \u00B7 The barrow', 'Ringbarrow Depths': 'Under Shepherd\u2019s Spur \u00B7 Limestone chambers', 'The Lintel Hall': 'Ringbarrow Depths',
+  'The Ringbarrow': 'Under Shepherd\u2019s Spur \u00B7 The barrow', 'The Offering Niche': 'The Ringbarrow \u00B7 Left one, took one', 'Ringbarrow Depths': 'Under Shepherd\u2019s Spur \u00B7 Limestone chambers', 'The Lintel Hall': 'Ringbarrow Depths',
   'The Threshing Barn': 'G01 \u00B7 Hob Garrow, Normal-type Keeper', 'Stampede Yard': 'G01 \u00B7 Mind the bulls', 'The Pens': 'G01 \u00B7 The keeper\u2019s gate',
+  'Wardens\u2019 Gap': 'Route 3 \u00B7 The gorge road', 'Gorge Falls': 'Wardens\u2019 Gap \u00B7 Where Old Wend sleeps', 'The Warden Post': 'Wardens\u2019 Gap \u00B7 No ring, no road',
+  'Gap Orchards': 'Route 3 \u00B7 Picked by hand', 'Lanternfair Rise': 'Route 3 \u00B7 The basin below',
 };
+/** R03's people: built with its world, the first time the bridge's east end is crossed */
+const R03_CAST = ['ffion', 'abel', 'kit', 'bea', 'hazel', 'corin'];
 
 function safe<T>(f: () => T, d: T): T { try { return f() ?? d; } catch { return d; } }
 

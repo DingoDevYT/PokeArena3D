@@ -1,6 +1,6 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferAttribute, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry,
-  type BufferGeometry, type Material, type Object3D,
+  AdditiveBlending, BoxGeometry, BufferAttribute, CanvasTexture, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, LatheGeometry, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry,
+  SRGBColorSpace, TorusGeometry, Vector2, type BufferGeometry, type Material, type Object3D,
 } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -32,6 +32,10 @@ export interface GymWorld {
   tick(dt: number): void;
   /** the k-th Tauros' dust: at (x, z), heading yaw, strength 0..1 (0 hides it) */
   dust(k: number, x: number, z: number, yaw: number, a: number): void;
+  /** the Loft Run's k-th hay hook at its swing angle (rad, + swings toward +z) */
+  hook(k: number, a: number): void;
+  /** the setting bell rung: it swings and settles over a few seconds */
+  ring(): void;
 }
 
 const W = M.GYM;
@@ -142,8 +146,8 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
   }
 
   // ---------- the barn: frame, boards, loft, trusses, roof ----------
-  const B = W.barn, cx = (B.x0 + B.x1) / 2, cz = (B.z0 + B.z1) / 2, WH = 5.2, RIDGE = 11.2;
-  const frame: BufferGeometry[] = [], boards: BufferGeometry[] = [], darks: BufferGeometry[] = [], roofs: BufferGeometry[] = [];
+  const B = W.barn, cx = (B.x0 + B.x1) / 2, cz = (B.z0 + B.z1) / 2, WH = W.wallH, RIDGE = W.ridge;
+  const frame: BufferGeometry[] = [], boards: BufferGeometry[] = [], darks: BufferGeometry[] = [], roofs: BufferGeometry[] = [], decks: BufferGeometry[] = [];
   const box = (list: BufferGeometry[], w0: number, h0: number, d0: number, x: number, y: number, z: number, ry = 0, rx = 0, rz = 0) => {
     const g = new BoxGeometry(w0, h0, d0); if (rz) g.rotateZ(rz); if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); g.translate(x, y, z); list.push(g); return g;
   };
@@ -181,15 +185,32 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
       const run = (B.z1 - B.z0) / 2 + 0.9, rise = RIDGE - WH + 0.35, len = Math.hypot(run, rise), ang = Math.atan2(rise, run);
       for (const s of [-1, 1]) box(roofs, B.x1 - B.x0 + 1.6, 0.16, len, cx, WH - 0.2 + rise / 2 + 0.1, cz + s * run / 2, 0, s * ang);
     }
-    // the loft: its floor 3 m up along the north wall, the beam along its edge, its posts, a rail, the ladder at its east end
-    const L = W.loft;
-    box(boards, B.x1 - B.x0, 0.22, L.z1 - L.z0, cx, L.y - 0.11, (L.z0 + L.z1) / 2);
-    box(frame, B.x1 - B.x0, 0.42, 0.4, cx, L.y - 0.3, L.z1);
-    for (let x = B.x0 + 4; x < B.x1 - 1; x += 8) { box(frame, 0.38, L.y, 0.38, x, L.y / 2, L.z1); M.addSolid({ x, z: L.z1 + 0.1, r: 0.4 }, 'gym'); }
-    box(frame, B.x1 - B.x0, 0.12, 0.12, cx, L.y + 1.0, L.z1 + 0.05);
-    for (let x = B.x0 + 2; x < B.x1; x += 2) box(frame, 0.1, 1.0, 0.1, x, L.y + 0.5, L.z1 + 0.05);
-    for (const s of [-1, 1]) box(frame, 0.1, 3.6, 0.1, B.x1 - 3 + s * 0.3, 1.7, L.z1 + 0.55, 0, -0.18);
-    for (let k = 0; k < 8; k++) box(frame, 0.7, 0.07, 0.07, B.x1 - 3, 0.35 + k * 0.42, L.z1 + 0.2 + k * 0.075);
+    // the loft (05 §2.2's Loft Run): a landing at each end of the north wall, 3 m up, boarded down to the floor in front (the hay
+    // mows); between them the long beam, 1.6 m wide on three props, the hay track high over it, the setting bell on the east landing
+    const L = W.loft, RN = W.run, lz = (L.z0 + L.z1) / 2;
+    for (const [a, b] of [[B.x0, RN.beamX0], [RN.beamX1, B.x1]]) {
+      box(decks, b - a, 0.22, L.z1 - L.z0, (a + b) / 2, L.y - 0.11, lz);
+      box(frame, b - a + 0.1, 0.42, 0.4, (a + b) / 2, L.y - 0.3, L.z1);
+      // the mow's front: vertical boards from the floor to the landing, and its side over the floor under the beam
+      const front = box(boards, b - a, L.y - 0.5, 0.16, (a + b) / 2, (L.y - 0.5) / 2, L.z1 - 0.08);
+      void front;
+      const sx = a === B.x0 ? b : a;
+      box(boards, 0.16, L.y - 0.5, L.z1 - L.z0, sx + (a === B.x0 ? -0.08 : 0.08), (L.y - 0.5) / 2, lz);
+      for (const x of [a + 0.25, b - 0.25]) box(frame, 0.36, L.y, 0.36, x, L.y / 2, L.z1 - 0.1);
+    }
+    // the beam on its three props (people walk under it), with iron straps where it meets the landings
+    // (the beam in the boards' paler timber, so it reads against the dark floor 3 m under it; its edges in the frame's)
+    box(decks, RN.beamX1 - RN.beamX0 + 0.4, 0.42, 1.5, (RN.beamX0 + RN.beamX1) / 2, L.y - 0.21, RN.beamZ);
+    for (const s of [-1, 1]) box(frame, RN.beamX1 - RN.beamX0 + 0.4, 0.44, 0.08, (RN.beamX0 + RN.beamX1) / 2, L.y - 0.21, RN.beamZ + s * 0.77);
+    // the props stand under the beam: raised floors of their own (map.ts PLATS) that stop people on the boards, not on the beam
+    for (const x of [-8.5, 1.5, 10.5]) { box(frame, 0.34, L.y - 0.42, 0.34, x, (L.y - 0.42) / 2, RN.beamZ); M.PLATS.gym.push({ x, z: RN.beamZ, hx: 0.22, hz: 0.22, rot: 0, top: L.y - 0.44, bot: 0 }); }
+    for (const x of [-8.5, 1.5, 10.5]) for (const s of [-1, 1]) box(frame, 1.5, 0.16, 0.16, x + s * 0.5, L.y - 0.95, RN.beamZ, 0, 0, s * 0.75);
+    // the hay track: a timber rail along the ridge line over the beam, hung from the rafters on iron straps
+    box(frame, RN.beamX1 - RN.beamX0 + 1.2, 0.26, 0.26, (RN.beamX0 + RN.beamX1) / 2, RN.pivotY + 0.2, RN.beamZ);
+    for (let x = RN.beamX0; x <= RN.beamX1 + 0.1; x += 7) box(darks, 0.06, 0.9, 0.06, x, RN.pivotY + 0.75, RN.beamZ);
+    // the mows' bales along the back wall (scenery on the landings; a collider so the run stays on the landing's front)
+    M.addBox({ x: (B.x0 + RN.beamX0) / 2, z: L.z0 + 0.75, hx: (RN.beamX0 - B.x0) / 2, hz: 0.75, rot: 0 }, 'gym');
+    M.addBox({ x: (RN.beamX1 + B.x1) / 2 - 1.6, z: L.z0 + 0.75, hx: (B.x1 - RN.beamX1) / 2 - 1.6, hz: 0.75, rot: 0 }, 'gym');
     // the great doors, swung open flat against the south wall outside; the side door open inward
     for (const s of [-1, 1]) box(darks, 0.16, 4.3, 6.2, s * 9.8, 2.15, B.z1 + 0.5, Math.PI / 2);
     box(darks, 0.12, 2.9, 2.6, B.x1 - 1.4, 1.45, W.door.z - 1.2, -1.1);
@@ -218,11 +239,22 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
     for (let k = 0; k < 6; k++) for (let lv = 0; lv < 3 - (k % 2); lv++) bale(B.x0 + 1.0, lv * 0.75, -36 + k * 1.6, Math.PI / 2);
     for (let k = 0; k < 4; k++) for (let lv = 0; lv < 2; lv++) bale(B.x0 + 1.95, lv * 0.75, -35.2 + k * 1.6, Math.PI / 2);
     M.addBox({ x: B.x0 + 1.5, z: -32, hx: 1.2, hz: 5.2, rot: 0 }, 'gym');
-    for (let k = 0; k < 5; k++) bale(8 + k * 1.6, 0, -38.4, 0);
-    for (let k = 0; k < 4; k++) bale(8.8 + k * 1.6, 0.75, -38.4, 0);
-    M.addBox({ x: 11.2, z: -38.4, hx: 4.1, hz: 0.6, rot: 0 }, 'gym');
-    // on the loft: a long stack (seen from below)
-    for (let x = B.x0 + 2; x < B.x1 - 5; x += 1.6) for (let lv = 0; lv < 2; lv++) if ((x * 7 + lv) % 3 > 0.6) bale(x, W.loft.y + lv * 0.75, -44.5, 0);
+    // on the two landings: the mows' stacks along the back wall
+    for (let x = B.x0 + 1; x < B.x1 - 0.5; x += 1.6) {
+      if (x > W.run.beamX0 - 0.8 && x < W.run.beamX1 + 0.8) continue;
+      if (x > W.run.bell.x - 2.6) continue;
+      for (let lv = 0; lv < 2; lv++) if ((x * 7 + lv) % 3 > 0.6 || lv === 0) bale(x, W.loft.y + lv * 0.75, -45.2, 0);
+    }
+    // the Loft Run's six hops: five stacks of small bales (0.5 m courses) rising from the arch to the west landing (map.ts PLATS)
+    for (const p of M.PLATS.gym) {
+      if (p.hx !== 1.2) continue;
+      const n = Math.round(p.top / 0.5);
+      for (let lv = 0; lv < n; lv++) for (const dx of [-0.6, 0.6]) for (const dz of [-0.4, 0.4]) {
+        const g = new RoundedBoxGeometry(1.18, 0.5, 0.78, 2, 0.07);
+        g.rotateY(R.range(-0.03, 0.03)); g.translate(p.x + dx, lv * 0.5 + 0.25, p.z + dz);
+        bales.push(paintStraw(g, R));
+      }
+    }
     // the bale wall across the infield (two high, staggered), from hurdle to hurdle
     const zb = W.baleZ, half = 22.9;
     for (let x = -half + 0.75; x < half; x += 1.55) { bale(x, 0, zb - 0.25, 0); bale(x + 0.7, 0.75, zb + 0.15, 0, 0.98); }
@@ -314,9 +346,72 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
   }
   onProgress?.(0.55);
 
+  // ---------- the Loft Run's moving parts: two hay hooks on the track, the setting bell; its entry arch ----------
+  const ironM = new MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0.55 }); ironM.colorNode = hex('#3a3734');
+  const ropeM = new MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
+  ropeM.colorNode = mix(hex('#8a6a42'), hex('#c49a62'), smoothstep(0.3, 0.7, sin(positionWorld.y.mul(40).add(positionWorld.x.mul(3))).mul(0.5).add(0.5)));
+  const hooks: Group[] = [];
+  {
+    const RN = W.run;
+    // a rope from the trolley down to the grapple: a shank and two curved tines (scenery the hazard is read from)
+    const ropeG = new CylinderGeometry(0.04, 0.04, RN.rope - 0.55, 6); ropeG.translate(0, -(RN.rope - 0.55) / 2, 0);
+    const hookParts: BufferGeometry[] = [];
+    { const g = new CylinderGeometry(0.07, 0.07, 0.75, 8); g.translate(0, -RN.rope + 0.35, 0); hookParts.push(g); }
+    { const g = new BoxGeometry(0.7, 0.1, 0.12); g.translate(0, -RN.rope + 0.02, 0); hookParts.push(g); }
+    for (const s of [-1, 1]) {
+      const g = new TorusGeometry(0.26, 0.045, 6, 10, Math.PI); g.rotateZ(s > 0 ? Math.PI : 0); g.rotateY(Math.PI / 2 * 0); g.translate(s * 0.35, -RN.rope - 0.22, 0); hookParts.push(g);
+    }
+    { const g = new BoxGeometry(0.34, 0.22, 0.4); g.translate(0, 0.05, 0); hookParts.push(g); }   // the trolley on the track
+    const hookG = mergeGeometries(hookParts.map((g) => (g.index ? g.toNonIndexed() : g)).map((g) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); return g; }), false)!;
+    for (const h of RN.hooks) {
+      const g = new Group(); g.position.set(h.x, RN.pivotY, RN.beamZ); g.name = 'hay-hook';
+      const rope = new Mesh(ropeG, ropeM), hk = new Mesh(hookG, ironM);
+      rope.castShadow = hk.castShadow = true;
+      g.add(rope, hk); root.add(g); hooks.push(g);
+    }
+  }
+  const bell = new Group();
+  {
+    const RN = W.run, Ly = W.loft.y, bx = RN.bell.x, bz = RN.bell.z;
+    // its frame: a post on the landing's back with an arm out over the walk, the bell on a yoke, the rope down to hand height
+    const post: BufferGeometry[] = [];
+    { const g = new BoxGeometry(0.3, 3.6, 0.3); g.translate(bx + 1.2, Ly + 1.8, bz - 1.2); post.push(g); }
+    { const g = new BoxGeometry(1.6, 0.26, 0.26); g.translate(bx + 0.5, Ly + 3.45, bz - 1.2); post.push(g); }
+    { const g = new BoxGeometry(0.22, 0.22, 1.5); g.translate(bx, Ly + 3.45, bz - 0.55); post.push(g); }
+    addMerged(root, post, darkWoodM, 'bell-frame');
+    M.addSolid({ x: bx + 1.2, z: bz - 1.2, r: 0.25 }, 'gym');
+    const bronze = new MeshStandardNodeMaterial({ roughness: 0.35, metalness: 0.75 });
+    bronze.colorNode = mix(hex('#8a6a2a'), hex('#d4a94a'), mx_noise_float(vec3(positionWorld.mul(3))).mul(0.5).add(0.5));
+    const pts = [[0.02, 0], [0.42, 0.02], [0.4, 0.08], [0.33, 0.25], [0.27, 0.5], [0.24, 0.65], [0.16, 0.74], [0.02, 0.76]].map(([r, y]) => new Vector2(r, y));
+    const bellG = new LatheGeometry(pts, 20); bellG.translate(0, -0.85, 0);
+    const b = new Mesh(bellG, bronze); b.castShadow = true;
+    const yoke = new Mesh(new BoxGeometry(0.7, 0.12, 0.16), ironM); yoke.position.y = -0.06;
+    const rope = new Mesh(new CylinderGeometry(0.03, 0.03, 1.8, 6), ropeM); rope.position.set(0, -1.75, 0.35);
+    const tuft = new Mesh(new CylinderGeometry(0.06, 0.09, 0.3, 8), ropeM); tuft.position.set(0, -2.7, 0.35);
+    bell.add(b, yoke, rope, tuft); bell.position.set(bx, Ly + 3.3, bz); bell.name = 'setting-bell';
+    root.add(bell);
+  }
+  {
+    // the Loft Run's arch at the hops' foot (05 §1.1 step 5: the one place the game asks for the sprint), its board painted
+    const A = W.run.arch, arch: BufferGeometry[] = [];
+    for (const s of [-1, 1]) { const g = new BoxGeometry(0.26, 3.4, 0.26); g.translate(A.x + s * 1.9, 1.7, A.z); arch.push(g); M.addSolid({ x: A.x + s * 1.9, z: A.z, r: 0.22 }, 'gym'); }
+    { const g = new BoxGeometry(4.3, 0.26, 0.3); g.translate(A.x, 3.45, A.z); arch.push(g); }
+    addMerged(root, arch, darkWoodM, 'run-arch');
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128;
+    const c = cv.getContext('2d')!;
+    c.fillStyle = '#efe4c8'; c.fillRect(0, 0, 512, 128); c.strokeStyle = '#6a2a1e'; c.lineWidth = 10; c.strokeRect(6, 6, 500, 116);
+    c.fillStyle = '#6a2a1e'; c.font = 'bold 64px "Bungee", "Arial Black", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('LOFT RUN', 256, 68);
+    const t = new CanvasTexture(cv); t.colorSpace = SRGBColorSpace; t.anisotropy = 4;
+    const m = new MeshStandardNodeMaterial({ roughness: 0.7, metalness: 0, side: DoubleSide }); m.colorNode = texture(t).rgb;
+    const sign = new Mesh(new PlaneGeometry(2.6, 0.65), m); sign.position.set(A.x, 3.0, A.z + 0.17);
+    root.add(sign);
+  }
+
   // ---------- one draw per material ----------
   addMerged(root, frame, darkWoodM, 'barn-frame');
   addMerged(root, boards, boardsM, 'barn-boards');
+  // (the landings' and the beam's tops: boards along x, so a level face doesn't fall on a seam: the walls' boards run by height)
+  addMerged(root, decks, wood('#b08a5e', '#6e5238', 0.3, positionWorld.x), 'loft-decks');
   addMerged(root, darks, darkWoodM, 'barn-doors');
   addMerged(root, roofs, roofM, 'barn-roof');
   addMerged(root, bales, strawM, 'bales');
@@ -328,7 +423,7 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
     const tubes: BufferGeometry[] = [];
     for (const [sx, sz, r] of SHAFTS) {
       // the sun's direction tilts each shaft: from the roof gap down to the floor
-      const top = 9.5, g = new CylinderGeometry(r * 0.7, r * 0.95, top, 18, 1, true);
+      const top = 11.5, g = new CylinderGeometry(r * 0.7, r * 0.95, top, 18, 1, true);
       g.translate(0, top / 2, 0);
       const k = new Float32Array(g.attributes.position.count);
       for (let i = 0; i < k.length; i++) k[i] = g.attributes.position.getY(i) / top;
@@ -395,9 +490,18 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
 
   const view = done(w, sun, { hudSeat: 0.34 });
   onProgress?.(1);
+  // the bell's swing once rung: a damped pendulum (shafts, dust and chaff run on time() in their shaders)
+  const bellS = { a: 0, v: 0 };
   return {
     view, w,
-    tick() { /* shafts, dust and chaff run on time() in their shaders */ },
+    tick(dt) {
+      if (Math.abs(bellS.a) + Math.abs(bellS.v) > 1e-3) {
+        bellS.v += (-bellS.a * 18 - bellS.v * 0.9) * dt; bellS.a += bellS.v * dt;
+        bell.rotation.x = bellS.a;
+      }
+    },
+    hook(k, a) { const h = hooks[k]; if (h) h.rotation.x = -a; },
+    ring() { bellS.v += 2.6; },
     dust(k, x, z, yaw, a) {
       const d = dusts[k]; if (!d) return;
       d.visible = a > 0.01; if (!d.visible) return;

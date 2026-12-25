@@ -73,6 +73,8 @@ export class Person {
   gait?: Gait;
   x = 0; z = 0; y = 0; yaw = 0; wantYaw: number | null = null;
   speed = 0;
+  /** the walker's own feet height (a hop, a fall, a raised floor), or null: on the ground */
+  yAir: number | null = null;
   rest = 'idle';
   /** not in the world now (story.ts's flags put them elsewhere, or nowhere) */
   hidden = false;
@@ -113,7 +115,8 @@ export class Person {
       this.yaw += d * Math.min(1, dt * 10);
       if (Math.abs(d) < 0.01) this.yaw = this.wantYaw;
     }
-    this.y = settle(this.y, M.standY(this.x, this.z), dt);
+    // (the walker's feet come from index.ts's hop and fall, yAir; everyone else stands on the ground)
+    this.y = this.yAir ?? settle(this.y, M.standY(this.x, this.z), dt);
     const b = this.body;
     if (!b) return;
     // the avatar's own walk, run and sprint clips by ground speed (clips.glb); an older clip set has none: the procedural Gait then
@@ -216,7 +219,8 @@ export class Follower {
     const P = this.park;
     if (P) { tx = P.x; tz = P.z; }
     const far = Math.hypot(lx - m.x, lz - m.z);
-    if (far > 14) { m.at(tx, tz); this.trail = [{ x: lx, z: lz }]; }   // left behind (a warp, a blackout): it comes along
+    // left behind (a warp, a blackout): it comes along, set down clear of anything solid (the trail may run over a raised floor)
+    if (far > 14) { const q = M.moveWalker({ x: tx, z: tz }, 0, 0, 0.35, solids); m.at(q.x, q.z); this.trail = [{ x: lx, z: lz }]; }
     const dx = tx - m.x, dz = tz - m.z, dist = Math.hypot(dx, dz);
     const sp = dist < 0.15 ? 0 : P ? Math.min(4.5, dist * 3 + 1) : Math.min(8, dist * 4 + (far > gap + 1 ? 2 : 0));
     const p = { x: m.x, z: m.z };

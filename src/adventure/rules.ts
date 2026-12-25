@@ -45,6 +45,12 @@ export const EARLY: Record<string, string[]> = {
   paras: ['scratch', 'absorb', 'poisonpowder', 'furycutter'],
   // the Lintel Hall's Onix (04 S08): Rock and Ground, so Psyduck, Oddish and Machop crack it (the hint Wynn gives)
   onix: ['rockthrow', 'bind', 'harden', 'rocktomb'],
+  // R03 Wardens' Gap (08 §4.2, Lv 11-15) and its trainers (12 §3.4's Greenwalker and Picker pools)
+  slowpoke: ['watergun', 'confusion', 'tackle', 'disable'],
+  exeggcute: ['barrage', 'confusion', 'absorb', 'hypnosis'],
+  chansey: ['pound', 'disarmingvoice', 'growl', 'defensecurl'],
+  ledyba: ['tackle', 'swift', 'supersonic', 'machpunch'],
+  butterfree: ['confusion', 'gust', 'poisonpowder', 'stunspore'],
 };
 const SAFE_STATUS = new Set(['growl', 'tailwhip', 'leer', 'sandattack', 'poisonpowder', 'stringshot', 'growth', 'defensecurl', 'harden', 'withdraw', 'focusenergy', 'supersonic', 'disable']);
 
@@ -108,6 +114,7 @@ export const RATE: Record<string, number> = {
   geodude: 255, machop: 180, spearow: 255, tauros: 45, eevee: 45, meowth: 255, goldeen: 225, ponyta: 190, oddish: 255, vulpix: 190,
   gastly: 190, mareep: 235, abra: 200, zubat: 255, clefairy: 150, drowzee: 190,
   cubone: 190, diglett: 255, mimikyu: 45, kabuto: 45, omanyte: 45, paras: 190, onix: 45,
+  slowpoke: 190, exeggcute: 90, butterfree: 45, ledyba: 255, chansey: 30,
 };
 const STATUS_MULT: Record<string, number> = { slp: 2, frz: 2, par: 1.5, psn: 1.5, tox: 1.5, brn: 1.5 };
 /** a = ADVP.catchA: clamp(1, 255, floor(floor((3M - 2H) R ball skill / 3M) S)) */
@@ -129,16 +136,20 @@ export function throwBall(a: number, rnd: () => number = Math.random) {
 }
 
 // ---------------------------------------------------------------- the bag and money (15) ----------------------------------------------------------------
-export type ItemId = 'potion' | 'pokeball' | 'premierball' | 'k_rubbing' | 'tm_bodyslam';
-export interface ItemDef { id: ItemId; name: string; pocket: 'medicine' | 'balls' | 'tm' | 'key'; price: number; heal?: number; glyph: string; desc: string; move?: string }
+export type ItemId = 'potion' | 'revive' | 'pokeball' | 'premierball' | 'k_rubbing' | 'tm_bodyslam' | 'kingsrock';
+export interface ItemDef { id: ItemId; name: string; pocket: 'medicine' | 'balls' | 'tm' | 'key'; price: number; heal?: number; revive?: number; glyph: string; desc: string; move?: string }
 export const ITEMS: Record<ItemId, ItemDef> = {
   potion: { id: 'potion', name: 'Potion', pocket: 'medicine', price: 300, heal: 200, glyph: 'ph-fill-heart', desc: 'A spray-type medicine. It restores 200 HP to one Pok\u00E9mon, in a fight or out of one.' },
+  // 15 §1.2: Revive (2,000): a fainted Pokemon back on its feet with half its HP; out of a fight from the Bag (D01's Offering Niche gives one)
+  revive: { id: 'revive', name: 'Revive', pocket: 'medicine', price: 2000, revive: 0.5, glyph: 'ph-star-four', desc: 'A medicine that brings a fainted Pok\u00E9mon round, with half its HP. Use it from the Bag.' },
   pokeball: { id: 'pokeball', name: 'Pok\u00E9 Ball', pocket: 'balls', price: 200, glyph: 'ph-target', desc: 'A ball for catching wild Pok\u00E9mon. Weaken one first, then throw: aim with the crosshair, or lock on.' },
   // 15 §1.3, 10 §7: x1 like a Poke Ball, white with a red band; never sold, one free with every 10 balls bought at once (15 §4.4)
   premierball: { id: 'premierball', name: 'Premier Ball', pocket: 'balls', price: 0, glyph: 'ph-target', desc: 'A rare ball made in honour of an event. It catches as well as a Pok\u00E9 Ball. The Mart adds one for every ten balls bought at once.' },
   // G01's reward (05 §1.5, 11 §3: TM08, reusable): a party member that can learn Body Slam learns it from the Bag
-  tm_bodyslam: { id: 'tm_bodyslam', name: 'TM08 Body Slam', pocket: 'tm', price: 0, glyph: 'ph-disc', move: 'bodyslam', desc: 'Hob Garrow\u2019s mark-gift. Teaches Body Slam, a Normal dash that may paralyse. Reusable: teach it to as many as can learn it.' },
+  tm_bodyslam: { id: 'tm_bodyslam', name: 'TM08 Body Slam', pocket: 'tm', price: 0, glyph: 'ph-target', move: 'bodyslam', desc: 'Hob Garrow\u2019s mark-gift. Teaches Body Slam, a Normal dash that may paralyse. Reusable: teach it to as many as can learn it.' },
   // 04 S08: the key item from the ninth lintel (15 §1.10: key items never sell)
+  // 08 §10.2's bounty for Old Wend, R03's named elder; held items come with Region v1's Bag, so for now it is kept (never sold)
+  kingsrock: { id: 'kingsrock', name: 'King\u2019s Rock', pocket: 'key', price: 0, glyph: 'ph-crown-simple', desc: 'Old Wend\u2019s bounty, found where it slept by the Gorge Falls. A Pok\u00E9mon that holds it may make its foe flinch. Holding items comes with the full Bag.' },
   k_rubbing: { id: 'k_rubbing', name: 'Blank Rubbing', pocket: 'key', price: 0, glyph: 'ph-scroll', desc: 'Charcoal on paper, from the ninth lintel in the Ringbarrow. The line was chiselled off long ago, and its far end had broken away before that.' },
 };
 /** 15 §4.1-§4.2: the Brambleford Mart at 0 badges, at the base prices (town k 1.00). Selling pays half the base, always */
@@ -208,7 +219,26 @@ TRAINERS.push(
   { id: 'd01a.delver.marn', cls: 'Delver', name: 'Marn', who: 'marn', tier: 'easy', team: [['zubat', 9], ['diglett', 10]], pay: 'skilled', sight: { ...SIGHT, scan: [1.35, 2.45, 2.2] },
     lines: { say: 'Eight lintels and an empty slot. Somebody\u2019s been at the ninth. Not you, I hope.', lose: 'Fine. Read your lintels. They don\u2019t say anything about treasure.', after: 'The orange-coats went down the ramp at the end. Then something down there roared, and they came back up a lot faster.' } },
 );
+/** R03 Wardens' Gap (12 §3.2 at 1 badge: route tops CAPS[1] - 5 + rel = 14-17, 1-2 members, easy; 12 §3.4: Greenwalkers on R01-R03,
+ *  Pickers on R03's orchards). Kit watches the gorge road, Bea the gap's waystone, Hazel and Corin work the orchard rows */
+TRAINERS.push(
+  { id: 'r03.green.kit', cls: 'Greenwalker', name: 'Kit', who: 'kit', tier: 'easy', team: [['mankey', 14], ['doduo', 15]], pay: 'kid', sight: SIGHT,
+    lines: { say: 'You came over Kingpost? Then you\u2019ve got a mark. And if you\u2019ve got a mark, you\u2019ve got a battle!', lose: 'A real keeper\u2019s mark. I knew it.', after: 'The road climbs all the way to the gap. Mind the edge by the falls.' } },
+  { id: 'r03.green.bea', cls: 'Greenwalker', name: 'Bea', who: 'bea', tier: 'easy', team: [['nidoranf', 14], ['eevee', 15]], pay: 'kid', sight: { ...SIGHT, scan: [0.3, 1.6, 2.4] },
+    lines: { say: 'Through the gap is through my battle. Greenwalker rules!', lose: 'Fine, fine. The orchards are that way.', after: 'Warden Ffion logs everyone who comes through. Even me. Twice a day.' } },
+  { id: 'r03.pick.hazel', cls: 'Picker', name: 'Hazel', who: 'hazel', tier: 'easy', team: [['oddish', 15], ['bellsprout', 16]], pay: 'local', sight: SIGHT,
+    lines: { say: 'Careful, walker, these rows are picked by hand. Battle first, then you can have an apple.', lose: 'Bruised, the lot of us. Have an apple anyway.', lose2: 'A Kettering girl went past at a gallop this morning. Didn\u2019t even stop for an apple.', after: 'Lanternfair\u2019s market takes every apple we pick. The lanterns take the rest.' } },
+  { id: 'r03.pick.corin', cls: 'Picker', name: 'Corin', who: 'corin', tier: 'easy', team: [['oddish', 15], ['eevee', 16]], pay: 'local', sight: { ...SIGHT, scan: [-2.6, -1.2, 2.6] },
+    lines: { say: 'Up the ladder all morning, and now a walker. Right. One battle, then back to the trees.', lose: 'Down off the ladder for that? Worth it.', after: 'From the rise you can see the whole basin. Lanternfair\u2019s bell tower, and the lake beyond.' } },
+);
 export const trainer = (id: string) => TRAINERS.find((t) => t.id === id)!;
+/** 08 §10.2's Old Wend: R03's named elder, a Slowpoke asleep by the Gorge Falls' pool, normal at 1 badge (05 K6), body x1.3; catchable
+ *  at its rate; the bounty a King's Rock. Woken, it is a fight like any wild one (no fleeing it). 08's level (CAPS[1] - 3 + d 1 = 17)
+ *  won 100 % for the median persona against a lead of 14-16 with two catches (a lone slow Slowpoke against three), so the lever is
+ *  level, as for the Onix and Hob: 21 -> 92 %, 24 -> 53 % at a Lv 15 lead (28 % at 14; 16 fights a cell, tools/adv-balance.mjs),
+ *  27 §2.3's boss window (45-70 %) */
+export const ELDER: TrainerDef = { id: 'elder.oldwend', cls: 'Wild', name: 'Old Wend', who: '', tier: 'normal', team: [['slowpoke', 24, { moves: ['watergun', 'confusion', 'headbutt', 'yawn'], ability: 'Oblivious' }]], pay: null,
+  lines: { say: '', lose: '', after: '' } };
 /** S08's Lintel Hall Onix (04 §3.4 `d01_onix`): catchable, no fleeing, normal tier (27 §3 boss at 0 badges); a loss blacks out.
  *  Kept as a TrainerDef so tools/adv-balance.mjs measures it with the rest (27 §2.3: boss 45-70 % on Standard). 04's Lv 12 won 79 %
  *  for the median persona at a Lv 10 lead; Lv 13 is 67 % (57 % at 9, 76 % at 11; 30 fights a cell) */
@@ -253,7 +283,7 @@ export const purseOf = (t: TrainerDef) => (t.pay ? PURSE[t.pay] * Math.max(...t.
 
 // ---------------------------------------------------------------- encounter tables (08 §4.1, day lists) ----------------------------------------------------------------
 /** [species, weight]; the band (03: R01 3-5, R02 5-8) plus 08 §3's bonus: weight <= 5 +2 levels, <= 14 +1 */
-export type WildZone = 'R01' | 'R02' | 'D01A' | 'D01B';
+export type WildZone = 'R01' | 'R02' | 'D01A' | 'D01B' | 'R03A' | 'R03B';
 export const TABLES: Record<WildZone, { lo: number; hi: number; rows: [string, number][] }> = {
   R01: { lo: 3, hi: 5, rows: [['psyduck', 25], ['doduo', 20], ['mankey', 10], ['caterpie', 10], ['bellsprout', 8], ['pidgey', 8], ['nidoranf', 7], ['nidoranm', 7], ['farfetchd', 5]] },
   R02: { lo: 5, hi: 8, rows: [['doduo', 25], ['geodude', 20], ['machop', 15], ['mankey', 10], ['nidoranm', 10], ['spearow', 10], ['tauros', 5], ['eevee', 5]] },
@@ -261,6 +291,10 @@ export const TABLES: Record<WildZone, { lo: number; hi: number; rows: [string, n
   // catchable 4x counter to S08's Onix on its own floor)
   D01A: { lo: 7, hi: 9, rows: [['zubat', 30], ['cubone', 20], ['gastly', 20], ['geodude', 15], ['diglett', 10], ['mimikyu', 5]] },
   D01B: { lo: 9, hi: 11, rows: [['zubat', 25], ['psyduck', 25], ['clefairy', 15], ['geodude', 10], ['kabuto', 10], ['omanyte', 10], ['paras', 5]] },
+  // R03 Wardens' Gap (08 §4.2, step 1, Lv 11-15, the day list): R03A the gorge (the unlettered rows and the gorge's 'a'), R03B the
+  // orchards ('b'); each row keeps its own weight, so its band's level bonus stays 08's
+  R03A: { lo: 11, hi: 15, rows: [['slowpoke', 20], ['geodude', 15], ['pidgey', 10]] },
+  R03B: { lo: 11, hi: 15, rows: [['slowpoke', 20], ['exeggcute', 15], ['bellsprout', 15], ['mankey', 10], ['pidgey', 10], ['butterfree', 5], ['ledyba', 5], ['chansey', 5]] },
 };
 export function rollTable(zone: WildZone, ok: (id: string) => boolean, r: () => number = Math.random) {
   const T = TABLES[zone], rows = T.rows.filter(([id]) => DEX.species[id] && ok(id));

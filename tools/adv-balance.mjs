@@ -55,14 +55,16 @@ const LEVELS = { 'r01.green.ivy': [5, 6, 7], 'r01.green.tam': [5, 6, 7], 'r01.wa
   // G01 (05 §2.6: the expected party at the first keeper's door is lead 13, the others 11, 2-3 members; 27 §5.1's median lead is 12)
   'g01.hand.bryn': [11, 12, 13], 'g01.hand.tess': [11, 12, 13], 'g01.head.ewart': [12, 13, 14], 'g01.hob': [12, 13, 14],
   // R03 (step 1): past Hob, a lead of 14-16, the catches two under (03 §3.2's 11-15 band); Old Wend is R03's named elder (08 §10.2)
-  'r03.green.kit': [14, 15, 16], 'r03.green.bea': [14, 15, 16], 'r03.pick.hazel': [14, 15, 16], 'r03.pick.corin': [14, 15, 16], 'elder.oldwend': [14, 15, 16] };
+  'r03.green.kit': [14, 15, 16], 'r03.green.bea': [14, 15, 16], 'r03.pick.hazel': [14, 15, 16], 'r03.pick.corin': [14, 15, 16], 'elder.oldwend': [14, 15, 16],
+  // T02 Lanternfair's claim C02 (04 §2.4): the toll's two Stakers, met straight off R03 with the same party
+  't02.staker.dunn': [14, 15, 16], 't02.staker.breck': [14, 15, 16] };
 
 const SECOND = { 'r02.drover.ellis': 'psyduck', 'r02.green.pip': 'doduo', 'r02.drover.bryony': 'psyduck', juno_1: 'doduo', 'd01a.delver.hollis': 'doduo', 'd01a.delver.marn': 'doduo', d01_onix: 'doduo',
   'g01.hand.bryn': 'doduo', 'g01.hand.tess': 'doduo', 'g01.head.ewart': 'doduo', 'g01.hob': 'machop',
-  'r03.green.kit': 'doduo', 'r03.green.bea': 'doduo', 'r03.pick.hazel': 'doduo', 'r03.pick.corin': 'doduo', 'elder.oldwend': 'doduo' };
+  'r03.green.kit': 'doduo', 'r03.green.bea': 'doduo', 'r03.pick.hazel': 'doduo', 'r03.pick.corin': 'doduo', 'elder.oldwend': 'doduo', 't02.staker.dunn': 'doduo', 't02.staker.breck': 'doduo' };
 // a third member at the keeper's door (27 §4.3's par party: 13, 11, 11), the Spur's Doduo beside 'prepared' Machop (Fighting: the one 2x type
 // against Normal, 16 §6.3's counters; the R02 table's 15 %)
-const THIRD = { 'g01.head.ewart': 'psyduck', 'g01.hob': 'doduo', 'r03.green.kit': 'psyduck', 'r03.green.bea': 'psyduck', 'r03.pick.hazel': 'psyduck', 'r03.pick.corin': 'psyduck', 'elder.oldwend': 'psyduck' };
+const THIRD = { 'g01.head.ewart': 'psyduck', 'g01.hob': 'doduo', 'r03.green.kit': 'psyduck', 'r03.green.bea': 'psyduck', 'r03.pick.hazel': 'psyduck', 'r03.pick.corin': 'psyduck', 'elder.oldwend': 'psyduck', 't02.staker.dunn': 'psyduck', 't02.staker.breck': 'psyduck' };
 const SOLO = args.includes('--solo');
 function fight(t, partner, lv, potions) {
   // the partner as the pen makes it (seeded by its pen index), and the catch, if the player would have one by now

@@ -16,9 +16,9 @@ export interface SaveV1 {
   /** slice 2 (older saves read as the defaults): money (15 E13), the bag (15 §1), the last heal point (a blackout goes there) */
   money?: number;
   bag?: Partial<Record<ItemId, number>>;
-  lastHeal?: 'centre' | 'bothy';
-  /** slice 3: the zone the walker was saved in (absent: the overworld); slice 4: or G01's barn and paddock; part 5: or R03 */
-  zone?: 'cave' | 'gym' | 'r03';
+  lastHeal?: 'centre' | 'bothy' | 't02';
+  /** slice 3: the zone the walker was saved in (absent: the overworld); slice 4: or G01's barn and paddock; part 5: or R03; part 6: or T02 */
+  zone?: 'cave' | 'gym' | 'r03' | 't02';
   /** slice 4: the keepers' marks won, by gym id (01 §7.3 save.badges) */
   badges?: string[];
 }
@@ -85,6 +85,14 @@ export const CAST: Record<string, CastDef> = {
   bea: { name: 'Greenwalker Bea', short: 'BEA', preset: 'juvf', dye: { hairColour: '#e0b45e', top: 'top.elaine.13', hat: 'hat.elaine.13', bottom: 'bottom.elaine.13' } },
   hazel: { name: 'Picker Hazel', short: 'HAZEL', preset: 'elaine', dye: { hairColour: '#7a3b22', top: 'top.elaine.06', hat: 'hat.elaine.06', bottom: 'bottom.elaine.06', bag: null } },
   corin: { name: 'Picker Corin', short: 'CORIN', preset: 'camper', dye: { hairColour: '#4a3424', top: 'top.chase.05', hat: 'hat.chase.05', bottom: 'bottom.chase.09' } },
+  // T02 Lanternfair: Imogen Leat, Warden naturalist (26 Q6), in Warden green; the Centre's keeper and the Mart's clerk; the toll's
+  // second Staker (04 §2.4: two a claim) in Breck's orange; two townsfolk at the market
+  imogen: { name: 'Warden Imogen Leat', short: 'IMOGEN', preset: 'juvf', dye: { hairColour: '#c88a3a', top: 'top.chase.16', hat: 'hat.chase.16', bottom: 'bottom.chase.16', bag: null } },
+  keeper2: { name: 'Centre Keeper', short: 'KEEPER', preset: 'psychic', dye: { hairColour: '#8a5ac8' } },
+  clerk2: { name: 'Mart Clerk', short: 'CLERK', preset: 'juvf', dye: { hairColour: '#2a2a30', top: 'top.chase.13', hat: 'hat.chase.13', bottom: 'bottom.chase.06' } },
+  dunn: { name: 'Staker Dunn', short: 'DUNN', preset: 'camper', dye: { hairColour: '#2f2a26', top: 'top.elaine.10', bottom: 'bottom.elaine.04' }, plate: 'foeD' },
+  townsfolk1: { name: 'Stallholder Maud', short: 'MAUD', preset: 'elaine', dye: { hairColour: '#9a6a4a', top: 'top.elaine.09', hat: 'hat.elaine.09', bottom: 'bottom.elaine.10', bag: null }, rest: 'idle_fold' },
+  townsfolk2: { name: 'Lamplighter Owain', short: 'OWAIN', preset: 'chase', dye: { hairColour: '#5a5048', top: 'top.chase.12', bottom: 'bottom.chase.09', bag: null } },
 };
 /** Greenwalker Ivy's id (12 §3.6) */
 export const IVY = { id: 'r01.green.ivy' };

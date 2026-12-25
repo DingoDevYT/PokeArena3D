@@ -196,6 +196,24 @@ export const SPOTS: Record<string, XZ & { yaw: number; zone?: Zone }> = {
   bea: { x: 13.8, z: -10, yaw: 0.2, zone: 'r03' },
   hazel: { x: -1.5, z: -50, yaw: 1.35, zone: 'r03' },
   corin: { x: 16.5, z: -88, yaw: -1.4, zone: 'r03' },
+  // R03's far end (back from Lanternfair's south gate)
+  'r03@end': { x: 0, z: -131, yaw: 0, zone: 'r03' },
+  // ---- T02 Lanternfair (zone 't02', its own ground): the south gate, the Warden post (Tamsin, Imogen, the Claim Board), the Centre,
+  // the Mart, the lantern quay's toll (Breck and Dunn, C02), Juno on the Market Hall's steps
+  't02@south': { x: 0, z: 96, yaw: Math.PI, zone: 't02' },
+  'tamsin@t02': { x: -49.5, z: -9.5, yaw: Math.PI / 2, zone: 't02' },
+  'player@tamsin': { x: -46.2, z: -8.6, yaw: -Math.PI / 2, zone: 't02' },
+  imogen: { x: -50.5, z: -17.8, yaw: 1.2, zone: 't02' },
+  keeper2: { x: -51.2, z: 20.5, yaw: Math.PI / 2, zone: 't02' },
+  'blackout@t02': { x: -47.6, z: 20.5, yaw: -Math.PI / 2, zone: 't02' },
+  clerk2: { x: 52.6, z: 20.2, yaw: -Math.PI / 2, zone: 't02' },
+  'breck@t02': { x: 3.2, z: -29.6, yaw: Math.PI, zone: 't02' },
+  dunn: { x: -2.8, z: -27.4, yaw: 2.6, zone: 't02' },
+  'juno@t02': { x: 12.6, z: 0.4, yaw: -Math.PI / 2, zone: 't02' },
+  'player@juno': { x: 8.6, z: 1.2, yaw: Math.PI / 2, zone: 't02' },
+  'player@quay': { x: 0.6, z: -25.2, yaw: Math.PI, zone: 't02' },
+  townsfolk1: { x: -6.5, z: 8.5, yaw: 0.6, zone: 't02' },
+  townsfolk2: { x: 47, z: -6, yaw: -2.2, zone: 't02' },
 };
 /** the partners in the pen, each on its spot */
 export const PARTNERS = ['vulpix', 'psyduck', 'oddish', 'eevee', 'machop', 'gastly'];
@@ -218,7 +236,7 @@ export const SIGNS: Sign[] = [
 /** Which ground the walker is on: the overworld (T01, R01, R02) or the Ringbarrow (D01, behind a dark door: 07's exclusive zones).
  *  The cave is laid out in the overworld's own x / z and is never drawn with it, so every query below (heights, the walk's edge,
  *  the colliders, the place) answers for ZONE.cur. */
-export type Zone = 'over' | 'cave' | 'gym' | 'r03';
+export type Zone = 'over' | 'cave' | 'gym' | 'r03' | 't02';
 export const ZONE = { cur: 'over' as Zone };
 /** Kingpost Bridge's bar is off (S13, `gate.g1`): its deck is walkable to the R03 edge (S14) */
 export const GATE = { g1: false };
@@ -396,7 +414,7 @@ export const GYM = {
  *  to the ground; a beam's underside lets people walk beneath it) */
 export interface Plat extends Box { top: number; bot: number }
 /** the raised floors in each zone (only the gym has any) */
-export const PLATS: Record<Zone, Plat[]> = { over: [], cave: [], gym: [], r03: [] };
+export const PLATS: Record<Zone, Plat[]> = { over: [], cave: [], gym: [], r03: [], t02: [] };
 {
   const R0 = GYM.run, L = GYM.loft, lz = (L.z0 + L.z1) / 2, lhz = (L.z1 - L.z0) / 2;
   PLATS.gym.push(
@@ -586,13 +604,92 @@ function placeR03(x: number, z: number) {
 /** the tall-grass patch a point is in (R03: the gorge's patch rolls R03A, the orchards' R03B) */
 export const grassR03 = (x: number, z: number) => R03.grass.find((g) => Math.hypot(x - g.x, z - g.z) < g.r - 0.4) ?? null;
 
+// ---------------------------------------------------------------- T02 Lanternfair ----------------------------------------------------------------
+/** 03 §4.1's T02 at slice scale (Region v1, the hub, basin step 1): its own zone past R03's rise, laid round the square (x east, z
+ *  south). The Wend leaves Glassmere (the lake, north) in two arms that run south either side of the town's island; the gap road comes
+ *  in from the south between them. On the island: the square, the bell tower on its north side, the Market Hall (G02) facing it from
+ *  the east, the old grain market (the post-game Corn Exchange's shell) from the west, the lantern quay along the lake. Over the west
+ *  arm: the Warden post (B2.0) and the Centre; over the east arm: the Mart and the lanes. Three footbridges. Everything walkable is at
+ *  0; the quays drop to the water at -1.2 */
+export const T02 = {
+  island: { x0: -27, x1: 29, z0: -34, z1: 62 },
+  road: { x0: -4.5, x1: 4.5, z1: 104 },
+  west: { x0: -88, x1: -37, z0: -34, z1: 34 },
+  east: { x0: 39, x1: 94, z0: -34, z1: 34 },
+  /** the Wend's two arms (centre x, half width) and the lake's shore line */
+  arms: [{ x: -32, hw: 4.4 }, { x: 34, hw: 4.4 }],
+  lakeZ: -34.6, water: -1.2,
+  /** the footbridges: over the west arm to the Centre, over the east arm to the Mart, and the east arm's quay bridge */
+  bridges: [{ x: -32, z: 18, hw: 1.7 }, { x: 34, z: 18, hw: 1.7 }, { x: 34, z: -24, hw: 1.7 }],
+  deck: 0.06,
+  /** the square, the bell tower, the Market Hall, the grain market, the lantern quay's toll stake */
+  square: { x: 1, z: 2, hx: 15, hz: 13 },
+  tower: { x: 1, z: -17, h: 6 },
+  hall: { x: 21, z: 1, hx: 5.2, hz: 8 },
+  grain: { x: -17.5, z: 1, hx: 4.6, hz: 7 },
+  stake: { x: 1.2, z: -31.6 },
+  /** the Warden post, the Centre, the Mart (footprints; their doors face the arm) */
+  post: { x: -59, z: -11, hx: 4.6, hz: 4 },
+  centre: { x: -59, z: 20.5, hx: 5.2, hz: 4.6 },
+  mart: { x: 61, z: 20, hx: 4.6, hz: 4 },
+  board: { x: -50.2, z: -2.6 },
+  /** the south gate (walking on south leaves for R03) */
+  exitZ: 101,
+};
+const inT02Bridge = (x: number, z: number) => T02.bridges.some((b) => Math.abs(z - b.z) <= b.hw && Math.abs(x - b.x) <= 6.2);
+/** signed distance to Lanternfair's walk: the island, the gap road, the two banks, the bridges */
+export function sdT02(x: number, z: number) {
+  const I = T02.island, W = T02.west, E = T02.east, Rd = T02.road;
+  let d = sdBox(x, z, (I.x0 + I.x1) / 2, (I.z0 + I.z1) / 2, (I.x1 - I.x0) / 2, (I.z1 - I.z0) / 2);
+  d = Math.min(d, sdBox(x, z, (Rd.x0 + Rd.x1) / 2, (I.z1 + Rd.z1) / 2, (Rd.x1 - Rd.x0) / 2, (Rd.z1 - I.z1) / 2 + 1));
+  d = Math.min(d, sdBox(x, z, (W.x0 + W.x1) / 2, (W.z0 + W.z1) / 2, (W.x1 - W.x0) / 2, (W.z1 - W.z0) / 2));
+  d = Math.min(d, sdBox(x, z, (E.x0 + E.x1) / 2, (E.z0 + E.z1) / 2, (E.x1 - E.x0) / 2, (E.z1 - E.z0) / 2));
+  for (const b of T02.bridges) d = Math.min(d, sdBox(x, z, b.x, b.z, 6.2, b.hw - 0.25));
+  return d;
+}
+/** the water's reach: the lake north of the shore, the arms between the island and the banks */
+export function t02Wet(x: number, z: number) {
+  if (z < T02.lakeZ) return true;
+  return T02.arms.some((a) => Math.abs(x - a.x) < a.hw) && z < 112;
+}
+/** Lanternfair's ground: level where people walk, the quays dropping to the bed under the water, hills rising behind the banks */
+export function heightT02(x: number, z: number) {
+  const d = sdT02(x, z);
+  if (inT02Bridge(x, z) && T02.arms.some((a) => Math.abs(x - a.x) < a.hw + 0.4)) return T02.water - 1.4;
+  if (t02Wet(x, z) && d > 0.05) {
+    // the bed: deep off the quays, the lake shelving away north
+    return T02.water - 1.4 - smooth(-36, -80, z) * 2;
+  }
+  let h = vnoise(x * 0.08, z * 0.08) * 0.06 * smooth(0.3, -2, d);
+  const out = Math.max(0, d);
+  // the banks rise to hills (the Ringwall's inner slopes) away from the walk, never toward the lake
+  h += smooth(1.5, 34, out) * (9 + 7 * fbm2(x * 0.02, z * 0.02)) * smooth(-40, -18, z) + smooth(0.3, 4, out) * fbm2(x * 0.15, z * 0.15) * 0.6;
+  return h;
+}
+/** where feet stand in Lanternfair: the ground, or a footbridge's deck */
+function standT02(x: number, z: number) {
+  if (!inT02Bridge(x, z)) return heightT02(x, z);
+  const a = T02.arms.reduce((p, q) => (Math.abs(x - q.x) < Math.abs(x - p.x) ? q : p));
+  return Math.max(t02Deck(x - a.x), heightT02(x, z));
+}
+/** a footbridge's deck height at dx from its arm's middle (a low hump) */
+export const t02Deck = (dx: number) => T02.deck + 0.3 * Math.cos(Math.min(1, Math.abs(dx) / 6.2) * Math.PI / 2);
+/** Lanternfair's places, for the HUD's pennant */
+function placeT02(x: number, z: number) {
+  if (x < -37) return { id: 'T02', name: z < 6 ? 'Lanternfair Warden Post' : 'Lanternfair Centre' };
+  if (x > 39) return { id: 'T02', name: 'Mart Lane' };
+  if (z < -25) return { id: 'T02', name: 'The Lantern Quay' };
+  if (z > 30) return { id: 'T02', name: 'Gap Road' };
+  return { id: 'T02', name: 'Lanternfair' };
+}
+
 /** the lid over the camera in the walker's zone (FollowCam's tight boom) */
 export function ceilAt(x: number, z: number) { return ZONE.cur === 'gym' ? ceilGym(x, z) : ZONE.cur === 'cave' ? ceilCave(x, z) : ZONE.cur === 'over' && GATE.g1 && onBridge(x, z) ? 3.4 : ZONE.cur === 'r03' && z > 137 && x < -1.5 ? 3.4 : 900; }
 
 /** signed distance (m) to the walkable ground of the zone the walker is in: negative inside */
-export function sdWalk(x: number, z: number) { return ZONE.cur === 'cave' ? sdCave(x, z) : ZONE.cur === 'gym' ? sdGym(x, z) : ZONE.cur === 'r03' ? sdR03(x, z) : sdWalkOver(x, z); }
+export function sdWalk(x: number, z: number) { return ZONE.cur === 'cave' ? sdCave(x, z) : ZONE.cur === 'gym' ? sdGym(x, z) : ZONE.cur === 'r03' ? sdR03(x, z) : ZONE.cur === 't02' ? sdT02(x, z) : sdWalkOver(x, z); }
 /** the ground's height (m) at (x, z), in the walker's zone */
-export function heightAt(x: number, z: number) { return ZONE.cur === 'cave' ? heightCave(x, z) : ZONE.cur === 'gym' ? heightGym(x, z) : ZONE.cur === 'r03' ? heightR03(x, z) : heightOver(x, z); }
+export function heightAt(x: number, z: number) { return ZONE.cur === 'cave' ? heightCave(x, z) : ZONE.cur === 'gym' ? heightGym(x, z) : ZONE.cur === 'r03' ? heightR03(x, z) : ZONE.cur === 't02' ? heightT02(x, z) : heightOver(x, z); }
 
 // ---------------------------------------------------------------- shapes ----------------------------------------------------------------
 /** signed distance (m) to the overworld's walkable ground: negative inside */
@@ -666,6 +763,7 @@ export function standY(x: number, z: number) {
   if (ZONE.cur === 'cave') return heightCave(x, z);
   if (ZONE.cur === 'gym') return heightGym(x, z);
   if (ZONE.cur === 'r03') return heightR03(x, z);
+  if (ZONE.cur === 't02') return standT02(x, z);
   if (GATE.g1 && onBridge(x, z)) return Math.max(BRIDGE_DECK, heightOver(x, z));
   if (x >= JETTY.x0 - 0.2 && x <= JETTY.x1 && z >= JETTY.z0 - 0.2 && z <= JETTY.z1 + 0.2) return Math.max(DECK_Y, heightAt(x, z));
   return heightAt(x, z);
@@ -674,7 +772,7 @@ export function standY(x: number, z: number) {
 // ---------------------------------------------------------------- colliders ----------------------------------------------------------------
 /** what blocks a walker besides the walk's edge, per zone: building footprints, fences, rocks, trunks, the cave's pillars (people
  *  are added live) */
-export const SOLIDS: Record<Zone, { c: Circle[]; b: Box[] }> = { over: { c: [], b: [] }, cave: { c: [], b: [] }, gym: { c: [], b: [] }, r03: { c: [], b: [] } };
+export const SOLIDS: Record<Zone, { c: Circle[]; b: Box[] }> = { over: { c: [], b: [] }, cave: { c: [], b: [] }, gym: { c: [], b: [] }, r03: { c: [], b: [] }, t02: { c: [], b: [] } };
 /** world.ts and cave.ts register each footprint once they know the model's size (into the zone they build) */
 export function addSolid(c: Circle, zone: Zone = 'over') { SOLIDS[zone].c.push(c); }
 export function addBox(b: Box, zone: Zone = 'over') { SOLIDS[zone].b.push(b); }
@@ -743,6 +841,7 @@ export function placeAt(x: number, z: number) {
     return n.d < 0 && z > GYM.baleZ ? { id: 'G01', name: 'The Pens' } : { id: 'G01', name: 'Stampede Yard' };
   }
   if (ZONE.cur === 'r03') return placeR03(x, z);
+  if (ZONE.cur === 't02') return placeT02(x, z);
   if (GATE.g1 && onBridge(x, z)) return { id: 'R01', name: 'Kingpost Bridge' };
   if (z > TOWN.z0 - 2) return { id: 'T01', name: 'Brambleford' };
   if (Math.hypot(x - RING.x, z - RING.z) < RING.r + 8) return { id: 'R02', name: 'The Old Ring' };

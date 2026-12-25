@@ -231,6 +231,14 @@ TRAINERS.push(
   { id: 'r03.pick.corin', cls: 'Picker', name: 'Corin', who: 'corin', tier: 'easy', team: [['oddish', 15], ['eevee', 16]], pay: 'local', sight: { ...SIGHT, scan: [-2.6, -1.2, 2.6] },
     lines: { say: 'Up the ladder all morning, and now a walker. Right. One battle, then back to the trees.', lose: 'Down off the ladder for that? Worth it.', after: 'From the rise you can see the whole basin. Lanternfair\u2019s bell tower, and the lake beyond.' } },
 );
+/** T02's claim C02 (04 §2.4): Breck's toll on the lantern quay, two Stakers, aces wild(1)[1] + 2 = 17, normal tier; talk-to-start (no
+ *  sight: they hold the quay), Dunn first, Breck second. `skilled` purses (Stakehold pay) */
+TRAINERS.push(
+  { id: 't02.staker.dunn', cls: 'Staker', name: 'Dunn', who: 'dunn', tier: 'normal', team: [['zubat', 15], ['geodude', 17]], pay: 'skilled',
+    lines: { say: 'Toll\u2019s staked, walker. A claim\u2019s a claim: a battle says who keeps it. You\u2019re welcome to try.', lose: 'Right. That\u2019s the toll\u2019s first stake answered. Breck holds the other.', after: 'Breck reads claims like other folk read the weather. Don\u2019t let him talk you dizzy.' } },
+  { id: 't02.staker.breck', cls: 'Staker', name: 'Breck', who: 'breck', tier: 'normal', team: [['meowth', 15], ['machop', 17]], pay: 'skilled',
+    lines: { say: 'Staker Breck, by order of the Stakehold! The quay\u2019s toll is claimed, posted and proper. Read it and weep. Or battle.', lose: 'Answered, fair and square. I\u2019ll take the stake down myself. Claims are claims.', after: 'No hard feelings, walker. I like a quay with lanterns on it too.' } },
+);
 export const trainer = (id: string) => TRAINERS.find((t) => t.id === id)!;
 /** 08 §10.2's Old Wend: R03's named elder, a Slowpoke asleep by the Gorge Falls' pool, normal at 1 badge (05 K6), body x1.3; catchable
  *  at its rate; the bounty a King's Rock. Woken, it is a fight like any wild one (no fleeing it). 08's level (CAPS[1] - 3 + d 1 = 17)

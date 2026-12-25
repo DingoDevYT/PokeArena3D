@@ -15,6 +15,7 @@ import { segDist3 } from '../battle/arenas/kit';
 import { buildGym, type GymWorld } from './gym';
 import { barnArena, registerBarn } from './arena-barn';
 import { buildR03, SIGNS3, TOWN3, type R03World } from './r03';
+import { buildT02, SIGNS2, type T02World } from './t02';
 import * as M from './map';
 import * as S from './story';
 import { speciesById } from '../engine/models';
@@ -101,7 +102,7 @@ export class Slice {
   steps = 0;
   money = S.START_MONEY;
   bag: Partial<Record<ItemId, number>> = {};
-  lastHeal: 'centre' | 'bothy' = 'centre';
+  lastHeal: 'centre' | 'bothy' | 't02' = 'centre';
   emotes: Emote[] = [];
   place = '';
   prompt: Talkable | null = null;
@@ -175,7 +176,7 @@ export class Slice {
     w.view.show(this.scene);
     this.player = new Person(savedLook(), this.root, 'you');
     // (R03's people come with R03's world, the first time its seam is crossed)
-    for (const id of Object.keys(S.CAST)) if (!R03_CAST.includes(id)) this.addPerson(id);
+    for (const id of Object.keys(S.CAST)) if (!R03_CAST.includes(id) && !T02_CAST.includes(id)) this.addPerson(id);
     this.pen = M.PARTNERS.map((id, i) => { const s = M.partnerSpot(i); return new Mon(id, this.root).at(s.x, s.z, s.yaw); });
     this.slowbro = new Mon('slowbro', this.root).at(M.SPOTS.slowbro.x, M.SPOTS.slowbro.z, M.SPOTS.slowbro.yaw);
     this.slowbro.pose = 'Sleep';
@@ -241,11 +242,15 @@ export class Slice {
     switch (id) {
       // S09: once the barrow is open and until it is reported, Tamsin waits outside the mouth nearer the walker: the barrow door
       // while they are on the Spur or the barrow's upper floor, else the grotto on Wend Meadows (04 §4.2's at rule)
-      case 'tamsin': return f.partner && !ring ? 'tamsin@ring' : f.d01open && !f.d01done ? (this.nearBarrow() ? 'tamsin@barrow' : 'tamsin@grotto') : 'tamsin';
-      case 'juno': return f.partner && !ring ? 'juno@ring' : null;
+      // after S13 she takes her new post in Lanternfair (04 B2.0: "Tamsin, now posted here")
+      case 'tamsin': return f.gate1 ? 'tamsin@t02' : f.partner && !ring ? 'tamsin@ring' : f.d01open && !f.d01done ? (this.nearBarrow() ? 'tamsin@barrow' : 'tamsin@grotto') : 'tamsin';
+      // ...and Juno went ahead to Lanternfair (S13's note): on the Market Hall's steps until she has spoken there
+      case 'juno': return f.partner && !ring ? 'juno@ring' : f.gate1 && !f['t02.juno'] ? 'juno@t02' : null;
       // Wynn followed the Stakers into the barrow (S06) and is cornered in the Lintel Hall until S08 frees him
       case 'wynn': return !f.partner ? 'wynn' : !ring ? 'wynn@ring' : !f.cut ? 'wynn@hall' : null;
-      case 'breck': return null;
+      // Breck and Dunn hold the lantern quay's toll (C02) from gate.g1 until it is answered
+      case 'breck': return f.gate1 && f['cl.c02'] !== 2 ? 'breck@t02' : null;
+      case 'dunn': return f.gate1 && f['cl.c02'] !== 2 ? 'dunn' : null;
       // Hob waits at his barn's door until the First Ring, at the keeper's gate in the paddock until his mark is won, then outside again
       case 'hob': return f.ring && !this.badges.includes('g01') ? 'hob@gym' : 'hob';
       // Wynn's mother on the jetty once he has gone (S13); the Warden runner only in S13's cutscene
@@ -338,15 +343,15 @@ export class Slice {
     this.mode = 'world';
     this.place = '';
     this.busy = true;
-    const zone: M.Zone = s.zone === 'cave' || s.zone === 'gym' || s.zone === 'r03' ? s.zone : 'over';
-    const ready = zone === 'cave' ? this.ensureCave() : zone === 'gym' ? this.ensureGym() : zone === 'r03' ? this.ensureR03() : Promise.resolve();
+    const zone: M.Zone = s.zone === 'cave' || s.zone === 'gym' || s.zone === 'r03' || s.zone === 't02' ? s.zone : 'over';
+    const ready = zone === 'cave' ? this.ensureCave() : zone === 'gym' ? this.ensureGym() : zone === 'r03' ? this.ensureR03() : zone === 't02' ? this.ensureT02() : Promise.resolve();
     return ready.then(() => undefined).then(async () => {
       this.setZone(zone);
       this.resetWorld();
       const p = M.moveWalker({ x: s.pos.x, z: s.pos.z }, 0, 0, 0.4);
       this.player.at(p.x, p.z, s.pos.yaw); this.player.zone = zone; this.cam.behind(s.pos.yaw); this.feet();
       this.follower.warp(p.x - Math.sin(s.pos.yaw) * 2, p.z - Math.cos(s.pos.yaw) * 2, zone);
-      if (zone !== 'over') { this.tickActors(0); this.cam.update(0, p.x, M.standY(p.x, p.z), p.z, null); await (zone === 'cave' ? this.warmCave() : zone === 'r03' ? this.warmR03() : this.warmGym()); }
+      if (zone !== 'over') { this.tickActors(0); this.cam.update(0, p.x, M.standY(p.x, p.z), p.z, null); await (zone === 'cave' ? this.warmCave() : zone === 'r03' ? this.warmR03() : zone === 't02' ? this.warmT02() : this.warmGym()); }
       this.busy = false;
     });
   }
@@ -384,7 +389,7 @@ export class Slice {
   /** the save the title offers to continue (null: none) */
   saveInfo() {
     const s = S.readSave(); if (!s) return null;
-    const was = M.ZONE.cur; M.ZONE.cur = s.zone === 'cave' || s.zone === 'gym' || s.zone === 'r03' ? s.zone : 'over';
+    const was = M.ZONE.cur; M.ZONE.cur = s.zone === 'cave' || s.zone === 'gym' || s.zone === 'r03' || s.zone === 't02' ? s.zone : 'over';
     const place = M.placeAt(s.pos.x, s.pos.z).name; M.ZONE.cur = was;
     return { name: s.name, t: s.t, place, money: s.money ?? S.START_MONEY, party: s.party.map((p) => ({ species: p.species, level: p.level })) };
   }
@@ -488,14 +493,14 @@ export class Slice {
   /** the zone's 3D world: shown in this scene, the other taken out (the shared light rig takes this one's values) */
   private setZone(z: M.Zone) {
     M.ZONE.cur = z; this.zone = z; this.cam.tight = z !== 'over'; this.cam.jump();
-    const views = { over: this.world?.view, cave: this.cave?.view, gym: this.gym?.view, r03: this.r03?.view };
-    for (const k of ['over', 'cave', 'gym', 'r03'] as const) if (k !== z) views[k]?.hide();
+    const views = { over: this.world?.view, cave: this.cave?.view, gym: this.gym?.view, r03: this.r03?.view, t02: this.t02?.view };
+    for (const k of ['over', 'cave', 'gym', 'r03', 't02'] as const) if (k !== z) views[k]?.hide();
     views[z]?.show(this.scene);
     this.cones?.hideAll(); this.caveAcc = 0; this.grassAcc = 0; this.place = '';
     for (const w of [...this.wilds]) this.despawnWild(w);
     if (z !== 'gym') for (let k = 0; k < 3; k++) this.gym?.dust(k, 0, 0, 0, 0);
   }
-  private get here() { return this.zone === 'cave' && this.cave ? this.cave : this.zone === 'gym' && this.gym ? this.gym : this.zone === 'r03' && this.r03 ? this.r03 : this.world; }
+  private get here() { return this.zone === 'cave' && this.cave ? this.cave : this.zone === 'gym' && this.gym ? this.gym : this.zone === 'r03' && this.r03 ? this.r03 : this.zone === 't02' && this.t02 ? this.t02 : this.world; }
   /** G01's world, built the first time its door is walked through (behind the black), then kept */
   private ensureGym() {
     return (this.gymP ??= buildGym().then((g) => { this.gym = g; return g; }, (e) => { this.gymP = undefined; throw e; }));
@@ -606,7 +611,7 @@ export class Slice {
     F.play('command', true);
     await this.say('ffion', 'Hold up, walker. Warden Ffion Rees, Wardens\u2019 Gap. Tamsin\u2019s runner came through at dawn: you\u2019ll be the Pell walker.');
     await this.say('ffion', 'Keeper\u2019s mark, rung at the Old Ring. Gap Log, entry one: walker through, all in order. Noted.');
-    await this.say('ffion', 'Lanternfair\u2019s over the orchards and down the rise. Report to the Warden post there. Tamsin\u2019s to be posted down there after the fair.');
+    await this.say('ffion', 'Lanternfair\u2019s over the orchards and down the rise. Report to the Warden post there. Tamsin went down this morning: it\u2019s her post now.');
     if (this.hurt()) { await this.say('ffion', 'And you\u2019ve been in the long grass. Hold still. Warden\u2019s kit.'); await this.heal(this.lastHeal); }
     this.save();
   }
@@ -677,6 +682,235 @@ export class Slice {
     return out;
   }
 
+  // ------------------------------------------------------------------ T02 Lanternfair (03 §4.1; Region v1's hub) ------------------------------------------------------------------
+  t02?: T02World;
+  private t02P?: Promise<T02World>;
+  private t02Warm = false;
+  /** T02's world and people, built the first time R03's rise is walked down (behind the black), then kept */
+  private ensureT02() {
+    return (this.t02P ??= buildT02().then(async (t) => {
+      this.t02 = t;
+      const fresh = T02_CAST.filter((id) => !this.people[id]).map((id) => this.addPerson(id));
+      await Promise.all(fresh.map((p) => p.load().catch(() => null)));
+      for (const p of fresh) { p.fade(0.5); p.fade(1); }
+      t.stake(this.flags['cl.c02'] !== 2);
+      this.placeAll();
+      return t;
+    }, (e) => { this.t02P = undefined; throw e; }));
+  }
+  private async warmT02() {
+    if (this.t02Warm) return;
+    this.t02Warm = true;
+    // (the float's lanterns compile with the rest: shown for the compile, hidden again)
+    this.t02?.float(true);
+    try { await this.R.renderer.compileAsync(this.scene, this.cam.cam); } catch { /* compiles on first draw */ }
+    this.t02?.float(false);
+  }
+  /** down R03's rise into Lanternfair by the gap road (a dark door, 0.4 s each way) */
+  private async enterT02() {
+    await ui().fade(1, 0.4);
+    try { await this.ensureT02(); } catch (e) { console.error('[adventure] t02', e); await ui().fade(0, 0.4); ui().toast('Lanternfair could not be built'); this.arrive('r03@end'); return; }
+    this.setZone('t02');
+    this.arrive('t02@south');
+    await this.warmT02();
+    await sleep(0.15);
+    await ui().fade(0, 0.5);
+    if (!this.flags.t02in) {
+      this.flags.t02in = true;
+      this.place = 'Lanternfair';
+      ui().banner('Lanternfair', 'The hub, where the four gap roads meet');
+      await sleep(1.2);
+      await this.say(null, 'Lanternfair: roofs round a bell tower, the Wend running either side of the town in two arms, and paper lanterns strung over every street.');
+      if (!this.flags['b2.board']) await this.say(null, 'The Warden post is over the west arm. Tamsin will be waiting.');
+    }
+    this.save();
+  }
+  private async exitT02() {
+    await ui().fade(1, 0.4);
+    this.setZone('r03');
+    this.arrive('r03@end');
+    await sleep(0.15);
+    await ui().fade(0, 0.5);
+    this.save();
+  }
+  /** T02's walk each frame: the south gate, B2.0, Juno's word on the Market Hall's steps */
+  private t02Tick(roam: boolean, ready: boolean) {
+    const P = this.player;
+    if (this.busy || !roam) return;
+    if (P.z > M.T02.exitZ) { void this.run(() => this.exitT02()); return; }
+    const T = this.people.tamsin, J = this.people.juno;
+    if (!this.flags['b2.board'] && T && !T.hidden && T.zone === 't02' && Math.hypot(P.x - T.x, P.z - T.z) < 9) { void this.run(() => this.claimsBrief()); return; }
+    if (ready && !this.flags['t02.juno'] && J && !J.hidden && J.zone === 't02' && Math.hypot(P.x - J.x, P.z - J.z) < 8) void this.run(() => this.junoWaits());
+  }
+  /** 04 B2.0: Tamsin at her new post, the Claim Board: what a claim is (4 boxes); act 2 begins */
+  private async claimsBrief() {
+    this.flags['b2.board'] = true;
+    const T = this.people.tamsin, s = M.SPOTS['player@tamsin'];
+    this.emote(() => T.head(new Vector3()), '!', false);
+    await sleep(0.4);
+    await this.walkTo(this.player, s.x, s.z, 3.2);
+    this.face('tamsin');
+    T.play('command', true);
+    await this.say('tamsin', 'There you are. Warden Orrell, Lanternfair post, as of this morning. Ring Log, entry five: the Pell walker reports. Noted.');
+    const B = M.T02.board;
+    this.cam.frame(new Vector3(B.x + 5.5, 2.6, B.z + 3.2), new Vector3(B.x, 1.5, B.z));
+    await this.say('tamsin', 'That\u2019s the Claim Board. The Stakehold has a new trick: they stake a thing, a toll, a door, a yard, and post a claim on it. By old ring law, a claim stands until somebody answers it.');
+    await this.say('tamsin', 'Answering means a battle. Two Stakers guard each claim. Beat them both and the stake comes down. Lose, and the claim stands another day.');
+    await this.say('tamsin', 'Wardens can\u2019t answer claims. We log them. But a walker with a keeper\u2019s mark can. Every town on the ring roads has one posted. Ours is on the lantern quay.');
+    this.cam.talk(null);
+    await this.say('tamsin', 'Breck\u2019s put a toll on the quay where the lanterns are set. Nobody\u2019s floated a lantern in a week. If you\u2019re minded to answer it, that\u2019s where they are.');
+    this.flags.act = 2;
+    this.save();
+    ui().toast('Saved', true);
+  }
+  /** the Claim Board: every live claim (04 §2.4), from the flags */
+  private readBoard() {
+    const c02 = this.flags['cl.c02'] === 2;
+    const rows = [
+      `<k>C02 Lanternfair</k>: a toll on the lantern quay. ${c02 ? 'ANSWERED by the Pell walker.' : 'Staked by Breck. Unanswered.'}`,
+      '<k>C03 Hollowbough</k>: the sawpit and the woodwright\u2019s shears. Staked.',
+      '<k>C04 Gullwharf</k>: a tithe at the fish market\u2019s weigh-beam. Staked.',
+      'C05 Cairnfell, C07 Rimewell, C08 Kilnridge: posted, the roads not yet open to you.',
+    ];
+    return this.say(null, 'THE CLAIM BOARD. Claims posted under ring law, kept by the Wardens.\n' + rows.join('\n'));
+  }
+  private async talkTamsinT02() {
+    this.face('tamsin');
+    if (this.flags['cl.c02'] === 2) await this.say('tamsin', 'Ring Log, entry six: the quay toll answered. Lanterns on the water again. I\u2019ve never been so glad to write something down.');
+    else await this.say('tamsin', 'The quay toll\u2019s on the board. Breck and Dunn, on the lantern quay north of the square. Two battles; heal at the Centre first.');
+    if (this.hurt()) { await this.say('tamsin', 'Hold still. Warden\u2019s kit.'); await this.heal(this.lastHeal); }
+  }
+  /** Juno on the Market Hall's steps (S13's note: "Gone ahead to Lanternfair"): no battle at one mark; she goes west (rival 2's site) */
+  private async junoWaits() {
+    this.flags['t02.juno'] = true;
+    const J = this.people.juno, s = M.SPOTS['player@juno'];
+    this.emote(() => J.head(new Vector3()), '!', false);
+    await sleep(0.4);
+    await this.walkTo(this.player, s.x, s.z, 3.2);
+    this.face('juno');
+    await this.say('juno', 'Took you long enough. I\u2019ve been here since the market opened.');
+    await this.say('juno', 'The Market Hall\u2019s keeper, Nell Wickham, isn\u2019t taking challengers. Her hall\u2019s lamps are low, she says, whatever that means.');
+    J.play('yes', true);
+    await this.say('juno', 'So I\u2019m going west, over the Saddle Stone. Win another mark, Pell, and I\u2019ll be waiting there. Then we settle one-nil.');
+    this.cam.talk(null);
+    await this.walkTo(J, 6, 6, 4.2);
+    await this.walkTo(J, -24, 8, 5.5);
+    await this.fadeOut(J, 0.5);
+    J.hidden = true;
+    this.save();
+  }
+  /** C02: the lantern quay's toll. Dunn first, then Breck (04 §2.4: two Stakers, normal); both beaten -> the stake down, the float */
+  private async talkStaker(id: 'dunn' | 'breck') {
+    const t = S.trainer(id === 'dunn' ? 't02.staker.dunn' : 't02.staker.breck');
+    this.face(t.who);
+    if (!this.flags['b2.board']) { await this.say(t.who, id === 'breck' ? 'Toll\u2019s posted, walker. If you don\u2019t know what a claim is, ask a Warden. The post\u2019s over the west arm.' : 'Read the Claim Board first. Then come and argue.'); return; }
+    if (this.flags['beat.' + t.id]) { await this.say(t.who, t.lines.after); return; }
+    if (id === 'breck' && !this.flags['beat.t02.staker.dunn']) { await this.say('breck', 'Dunn holds the first stake. Answer that and then we\u2019ll talk.'); return; }
+    if (!this.alive()) { await this.say(t.who, 'Your partner can\u2019t stand. Claims keep. Go to the Centre.'); return; }
+    await this.say(t.who, t.lines.say);
+    const r = await this.fight('trainer', { name: `${t.cls} ${t.name}`, who: t.who, team: S.teamOf(t), tier: t.tier, music: MUSIC.trainer, trainer: t });
+    if (r !== 'win') return;
+    this.flags['beat.' + t.id] = true;
+    this.face(t.who);
+    await this.say(t.who, t.lines.lose);
+    if (id === 'breck') await this.claimAnswered();
+    this.save();
+  }
+  /** C02 answered: the stake comes down, and that evening the lanterns float (04 §2.4's reward: the lantern-float scene) */
+  private async claimAnswered() {
+    this.flags['cl.c02'] = 2;
+    const B = this.people.breck, D = this.people.dunn, P = this.player, tw = this.t02;
+    B.play('throw', true);
+    await sleep(0.8);
+    tw?.stake(false);
+    try { AUDIO.gen('hit', 0.45); } catch { /* no sound */ }
+    await this.say(null, 'Breck pulls the stake out of the quay and rolls up the toll notice. <k>The lantern quay claim is answered.</k>');
+    await Promise.all([this.walkTo(B, 30, -20, 4), this.walkTo(D, 28, -22, 4)]);
+    await Promise.all([this.fadeOut(B, 0.4), this.fadeOut(D, 0.4)]);
+    B.hidden = D.hidden = true;
+    // the float: dusk over the quay, the lanterns set on both arms and drifting south
+    await ui().fade(1, 0.8);
+    const sun = tw?.view.sun, i0 = sun?.intensity ?? 0;
+    if (sun) sun.intensity = i0 * 0.35;
+    tw?.float(true);
+    const s = M.SPOTS['player@quay']; P.at(s.x, s.z, s.yaw); this.feet();
+    this.cam.frame(new Vector3(M.T02.arms[1].x - 9, 6.5, M.T02.lakeZ + 30), new Vector3(M.T02.arms[1].x, -0.6, M.T02.lakeZ + 8));
+    await sleep(0.4);
+    await ui().fade(0, 1.2);
+    ui().banner('The Lantern Float', 'Lanternfair \u00B7 Every night, again');
+    await sleep(2.6);
+    await this.say(null, 'That evening the quay fills. One by one the lanterns go onto the water, and the Wend carries them south toward the gap.');
+    this.cam.frame(new Vector3(M.T02.arms[0].x + 8, 5.5, M.T02.lakeZ + 46), new Vector3(M.T02.arms[0].x, -0.6, M.T02.lakeZ + 24));
+    await sleep(2.4);
+    await this.say(null, 'Somebody presses a lantern into {name}\u2019s hands. <k>{partner}</k> watches it bob away on the dark water.');
+    await ui().fade(1, 0.8);
+    tw?.float(false);
+    if (sun) sun.intensity = i0;
+    this.cam.talk(null);
+    await sleep(0.3);
+    await ui().fade(0, 0.8);
+    const pay = 1000;
+    this.money += pay;
+    await this.say(null, `The stallholders pass a hat round the quay for the walker who answered the toll. {name} got <k>${num(pay)}</k>.`);
+  }
+  /** 26 Q6: Imogen Leat, Warden naturalist: the Register's first tier (3 kinds caught) pays */
+  private async talkImogen() {
+    this.face('imogen');
+    const kinds = new Set(this.party.map((p) => p.species)).size;
+    if (!this.flags['dx.claimed']) {
+      await this.say('imogen', 'Imogen Leat, Warden naturalist. I keep the Register: every kind of Pok\u00E9mon walkers bring past this post.');
+      if (kinds >= 3) {
+        this.flags['dx.claimed'] = 1;
+        this.give('pokeball', 5);
+        try { AUDIO.gen('statUp', 0.4); } catch { /* no sound */ }
+        await this.say('imogen', `${kinds} kinds in your party already! That\u2019s the Register\u2019s first tier. Here: <k>5 Pok\u00E9 Balls</k>, Warden issue.`);
+        this.save();
+        return;
+      }
+      await this.say('imogen', `Bring me three kinds and I\u2019ll pay the first tier. You have ${kinds}. The long grass on the gap road is a good start.`);
+      return;
+    }
+    await this.say('imogen', 'Every kind you catch goes in the Register. The next tier comes with the full Register. Keep looking.');
+  }
+  private async talkKeeper2() {
+    this.face('keeper2');
+    if (!this.party.length) { await this.say('keeper2', 'Welcome to the Lanternfair Centre. Come back with a partner.'); return; }
+    const k = await ui().ask(this.who('keeper2'), 'Welcome to the Lanternfair Centre. Shall I look after your Pok\u00E9mon?', ['Yes, please', 'No, thanks'], { cancel: 1 });
+    if (k !== 0) { await this.say('keeper2', 'Mind the quays after dark.'); return; }
+    await this.heal('t02');
+    this.people.keeper2.play('yes', true);
+    await this.say('keeper2', 'All fighting fit. If you black out on the ring roads, you\u2019ll wake up here now.');
+  }
+  private async talkClerk2() {
+    this.face('clerk2');
+    this.people.clerk2.play('yes', true);
+    await this.say('clerk2', this.flags.mart2 ? 'Back again? Take your time.' : 'Welcome to the Lanternfair Mart! Same prices as Brambleford, and nobody haggles here. Mostly.');
+    this.flags.mart2 = true;
+    this.cam.talk(null);
+    await ui().shop({ title: 'Lanternfair Mart' });
+    this.save();
+    ui().toast('Saved', true);
+  }
+  /** T02's talkables: its people, the board, the hall's door, the grain market, the tower, the signs */
+  private t02Talkables(out: Talkable[]) {
+    const P = this.people, person = (id: string, run: () => Promise<void>, verb = 'Talk', r = 3.2) => { const p = P[id]; if (p && !p.hidden && p.zone === 't02') out.push({ id, x: p.x, z: p.z, r, verb, label: S.CAST[id].name, run }); };
+    person('tamsin', () => (this.flags['b2.board'] ? this.talkTamsinT02() : this.claimsBrief()));
+    person('imogen', () => this.talkImogen());
+    person('keeper2', () => this.talkKeeper2(), 'Talk', 3.8);
+    person('clerk2', () => this.talkClerk2(), 'Shop', 3.8);
+    person('dunn', () => this.talkStaker('dunn'), this.flags['beat.t02.staker.dunn'] || !this.flags['b2.board'] ? 'Talk' : 'Battle');
+    person('breck', () => this.talkStaker('breck'), this.flags['beat.t02.staker.breck'] || !this.flags['beat.t02.staker.dunn'] ? 'Talk' : 'Battle');
+    person('juno', () => this.junoWaits());
+    person('townsfolk1', async () => { this.face('townsfolk1'); await this.say('townsfolk1', this.flags['cl.c02'] === 2 ? 'Lanterns on the water again! I sold forty last night. Forty!' : 'Lanterns, walker? Nobody\u2019s buying. What\u2019s the use, with a toll on the quay?'); });
+    person('townsfolk2', async () => { this.face('townsfolk2'); await this.say('townsfolk2', 'I light every lamp in town at dusk, and the bell tower tells me when. Eighty-one lamps. I counted them twice.'); });
+    const T = M.T02, B = T.board, H = T.hall, G = T.grain, Tw = T.tower;
+    out.push({ id: 'claimboard', x: B.x + 1.0, z: B.z, r: 2.4, verb: 'Read', label: 'Claim Board', run: () => this.readBoard() });
+    out.push({ id: 'hall-door', x: H.x - H.hx - 1.2, z: H.z, r: 2.6, verb: 'Look', label: 'Market Hall', run: () => this.say(null, 'MARKET HALL. Keeper: N. Wickham, Ghost type. A notice on the door: <k>\u201CLamps low. No challengers until they\u2019re lit.\u201D</k> The hall is dark inside.') });
+    out.push({ id: 'grain', x: G.x + G.hx + 0.8, z: G.z, r: 3, verb: 'Look', label: 'Grain market', run: () => this.say(null, 'The old grain market: an open hall, roped off, sacks stacked under its beams. A board says the Wardens mean to make it a battle hall one day, for Champions only.') });
+    out.push({ id: 'tower', x: Tw.x, z: Tw.z + Tw.h / 2 + 1.2, r: 2.6, verb: 'Look', label: 'Bell tower', run: async () => { try { AUDIO.cry('bronzong', 0.35); } catch { /* no sound */ } await this.say(null, 'Lanternfair\u2019s bell tower. It rings the hours for the market, and the lamplighters go out at its last stroke before dark.'); } });
+    for (const s of SIGNS2) out.push({ id: 'sign2:' + s.title, x: s.x, z: s.z, r: 2.4, verb: 'Read', label: s.title, run: () => this.say(null, s.text) });
+    return out;
+  }
   /** D01's world, built the first time a door is walked through (behind the black), then kept */
   private ensureCave() {
     return (this.caveP ??= buildCave().then(async (c) => {
@@ -1328,7 +1562,7 @@ export class Slice {
     this.people.nurse.play('yes', true);
     await this.say('nurse', 'Your Pok\u00E9mon are fighting fit. Come back any time.');
   }
-  private async heal(at: 'centre' | 'bothy') {
+  private async heal(at: 'centre' | 'bothy' | 't02') {
     await ui().fade(1, 0.35);
     for (const p of this.party) p.hp = S.maxHp(p);
     this.lastHeal = at;
@@ -1797,21 +2031,21 @@ export class Slice {
     await ui().fade(1, 0.5);
     const top = Math.max(1, ...this.party.map((p) => p.level)), loss = S.blackoutLoss(this.money, 0, top);
     this.money -= loss;
-    const bothy = this.lastHeal === 'bothy';
+    const bothy = this.lastHeal === 'bothy', lf = this.lastHeal === 't02' && !!this.t02;
     for (const p of this.party) p.hp = S.maxHp(p);
-    // out of the Ringbarrow too: the heal points are all outside
-    if (this.zone !== 'over') this.setZone('over');
+    // out of the Ringbarrow too: the heal points are all outside (Lanternfair's Centre is in its own zone)
+    if (lf) { if (this.zone !== 't02') this.setZone('t02'); } else if (this.zone !== 'over') this.setZone('over');
     this.hallHold = false;
-    this.arrive(bothy ? 'blackout@bothy' : 'blackout');
+    this.arrive(lf ? 'blackout@t02' : bothy ? 'blackout@bothy' : 'blackout');
     // the HUD's place pennant names where the walker woke, not the route they fell on (bug hunt P7)
     this.place = M.placeAt(this.player.x, this.player.z).name;
     this.save();
     await sleep(0.4);
     await ui().fade(0, 0.6);
-    this.face(bothy ? 'moray' : 'nurse');
-    await this.say(null, `{name} hurried back to ${bothy ? 'Moray\u2019s bothy' : 'the Centre'}, shielding {partner} the whole way${loss ? `, and dropped <k>${num(loss)}</k> in the scramble` : ''}.`);
+    this.face(lf ? 'keeper2' : bothy ? 'moray' : 'nurse');
+    await this.say(null, `{name} hurried back to ${bothy ? 'Moray\u2019s bothy' : lf ? 'the Lanternfair Centre' : 'the Centre'}, shielding {partner} the whole way${loss ? `, and dropped <k>${num(loss)}</k> in the scramble` : ''}.`);
     if (bothy) await this.say('moray', 'Easy. Sit down before you fall down. The stove\u2019s lit.');
-    else await this.say('nurse', 'There now, all patched up. Don\u2019t push your partner past what it can take.');
+    else await this.say(lf ? 'keeper2' : 'nurse', 'There now, all patched up. Don\u2019t push your partner past what it can take.');
   }
 
   /** everything the walker can talk to or use, this frame */
@@ -1821,6 +2055,7 @@ export class Slice {
     for (const t of S.TRAINERS) if (t.sight) person(t.who, () => this.talkTrainer(t));
     if (this.zone === 'cave') return this.caveTalkables(out);
     if (this.zone === 'r03') return this.r03Talkables(out);
+    if (this.zone === 't02') return this.t02Talkables(out);
     if (this.zone === 'gym') return this.gymTalkables(out);
     person('clerk', () => this.talkClerk(), 'Shop', 3.8);   // across the counter
     person('edda', () => this.talkEdda());
@@ -1993,9 +2228,11 @@ export class Slice {
       if (!this.busy && roam && P.z > 137 && P.x < -9.6) void this.run(() => this.exitR03());
       else if (!this.busy && ready && !this.flags['r03.ffion'] && Math.hypot(P.x - M.SPOTS.ffion.x, P.z - M.SPOTS.ffion.z) < 11) void this.run(() => this.ffionLogs());
       else if (!this.busy && roam && !this.flags.r03reveal && P.z < R3.crestZ + 5) void this.run(() => this.reveal());
-      if (P.z < R3.endZ + 4 && !this.splashed) { this.splashed = true; ui().splash('Lanternfair is the next build', 'Wardens\u2019 Gap is open \u00B7 Region v1 begins here'); }
-      else if (P.z > R3.endZ + 12) this.splashed = false;
+      // ---- down the rise's far side, the seam into T02 Lanternfair (part 6: the end banner is gone)
+      else if (!this.busy && roam && P.z < R3.endZ - 1) void this.run(() => this.enterT02());
     }
+    // ---- T02: back south to R03; B2.0 at the Warden post; Juno on the Market Hall's steps
+    if (this.zone === 't02') this.t02Tick(!!roam, !!ready);
     // ---- 12 §2.1's sight cones: each armed trainer within 30 m, in this zone; none while a script runs
     if (this.cones) {
       const list: { id: string; x: number; z: number; yaw: number; armed: boolean }[] = [];
@@ -2042,6 +2279,7 @@ export class Slice {
     if (this.zone === 'cave') { const o = this.onix; if (o && !o.hidden) out.push({ x: o.x, z: o.z, r: 1.6 }); return out; }
     if (this.zone === 'gym') return out;
     if (this.zone === 'r03') { const O = this.oldWend; if (O && !O.hidden) out.push({ x: O.x, z: O.z, r: 1.3 }); return out; }
+    if (this.zone === 't02') return out;
     for (const m of this.pen) if (m) out.push({ x: m.x, z: m.z, r: Math.max(0.4, m.model?.radius ?? 0.5) });
     if (this.slowbro) out.push({ x: this.slowbro.x, z: this.slowbro.z, r: 0.9 });
     if (this.dog) out.push({ x: this.dog.x, z: this.dog.z, r: this.flags.partner ? 1.2 : 2.6 });
@@ -2238,9 +2476,13 @@ const SUB: Record<string, string> = {
   'The Threshing Barn': 'G01 \u00B7 Hob Garrow, Normal-type Keeper', 'Stampede Yard': 'G01 \u00B7 Mind the bulls', 'The Pens': 'G01 \u00B7 The keeper\u2019s gate',
   'Wardens\u2019 Gap': 'Route 3 \u00B7 The gorge road', 'Gorge Falls': 'Wardens\u2019 Gap \u00B7 Where Old Wend sleeps', 'The Warden Post': 'Wardens\u2019 Gap \u00B7 No ring, no road',
   'Gap Orchards': 'Route 3 \u00B7 Picked by hand', 'Lanternfair Rise': 'Route 3 \u00B7 The basin below',
+  Lanternfair: 'The hub, where the four gap roads meet', 'The Lantern Quay': 'Lanternfair \u00B7 Glassmere\u2019s shore', 'Lanternfair Warden Post': 'Lanternfair \u00B7 The Claim Board',
+  'Lanternfair Centre': 'Lanternfair \u00B7 Rest for walkers', 'Mart Lane': 'Lanternfair \u00B7 The east bank', 'Gap Road': 'Lanternfair \u00B7 South to Wardens\u2019 Gap',
 };
 /** R03's people: built with its world, the first time the bridge's east end is crossed */
 const R03_CAST = ['ffion', 'abel', 'kit', 'bea', 'hazel', 'corin'];
+/** T02's own people: built with its world, the first time the rise's far side is walked down */
+const T02_CAST = ['imogen', 'keeper2', 'clerk2', 'dunn', 'townsfolk1', 'townsfolk2'];
 
 function safe<T>(f: () => T, d: T): T { try { return f() ?? d; } catch { return d; } }
 

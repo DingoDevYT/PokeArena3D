@@ -435,7 +435,7 @@ export function mergeByMaterial<T extends Group>(g: T, shadow = true): T {
 }
 
 /** recolour a farmhouse copy's roof (props.ts classifies the 'Grey' material's pieces: part 0 is the roof) */
-function roofTint(obj: Object3D, col: string) {
+export function roofTint(obj: Object3D, col: string) {
   const u = uniform(new Color(col));
   obj.traverse((o) => {
     const m = (o as Mesh).material as Material & { colorNode?: unknown; name?: string } | undefined;
@@ -546,7 +546,7 @@ function oldRing(R: World['R']) {
 
 /** The Stakehold's claim stake (04 §1.4 claimStake): a 1.1 m iron stake with a 0.30 x 0.20 m orange pennant, scaled up a little
  *  to read at the battle's size; story.ts says where it stands */
-function claimStake() {
+export function claimStake() {
   const g = new Group(); g.name = 'claim-stake';
   const iron = new MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0.6 }); iron.colorNode = hex('#3a3b40');
   const cloth = new MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, side: DoubleSide }); cloth.colorNode = hex('#e8742a');

@@ -1169,9 +1169,10 @@ function zaSideSlab(x, y, w, h, col, k = 1, fromRight = false, r) {
 }
 
 // ---- busts (prebattle §2.2): the 512² LGPE trainer busts, frameless. ZA_FACE: which way each looks ('l' / 'r', default 'l'); ZA_BUST:
-// trainers whose data sprite is somebody else's face show a silhouette until real art exists
+// trainers whose data sprite is somebody else's face show the bust of the Let's Go look they wear at the arena's edge (src/avatar
+// presets.ts; baked in bake.html?looks)
 const ZA_FACE = {};
-const ZA_BUST = { steven: null, wallace: null, zinnia: null, 'silver-hgss': null };
+const ZA_BUST = { steven: 'assets/hd/trainer/steven.webp', wallace: 'assets/hd/trainer/wallace.webp', zinnia: 'assets/hd/trainer/zinnia.webp', 'silver-hgss': 'assets/hd/trainer/silver.webp' };
 const zaBustSrc = (avatarId, sprite, trainerId) => (trainerId && trainerId in ZA_BUST) ? ZA_BUST[trainerId]
   : (avatarById(avatarId === 'me' ? profileAvatar() : avatarId || '')?.file || sprite || null);
 // a bust with its bottom-centre at (cx, by), h tall, turned to look toward 'l' | 'r'; false while it loads
@@ -1314,8 +1315,8 @@ function zaCard(x, y, w, h, on, title, sub, avatarId, monId, monId2) {
   if (im) { const sz = w * 0.74; ctx.drawImage(im, 0, 0, im.naturalWidth, im.naturalHeight, w * 0.2, h * 0.7 - sz * 0.7, sz, sz); }
   ctx.fillStyle = zaGrad('cs' + +on + k, () => { const g = ctx.createLinearGradient(0, h * 0.6, 0, h); g.addColorStop(0, 'rgba(3,16,40,0)'); g.addColorStop(1, `rgba(3,16,40,${on ? 0.7 : 0.55})`); return g; });
   ctx.fillRect(0, h * 0.6, w, h * 0.4);   // the titles' backing (front §4c)
-  const ts = Math.min(h * 0.1, w * 0.17);   // the display caps (X: the condensed splash face is gone), the soft shadow baked
-  zaTextB(title, w / 2, h * 0.84, { font: ZA.fD(ts), color: '#fff', align: 'center', track: ts * 0.06, sh:['rgba(1,22,51,0.55)', Math.min(20 * u, Math.max(6 * u, ts * 0.12)), Math.min(5 * u, Math.max(3 * u, ts * 0.04))] });
+  const ts = Math.min(h * 0.1, w * 0.17), lines = [].concat(title);   // the display caps (X: the condensed splash face is gone), the soft shadow baked; a two-line title (as the desktop cards') stacks upwards from the same baseline
+  lines.forEach((t, j) => zaTextB(t, w / 2, h * 0.84 - (lines.length - 1 - j) * ts * 1.02, { font: ZA.fD(ts), color: '#fff', align: 'center', track: ts * 0.06, sh:['rgba(1,22,51,0.55)', Math.min(20 * u, Math.max(6 * u, ts * 0.12)), Math.min(5 * u, Math.max(3 * u, ts * 0.04))] }));
   ZA.track = 3; text(sub, w / 2, h * 0.93, Math.max(10, w * 0.04), on ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.7)', 'center', null); ZA.track = 0;
   ctx.restore();
 }
@@ -1329,7 +1330,8 @@ function zaMenuCompact() {
   bgFill(); zaHeader('MAIN MENU'); const L = this.layout(), items = this.items(), st = this.st, s = L.s, now = zaUiNow();
   if (st._cn !== ZA.sceneN) { st._cn = ZA.sceneN; st._cborn = now; }
   if (!items[st.sel]) st.sel = 0;
-  const cards = [['BATTLE', 'VS A CPU TRAINER', profileAvatar(), 'charizard', 'pikachu'], ['ONLINE', 'PLAY OTHER PLAYERS', 'blue', 'lapras', 'gyarados']];
+  // the titles are the desktop cards' own two lines (CPU / BATTLES, ONLINE / BATTLES); the sub-lines stay short enough for a phone card
+  const cards = [[ZA_MENU_CARDS[0].title, 'VS A CPU TRAINER', profileAvatar(), 'charizard', 'pikachu'], [ZA_MENU_CARDS[1].title, 'PLAY OTHER PLAYERS', 'blue', 'lapras', 'gyarados']];
   // entrances: alpha with a short slide; reduced motion (ZA.calm): a 120 ms fade, no slide (VISUAL-PLAN §1.7)
   const E = (d, dur) => { const T = now - st._cborn - d; return ZA.calm ? ZA.c01(T / 120) : ZA.ease(T / dur); };
   ctx.save(); if (zaExit(st, 1)) { ctx.restore(); return; }
@@ -6745,6 +6747,29 @@ const TrainerScene = {
     return { C, u: 1, stage: { x: 8, y: top, w: sw, h: VH - top - 8 }, x0, pw, ty: top, th: 32, tf: 13, gy, cols, rows, t: 44, px: (pw + 4) / cols, py: 48, names: false,
       pgy: gy, prow: Math.max(1, Math.floor((ay - 6 - gy) / 38)), prh: 34, ppy: 38, dy, dp, dh, df: 11, dl: 40, ay, ah, aw: Math.floor(pw * 0.19) };
   },
+  /** the Body tab: its two builds as big cards across the grid's ground (no field of empty space under two small tiles), by the
+   *  tiles' rules (K1 / §2.4): the focus is the #fefefe slab with the lime chevron, the worn one a 2u white ring and the mint check,
+   *  hover focuses, a click wears. The thumbnail fills what the name and the build line leave; returns the chevron's place */
+  bodyCards(G, tiles, okM, worn, wheel) {
+    const C = G.C, u = G.u, gap = C ? 8 : 16 * u, cw = (G.pw - gap) / 2, ch = G.dy - (C ? 6 : 14 * u) - G.gy, pad = C ? 8 : 16 * u;
+    const nf = C ? 13 : 22 * u, sf = C ? 10 : 15 * u, sy = G.gy + ch - pad - sf * 0.6, ny = sy - sf * 0.75 - nf * 0.7, tb = ny - nf * 0.6 - (C ? 4 : 10 * u);
+    const th = Math.max(0, Math.min(cw - pad * 2, tb - G.gy - pad, C ? 140 : 200 * u));
+    let cur = null;
+    tiles.forEach((p, i) => {
+      if (!p) return;
+      const x = G.x0 + i * (cw + gap), y = G.gy, foc = this.zone === 'grid' && i === this.focus, ok2 = okM[i], wn = p.id === worn;
+      zaRR(x, y, cw, ch, 12 * u); ctx.fillStyle = foc ? ZA.rowOn : ok2 ? ZA.row : ZA.dis; ctx.fill();
+      const tx = x + (cw - th) / 2, ty = G.gy + pad + (tb - G.gy - pad - th) / 2, im = zaThumb(p.id);
+      if (im) { ctx.save(); zaRR(tx, ty, th, th, 10 * u); ctx.clip(); ctx.globalAlpha *= ok2 ? 1 : 0.35; ctx.drawImage(im, tx, ty, th, th); ctx.restore(); }
+      if (wn && !foc) { zaRR(x + u, y + u, cw - 2 * u, ch - 2 * u, 11 * u); ctx.lineWidth = Math.max(1.5, 2 * u); ctx.strokeStyle = '#fff'; ctx.stroke(); }
+      if (wn) { const bx = x + cw - (C ? 14 : 20 * u), by = y + (C ? 14 : 20 * u); ctx.beginPath(); ctx.arc(bx, by, Math.max(8, 12 * u), 0, 6.283); ctx.fillStyle = ZA.mint; ctx.fill(); ZI.draw(ctx, 'ph-check', bx, by, Math.max(10, 16 * u), ZA.ink); }
+      zaTxt(p.name, x + cw / 2, ny, nf, foc ? ZA.inkL : ok2 ? '#fff' : 'rgba(255,255,255,0.45)', 'center', ZA.fB, cw - pad * 2);
+      zaTxt(p.body === 'm' ? 'Chase\u2019s build' : 'Elaine\u2019s build', x + cw / 2, sy, sf, foc ? 'rgba(46,45,50,0.7)' : 'rgba(255,255,255,0.72)', 'center', ZA.fBR, cw - pad * 2);
+      if (foc) cur = { x: x + cw / 2, y: y + 6 * u };
+      hot(x, y, cw, ch, { hover: () => { this.zone = 'grid'; this.focus = i; }, click: () => { this.zone = 'grid'; this.focus = i; this.wear('body', p.id); }, wheel });
+    });
+    return cur;
+  },
   descOf() {
     if (this.msg && zaUiNow() - this.msgT < 4500) return this.msg;
     const ix = this.ix();
@@ -6813,8 +6838,8 @@ const TrainerScene = {
       // ---- the item grid: thumbnails, names under them (the description line names the focused one and its wardrobe)
       const slot = this.slot(), tiles = this.tiles(), n = tiles.length, rowsT = Math.ceil(n / G.cols), okM = this.okMap(tiles), w = this.worn(slot);
       this.scroll = clamp(this.scroll, 0, Math.max(0, rowsT - G.rows));
-      let cur = null;
-      for (let r = 0; r < G.rows; r++) for (let k = 0; k < G.cols; k++) {
+      let cur = slot === 'body' && n <= 2 ? this.bodyCards(G, tiles, okM, w, wheel) : null;
+      if (slot !== 'body' || n > 2) for (let r = 0; r < G.rows; r++) for (let k = 0; k < G.cols; k++) {
         const i = (this.scroll + r) * G.cols + k; if (i >= n) continue;
         const p = tiles[i], x = G.x0 + k * G.px, y = G.gy + r * G.py, t = G.t, worn = (p ? p.id : null) === w, foc = this.zone === 'grid' && i === this.focus, ok2 = okM[i];
         // §2.4: the focus is the #fefefe slab with the lime chevron over it (never a lime ring); what you wear is "in use": the mint ✓
@@ -7413,14 +7438,35 @@ function zaSetCredits(bx, by, bw, bh, u) {
 // your hands; a drawing of that device (x 96-856) that lights the focused row's controls and every one you hold; the list (x 888-1440,
 // ZA_CTL through zaControlRows) whose rows flash as you press; Try it, the last two actions pressed. Enter and Space no longer leave
 // (B, Esc, right-click and Backspace still go Back). Phones keep the touch rows
-// the keyboard in the drawing's units (its top-left is the panel's, the frame's (96, 120)): [code, label, x, y, w]; caps 50 tall
+// the keyboard in the drawing's units (its top-left is the panel's, the frame's (96, 120)): [code, label, x, y, w, h]. Every key a
+// binding can take is drawn, so any binding lights: a compact tenkeyless board (the F row, the main block, the nav keys and arrows) on
+// a 38u pitch (caps 34u) across the top, and the numpad as its own block on the bottom band between Try it and the mouse. A label
+// 'ph-…' is a glyph (the arrows, the numpad's Enter)
+const ZA_KB_MOUSE = [615, 306];   // the mouse's top-left
 const ZA_KB = (() => {
-  const K = [['Escape', 'ESC', 32, 28, 50]];
-  '1234567890'.split('').forEach((c, k) => K.push(['Digit' + c, c, 116 + 56 * k, 28, 50]));
-  K.push(['Tab', 'TAB', 32, 84, 78]); 'QWERTYUIOP'.split('').forEach((c, k) => K.push(['Key' + c, c, 116 + 56 * k, 84, 50]));
-  K.push(['CapsLock', '', 32, 140, 92]); 'ASDFGHJKL'.split('').forEach((c, k) => K.push(['Key' + c, c, 130 + 56 * k, 140, 50]));
-  K.push(['ShiftLeft', 'SHIFT', 32, 196, 120]); 'ZXCVBNM'.split('').forEach((c, k) => K.push(['Key' + c, c, 158 + 56 * k, 196, 50]));
-  K.push(['ControlLeft', 'CTRL', 32, 252, 64], ['AltLeft', '', 104, 252, 60], ['Space', 'SPACE', 172, 252, 330]);
+  const P = 38, X0 = 32, Y0 = 32, K = [], ry = r => Y0 + (r ? (r + 0.3) * P : 0);
+  const row = (r, x, keys) => { for (const [code, lab, w = 1] of keys) { if (code) K.push([code, lab, X0 + x * P, ry(r), w * P - 4, P - 4]); x += w; } };
+  const L = (s, pre) => s.split('').map(c => [pre + c, c]);
+  row(0, 0, [['Escape', 'ESC']]);
+  for (const [x, f] of [[2, 1], [6.5, 5], [11, 9]]) row(0, x, [0, 1, 2, 3].map(i => ['F' + (f + i), 'F' + (f + i)]));
+  row(1, 0, [['Backquote', '`'], ...L('1234567890', 'Digit'), ['Minus', '-'], ['Equal', '='], ['Backspace', 'BKSP', 2]]);
+  row(2, 0, [['Tab', 'TAB', 1.5], ...L('QWERTYUIOP', 'Key'), ['BracketLeft', '['], ['BracketRight', ']'], ['Backslash', '\\', 1.5]]);
+  row(3, 0, [['CapsLock', 'CAPS', 1.75], ...L('ASDFGHJKL', 'Key'), ['Semicolon', ';'], ['Quote', '\''], ['Enter', 'ENTER', 2.25]]);
+  row(4, 0, [['ShiftLeft', 'SHIFT', 2.25], ...L('ZXCVBNM', 'Key'), ['Comma', ','], ['Period', '.'], ['Slash', '/'], ['ShiftRight', 'SHIFT', 2.75]]);
+  row(5, 0, [['ControlLeft', 'CTRL', 1.5], ['MetaLeft', '', 1.25], ['AltLeft', 'ALT', 1.25], ['Space', 'SPACE', 6.5], ['AltRight', 'ALT', 1.5], ['ContextMenu', '', 1.5], ['ControlRight', 'CTRL', 1.5]]);
+  row(0, 15.4, [['PrintScreen', ''], ['ScrollLock', 'SCRL'], ['Pause', 'BRK']]);
+  row(1, 15.4, [['Insert', 'INS'], ['Home', 'HOME'], ['PageUp', 'PGUP']]);
+  row(2, 15.4, [['Delete', 'DEL'], ['End', 'END'], ['PageDown', 'PGDN']]);
+  row(4, 16.4, [['ArrowUp', 'ph-arrow-up']]);
+  row(5, 15.4, [['ArrowLeft', 'ph-arrow-left'], ['ArrowDown', 'ph-arrow-down'], ['ArrowRight', 'ph-arrow-right']]);
+  // the numpad: 4 x 5 keys, centred on the mouse's height, 36u left of it
+  const NX = ZA_KB_MOUSE[0] - 36 - 4 * P + 4, NY = ZA_KB_MOUSE[1] + (220 - (5 * P - 4)) / 2;
+  const np = (c, r, code, lab, w = 1, h = 1) => K.push([code, lab, NX + c * P, NY + r * P, w * P - 4, h * P - 4]);
+  np(0, 0, 'NumLock', 'NUM'); np(1, 0, 'NumpadDivide', '/'); np(2, 0, 'NumpadMultiply', '*'); np(3, 0, 'NumpadSubtract', '-');
+  [7, 8, 9].forEach((d, i) => np(i, 1, 'Numpad' + d, '' + d)); np(3, 1, 'NumpadAdd', '+', 1, 2);
+  [4, 5, 6].forEach((d, i) => np(i, 2, 'Numpad' + d, '' + d));
+  [1, 2, 3].forEach((d, i) => np(i, 3, 'Numpad' + d, '' + d)); np(3, 3, 'NumpadEnter', 'ph-arrow-elbow-down-left', 1, 2);
+  np(0, 4, 'Numpad0', '0', 2); np(2, 4, 'NumpadDecimal', '.');
   return K;
 })();
 // rows whose glyphs are alternatives (·) or held together (+); the rest read as one set (W A S D, 1-6)
@@ -7449,24 +7495,27 @@ function zaCtlTab(st, k) { if (st.tab === k) return; st._tabD = k > st.tab ? 1 :
 // a key cap of the drawing. s: 0 a ghost (not used by the game: an outline, no label, so the block still reads as a keyboard), 1 used,
 // 2 lit (the focused row's: the accent, lifted 2u), 3 held (the accent, pushed down onto its lip)
 function zaKCap(x, y, w, h, label, s, k) {
-  const r = 8 * k;
+  const c = Math.min(h, 34 * k), r = 6 * k;   // c: a one-row cap's height (the numpad's + and Enter are two rows tall)
   if (!s) { zaRR(x + 0.75 * k, y + 0.75 * k, w - 1.5 * k, h - 1.5 * k, r); ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.stroke(); return; }
-  const lip = 5 * k, on = s >= 2, dy = s === 3 ? 2 * k : s === 2 ? -2 * k : 0;
+  const lip = 4 * k, on = s >= 2, dy = s === 3 ? 2 * k : s === 2 ? -2 * k : 0;
   zaRR(x, y + lip, w, h - lip, r); ctx.fillStyle = on ? '#0b8fae' : '#2a6fb4'; ctx.fill();
   zaRR(x, y + dy, w, h - lip, r); ctx.fillStyle = on ? ZA.accent : '#f0f8ff'; ctx.fill();
-  if (label) { ctx.save(); ctx.font = ZA.fB(Math.min(18 * k, (w - 10 * k) / Math.max(1, label.length * 0.66))); ctx.letterSpacing = '0px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = ZA.ink; ctx.fillText(label, x + w / 2, y + dy + (h - lip) / 2 + k); ctx.restore(); }
+  if (label && label.startsWith('ph-')) ZI.draw(ctx, label, x + w / 2, y + dy + (h - lip) / 2, c * 0.46, ZA.ink);
+  else if (label) { ctx.save(); ctx.font = ZA.fB(Math.min(c * 0.4, (w - 8 * k) / Math.max(1, label.length * 0.64))); ctx.letterSpacing = '0px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = ZA.ink; ctx.fillText(label, x + w / 2, y + dy + (h - lip) / 2 + k); ctx.restore(); }
 }
 // the keyboard and the mouse at (ox, oy), k px a unit. lit / held: sets of targets. wave(x): the entrance 0..1 of a part at x (null: none)
 function zaCtlKbd(ox, oy, k, lit, held, wave) {
   const used = new Set(); for (const r of zaBindRows('kb')) for (const t of r.test || []) used.add(t);   // the keys as bound
-  for (const [code, label, kx, ky, kw] of ZA_KB) {
+  for (const [code, label, kx, ky, kw, kh] of ZA_KB) {
     const p = wave ? wave(kx) : 1; if (p <= 0) continue;
-    const s = !used.has(code) ? 0 : held.has(code) ? 3 : lit.has(code) ? 2 : 1, x = ox + kx * k, y = oy + ky * k, w = kw * k, h = 50 * k;
+    const s = !used.has(code) ? 0 : held.has(code) ? 3 : lit.has(code) ? 2 : 1, x = ox + kx * k, y = oy + ky * k, w = kw * k, h = kh * k;
+    // a letter or digit cap wears the player's own layout's label (an AZERTY board shows A on the Q key), as the hints do
+    const g = s && /^(Key[A-Z]|Digit\d)$/.test(code) && ZK[zaKeyGlyph(code)], lab = g && g[1] && g[1].length === 1 ? g[1] : label;
     ctx.save(); if (p < 1) { ctx.globalAlpha *= ZA.c01(p * 1.5); const sc = 0.8 + 0.2 * p; ctx.translate(x + w / 2, y + h / 2); ctx.scale(sc, sc); ctx.translate(-(x + w / 2), -(y + h / 2)); }
-    zaKCap(x, y, w, h, s ? label : '', s, k); ctx.restore();
+    zaKCap(x, y, w, h, s ? lab : '', s, k); ctx.restore();
   }
-  const p = wave ? wave(592) : 1; if (p <= 0) return;
-  const x = ox + 592 * k, y = oy + 350 * k, w = 112 * k, h = 220 * k, by = y + 86 * k, cx = x + w / 2, on = t => held.has(t) || lit.has(t);
+  const [mx, my] = ZA_KB_MOUSE, p = wave ? wave(mx) : 1; if (p <= 0) return;
+  const x = ox + mx * k, y = oy + my * k, w = 112 * k, h = 220 * k, by = y + 86 * k, cx = x + w / 2, on = t => held.has(t) || lit.has(t);
   const body = () => { ctx.beginPath(); ctx.roundRect(x, y, w, h, [56 * k, 56 * k, 44 * k, 44 * k]); };
   ctx.save(); ctx.globalAlpha *= ZA.c01(p * 1.5);
   body(); ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fill();
@@ -7528,7 +7577,7 @@ function zaCtlPad(ox, oy, k, lit, held, wave) {
 }
 // Try it: until the first press, the invitation; then the last action pressed (its glyphs 44u and its name 34u) and the one before at 60%
 function zaCtlTry(ox, oy, k, st, items, pad) {
-  const x = ox + 32 * k, y0 = oy + (pad ? 500 : 350) * k;
+  const x = ox + 32 * k, y0 = oy + (pad ? 500 : ZA_KB_MOUSE[1]) * k, mw = (pad ? 512 : 360) * k;   // the keyboard's: left of the numpad
   ctx.save(); ctx.font = ZA.fD(13 * k); ctx.letterSpacing = 2.6 * k + 'px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fillText('TRY IT', x, y0 + 12 * k); ctx.restore(); ctx.letterSpacing = '0px';
   if (!st.tries.length) { zaTxt(pad ? 'Press any button or move a stick.' : 'Press any key or button.', x, y0 + 52 * k, 18 * k, 'rgba(255,255,255,0.7)', 'left', ZA.fBR); return; }
   st.tries.forEach((i, j) => {
@@ -7536,7 +7585,7 @@ function zaCtlTry(ox, oy, k, st, items, pad) {
     const big = !j, z = pad ? 0.8 : 1, gh = (big ? 44 : 30) * k * z, fs = (big ? 34 : 24) * k * z, yy = y0 + (big ? (pad ? 54 : 64) : 124) * k;
     ctx.save(); ctx.globalAlpha *= big ? 1 : 0.6;
     let gx = x; for (const g of it.glyphs) { const gw = iconW(g, gh); if (!gw) continue; icon(g, gx, yy, gh, 'left'); gx += gw + 4 * k; }
-    zaTxt(it.label, gx + 12 * k, yy + k, fs, '#fff', 'left', ZA.fB, 512 * k - (gx - x) - 12 * k);
+    zaTxt(it.label, gx + 12 * k, yy + k, fs, '#fff', 'left', ZA.fB, mw - (gx - x) - 12 * k);
     ctx.restore();
   });
 }

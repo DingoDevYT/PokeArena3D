@@ -3,7 +3,8 @@
 // (run straight from the touch handler so file pickers and the keyboard may open), swipes scroll lists, and a hidden <input> brings up the phone keyboard for text fields.
 'use strict';
 const TOUCH = window.TOUCH = (() => {
-  const T = { on: false, h: {}, sx: 0, sy: 0 }, R = 52, SENT = String.fromCharCode(0x200b), tps = new Map(), down = {};
+  const T = { on: false, h: {}, sx: 0, sy: 0 }, SENT = String.fromCharCode(0x200b), tps = new Map(), down = {};
+  let R = 52;   // the stick's reach, px (52 at 100% HUD size)
   // A B X Y are the four move buttons (the same names the pad uses: A = move 1, B = 2, X = 3, Y = 4). They are drawn as type-coloured pills (type icon,
   // move name, cooldown sweep) from window.ZA_MOVES, which the HUD (za-theme.js drawHUD) refreshes every frame. The rest stay round.
   const BTN = [   // key (INPUT name), label, size, when shown, colour
@@ -21,20 +22,20 @@ const TOUCH = window.TOUCH = (() => {
 '#touch .tb.dn{background:rgba(127,246,255,.55);color:#04304a;text-shadow:none}\n' +
 '#touch .tb.mv{border-radius:16px;justify-content:flex-start;gap:6px;padding:0 8px;overflow:hidden;font-size:12px;line-height:1.1;border-color:rgba(255,255,255,.92);background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(0,0,20,.34)),var(--c,#556);opacity:1;text-shadow:0 0 3px #000,0 1px 2px #000}\n' +
 '#touch .tb.mv.dn{color:#fff;text-shadow:0 1px 2px #000;filter:brightness(1.3);box-shadow:0 0 0 3px #7ff6ff,0 0 14px #7ff6ff}\n' +
-'#touch .tb.mv .ti{flex:none;width:28px;height:28px;background:#fff;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat;filter:drop-shadow(0 0 1px #000) drop-shadow(0 1px 2px rgba(0,0,0,.7));pointer-events:none}\n' +
+'#touch .tb.mv .ti{flex:none;width:calc(28px*var(--hk,1));height:calc(28px*var(--hk,1));background:#fff;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat;filter:drop-shadow(0 0 1px #000) drop-shadow(0 1px 2px rgba(0,0,0,.7));pointer-events:none}\n' +
 '#touch .tb.mv .nm{flex:1;min-width:0;text-align:left;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word;pointer-events:none}\n' +
-'#touch .tb.mv .lt{position:absolute;right:3px;bottom:2px;width:17px;height:17px;border-radius:50%;background:rgba(2,14,40,.75);border:2px solid var(--k);font-size:10px;line-height:13px;text-align:center;text-shadow:none;pointer-events:none}\n' +
+'#touch .tb.mv .lt{position:absolute;right:3px;bottom:2px;width:calc(17px*var(--hk,1));height:calc(17px*var(--hk,1));border-radius:50%;background:rgba(2,14,40,.75);border:2px solid var(--k);font-size:calc(10px*var(--hk,1));line-height:calc(13px*var(--hk,1));text-align:center;text-shadow:none;pointer-events:none}\n' +
 '#touch .tb.mv .cd{position:absolute;left:0;right:0;top:0;height:0;background:rgba(2,12,36,.62);pointer-events:none}\n' +
-'#touch .tb.mv .cn{position:absolute;left:0;right:0;top:50%;margin-top:-10px;text-align:center;font-size:17px;line-height:20px;pointer-events:none}\n' +
+'#touch .tb.mv .cn{position:absolute;left:0;right:0;top:50%;margin-top:calc(-10px*var(--hk,1));text-align:center;font-size:calc(17px*var(--hk,1));line-height:calc(20px*var(--hk,1));pointer-events:none}\n' +
 '#touch .tb.mv.off{filter:saturate(.5) brightness(.78)}\n' +
 '#touch .st{position:absolute;border-radius:50%;box-sizing:border-box;pointer-events:none;border:3px solid rgba(255,255,255,.55);background:rgba(18,26,56,.3);opacity:.2}\n' +
 '#touch .st.on{opacity:.8}\n' +
-'#touch .kn{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(255,255,255,.7);border:3px solid #fff;box-sizing:border-box}\n' +
+'#touch .kn{position:absolute;left:50%;top:50%;width:calc(46px*var(--hk,1));height:calc(46px*var(--hk,1));margin:calc(-23px*var(--hk,1)) 0 0 calc(-23px*var(--hk,1));border-radius:50%;background:rgba(255,255,255,.7);border:3px solid #fff;box-sizing:border-box}\n' +
 '#tkbd{position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px;z-index:-1}';
   document.head.appendChild(css);
   const root = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'touch' }));
   const base = root.appendChild(Object.assign(document.createElement('div'), { className: 'st' })), knob = base.appendChild(Object.assign(document.createElement('div'), { className: 'kn' }));
-  base.style.cssText = 'width:' + R * 2 + 'px;height:' + R * 2 + 'px;display:none';
+  base.style.display = 'none';
   const els = {}, PADC = { A: '#5ad26b', B: '#e8554e', X: '#4aa3ff', Y: '#ffde3b' };
   for (const [k, label, sz, when, col] of BTN) {
     const mv = MV.includes(k), e = els[k] = root.appendChild(Object.assign(document.createElement('div'), { className: 'tb' + (mv ? ' mv' : '') }));
@@ -46,14 +47,21 @@ const TOUCH = window.TOUCH = (() => {
     e.dataset.k = k; e.dataset.when = when; e.dataset.sz = sz;
   }
   // geometry: a 2x2 block of move pills bottom right, dodge + mega to its left, menu top right. Everything grows a little on tablets.
+  // Settings' HUD size (OPTS.hudScale 80-130%, za-theme.js zaHudScale) scales every block about its own corner, as the HUD scales about
+  // the screen's centre: the sizes, gaps and edge margins all times s, with no touch target under 44 px (the move pills, the round
+  // buttons); the stick's reach and knob follow it too
   const MVPOS = { X: [1, 1], Y: [0, 1], A: [1, 0], B: [0, 0] };   // [column from the right, row from the bottom]
+  const MIN = 44, hudK = () => { try { return typeof zaHudScale === 'function' ? zaHudScale() : 1; } catch { return 1; } };
+  let laidK = 1;
   function layout() {
-    const k = Math.max(1, Math.min(1.4, innerHeight / 360)), pw = Math.round(114 * k), ph = Math.round(54 * k), g = 6, m = 10, sa = 'env(safe-area-inset-right,0px)', sb = 'env(safe-area-inset-bottom,0px)';
+    const s = laidK = hudK(), k = Math.max(1, Math.min(1.4, innerHeight / 360)) * s, pw = Math.max(MIN * 2, Math.round(114 * k)), ph = Math.max(MIN, Math.round(54 * k)), g = Math.round(6 * s), m = Math.round(10 * s), sa = 'env(safe-area-inset-right,0px)', sb = 'env(safe-area-inset-bottom,0px)';
+    root.style.setProperty('--hk', s); R = Math.max(MIN, Math.round(52 * s)); base.style.width = base.style.height = R * 2 + 'px';
     for (const key of MV) { const [c, r] = MVPOS[key], e = els[key]; e.style.width = pw + 'px'; e.style.height = ph + 'px'; e.style.right = 'calc(' + sa + ' + ' + (m + c * (pw + g)) + 'px)'; e.style.bottom = 'calc(' + sb + ' + ' + (m + r * (ph + g)) + 'px)'; e.style.fontSize = Math.round(12 * k) + 'px'; }
-    const blockW = m + 2 * pw + g + 10, ds = Math.round(56 * k), ms = Math.round(54 * k);
+    const blockW = m + 2 * pw + g + Math.round(10 * s), ds = Math.max(MIN, Math.round(56 * k)), ms = Math.max(MIN, Math.round(54 * k));
     const put = (e, sz, right, bottom) => { e.style.width = e.style.height = sz + 'px'; e.style.right = 'calc(' + sa + ' + ' + right + 'px)'; e.style.bottom = 'calc(' + sb + ' + ' + bottom + 'px)'; };
-    put(els.LB, ds, blockW, m); put(els.MEGA, ms, blockW, m + ds + 8);
-    for (const key of ['START', 'CHAT', 'BACK']) { const e = els[key], sz = 46, r = key === 'START' ? 10 : key === 'CHAT' ? 64 : 118; e.style.width = e.style.height = sz + 'px'; e.style.right = 'calc(' + sa + ' + ' + r + 'px)'; e.style.top = 'calc(env(safe-area-inset-top,0px) + 8px)'; }
+    put(els.LB, ds, blockW, m); put(els.MEGA, ms, blockW, m + ds + Math.round(8 * s));
+    const sz = Math.max(MIN, Math.round(46 * s)), step = sz + Math.round(8 * s);
+    for (const [j, key] of ['START', 'CHAT', 'BACK'].entries()) { const e = els[key]; e.style.width = e.style.height = sz + 'px'; e.style.right = 'calc(' + sa + ' + ' + (m + j * step) + 'px)'; e.style.top = 'calc(env(safe-area-inset-top,0px) + ' + Math.round(8 * s) + 'px)'; }
   }
   layout(); window.addEventListener('resize', layout);
   // paint the pills from the HUD's move list every frame (cooldown sweep, seconds left, locked-out look)
@@ -101,6 +109,7 @@ const TOUCH = window.TOUCH = (() => {
   const fight = () => adv3() ? false : adv() ? SCENE.mode === 'battle' || SCENE.mode === 'pvp' : !!(SCENE && SCENE.battle);
   const stickOK = () => adv3() ? !!SCENE.touchStick() : play() && !(typeof B !== 'undefined' && B && (B.paused || B.over || B.choose)) && (!adv() || (!SCENE.wh && (SCENE.mode === 'walk' || SCENE.mode === 'battle' || SCENE.mode === 'pvp')));
   setInterval(() => {
+    if (hudK() !== laidK) layout();   // the HUD size changed in Settings
     if (!T.on) return;
     const p = play(), f = fight(), c = adv() && !adv3() && SCENE.mode === 'walk' && !SCENE.uis.length && !SCENE.typing && SCENE.chatOn && SCENE.chatOn();
     const r = adv() && !adv3() && SCENE.mode === 'walk' && !SCENE.uis.length && !SCENE.typing && !!SCENE.save && (!!SCENE.mount || !!ADVP.mountKind(SCENE.save, SCENE.save.party[SCENE.leadIdx()]));   // the mount button: anything to get on, or off

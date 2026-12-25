@@ -34,6 +34,9 @@ export function createR3D(R: Renderer) {
     get fps() { return Math.round(R.fps); },
     /** before a fight (LoadingScene, the title demo): arena + both teams' models. The menus' studio lets its models go. */
     load: (cfg: unknown, onProgress?: (f: number) => void) => { stage?.release(); return battle.load(cfg, onProgress); },
+    /** Battle Setup's chosen arena (za-theme zaSetupPrefetch): load(cfg) ahead of FIGHT!, whose own load() makes it stale;
+     *  what it finished stays warm. No intro armed, no cries held, the menus' studio left be */
+    prefetch: (cfg: unknown) => battle.load(cfg, undefined, true),
     /** right after startBattle */
     attach: () => battle.attach(),
     /** drawBattle(dt) */

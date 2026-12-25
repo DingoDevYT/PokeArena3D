@@ -2451,7 +2451,21 @@ profileChip = function (x, y, w, h, from) {   // phones only (the desktop's trai
       const it = items[st.sel];
       if (okHit() && it && !it.act && st.sel !== fi) { st.sel = fi; zaSfx('move'); INPUT.prev.OK = INPUT.cur.OK; INPUT.prev.A = INPUT.cur.A; }
     }
+    zaSetupPrefetch(st);
     return upd0.call(this, dt);
+  };
+  // A chosen arena (not Random), opponent and team held for 0.8 s start loading and warming behind Setup (R3D.prefetch), so FIGHT!'s
+  // load finds them ready. A newer load, FIGHT!'s own or the next pick's, makes it stale (battle3d's load token); what it finished stays.
+  const zaSetupPrefetch = st => {
+    try {
+      const ar = st.arena >= 0 && ARENAS[st.arena], team = savedTeams()[st.team], tr = TRAINERS[st.opp];
+      if (!ar || !team || !tr || !window.R3D || !R3D.prefetch) return;
+      const k = [st.arena, st.opp, st.team, team.mons.map(m => m.species).join()].join('|'), now = performance.now();
+      if (k !== ZSU.pfK) { ZSU.pfK = k; ZSU.pfT = now; return; }
+      if (ZSU.pfDone === k || now - ZSU.pfT < 800) return;
+      ZSU.pfDone = k;
+      R3D.prefetch({ arena: ar, player: { name: profileName(), sprite: avatarSprite(profileAvatar()), team: team.mons }, cpu: { name: tr.name, cpu: true, sprite: tr.sprite, team: tr.team } }).catch(() => {});
+    } catch (e) { /* the fight loads at FIGHT! as before */ }
   };
 }
 

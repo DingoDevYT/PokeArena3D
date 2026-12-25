@@ -1,4 +1,4 @@
-import { Group, Scene, Vector3, type Mesh, type MeshStandardMaterial, type NodeMaterial, type Object3D } from 'three/webgpu';
+import { Color, ColorManagement, Group, NoToneMapping, Scene, Vector3, type Mesh, type MeshStandardMaterial, type NodeMaterial, type Object3D } from 'three/webgpu';
 import { vec3, vec4 } from 'three/tsl';
 import { warmPipelines, type Renderer, type View } from '../engine/renderer';
 import { Input, opts, pollLook, rawSticks } from '../game/input';
@@ -100,17 +100,17 @@ export class Battle3D {
   get flash01() { return this.idle <= 2 && this.ready ? this.flashK : 0; }
   /* The arena registry (bug-audit B02). Arenas build detached, so the next bout's can build while this one is fought (the title
      demo loads the next pair during the current one): load() builds, attach() shows the arena its battle is fought in. It holds
-     the arena on screen, the one an attach() is waiting on and the last two load() asked for; the rest are disposed. */
+     the arena on screen, the one shown before it (A -> B -> A shows A at once), the one an attach() is waiting on and the last
+     two load() asked for; the rest are disposed. */
   private slots: ArenaSlot[] = [];
   private wants: ArenaSlot[] = [];
   private shownSlot?: ArenaSlot;
+  private prevSlot?: ArenaSlot;
   private attaching?: ArenaSlot;
   /** arenas drawn from all round once (their shadow, outline and post variants compiled) */
   private shot = new WeakSet<ArenaView>();
   /** each load() takes a number: a newer load makes it stale, and after every await a stale one stops (bug-audit B03) */
   private loadGen = 0;
-  /** species and trainers a load is warming right now: a parallel load leaves them to it */
-  private warming = new Set<string>();
   private gen = 0;
   private camRight = new Vector3();
   private tmp = new Vector3();
@@ -135,10 +135,14 @@ export class Battle3D {
     window.BODY3D = out;
   }
 
-  async load(cfg: any, onProgress?: (f: number) => void) {
-    const my = ++this.loadGen, stale = () => my !== this.loadGen, mine: string[] = [];
+  /** prefetch (R3D.prefetch, Battle Setup's chosen arena): the same work ahead of FIGHT!, which is a newer load (this one goes
+   *  stale and what it finished stays warm); it arms no intro and holds no cries, and clears the canvas after each warm-up
+   *  draw (the menu draws its head-cams and team shots over a canvas it doesn't clear) */
+  async load(cfg: any, onProgress?: (f: number) => void, prefetch = false) {
+    const my = ++this.loadGen, stale = () => my !== this.loadGen;
+    this.quiet = prefetch;
     // a fight (not the title's CPU pair): its attach() opens on the intro, and its send-out cries wait for it
-    if (!(cfg?.player?.cpu && cfg?.cpu?.cpu)) { this.fresh = true; this.holdCries(true); try { AUDIO?.preload?.(BALL_SFX); } catch { /* no audio */ } }
+    if (!prefetch && !(cfg?.player?.cpu && cfg?.cpu?.cpu)) { this.fresh = true; this.holdCries(true); try { AUDIO?.preload?.(BALL_SFX); } catch { /* no audio */ } }
     try {
       Battle3D.bodies();
       const ids = [...new Set([...cfg.player.team, ...cfg.cpu.team].map((s: { species: string }) => toId(s.species)))];
@@ -167,10 +171,10 @@ export class Battle3D {
       if (!this.onScreen() && this.vfx.setLights(lightCount())) { this.warmed.clear(); this.shot = new WeakSet(); this.fxWarm = false; }
       // warm the shader pipelines for the arena, the effects and one body of every species now, behind the loading bar
       // (each copy's materials compile to the same pipelines), so attach() and the first frames have nothing left to build.
-      // Species and trainers another load is warming right now are left to it
-      const fresh = ids.filter((id) => !this.warmed.has(id) && !this.warming.has(id));
-      const freshT = [...new Set(tids)].filter((id) => !this.warmed.has('trainer:' + id) && !this.warming.has('trainer:' + id));
-      for (const k of [...fresh, ...freshT.map((id) => 'trainer:' + id)]) { this.warming.add(k); mine.push(k); }
+      // What an older load was warming is warmed again here: this load made it stale, so it stops before its next one (a
+      // body it already drew draws again from the cache)
+      const fresh = ids.filter((id) => !this.warmed.has(id));
+      const freshT = [...new Set(tids)].filter((id) => !this.warmed.has('trainer:' + id));
       compiles = 1 + fresh.length + freshT.length;
       const files = Promise.all([
         arenaP.then(tick),
@@ -207,11 +211,12 @@ export class Battle3D {
       for (const id of fresh) this.warmed.add(id);
       for (const id of freshT) this.warmed.add('trainer:' + id);
     } finally {
-      for (const k of mine) this.warming.delete(k);
       onProgress?.(1);
     }
   }
   private warmed = new Set<string>();
+  /** the newest load is a prefetch: its warm-up draws are cleared off the canvas (blank) */
+  private quiet = false;
 
   /** a battle is on screen: one was drawn within the last two frames (and while attach() readies one, it is about to be) */
   private onScreen() { return (this.ready && this.idle <= 2) || !!this.attaching; }
@@ -261,9 +266,23 @@ export class Battle3D {
   private frameAt = 0;
   /** after the next frame once this one's warm-up work has passed WARM_MS (the loading screen keeps moving) */
   private async budget() {
+    if (this.quiet) this.blank();
     if (performance.now() - this.frameAt < WARM_MS) return;
     await nextFrame();
     this.frameAt = performance.now();
+  }
+
+  /** a prefetch's warm-up draw off the canvas again: cleared to transparent, as a menu frame starts (a plain clear, no output
+   *  pass: nothing to compile) */
+  private clearC = new Color();
+  private blank() {
+    const R = this.R.renderer;
+    if (R.getRenderTarget()) return;
+    const tm = R.toneMapping, cs = R.outputColorSpace, a = R.getClearAlpha();
+    R.getClearColor(this.clearC);
+    try { R.toneMapping = NoToneMapping; R.outputColorSpace = ColorManagement.workingColorSpace; R.setClearColor(this.clearC, 0); R.clear(); }
+    catch { /* nothing to clear */ }
+    finally { R.setClearColor(this.clearC, a); R.toneMapping = tm; R.outputColorSpace = cs; }
   }
 
   /** Warms `arena`: true once every part has been drawn (false: a battle came on screen first, or a newer load) */
@@ -362,15 +381,17 @@ export class Battle3D {
     if (this.arena !== a) { a.hide(); this.arena?.show(this.scene); }
   }
 
-  /** Put `a` (slot's build) on the battle's scene in place of the arena there; the registry keeps it and the newest load's. */
+  /** Put `a` (slot's build) on the battle's scene in place of the arena there; the registry keeps it, the one it replaces and
+   *  the newest load's. */
   private showArena(slot: ArenaSlot, a: ArenaView) {
     if (this.borrowed && this.borrowed !== a) this.borrowed.hide();
     this.borrowed = undefined;
     if (this.arena && this.arena !== a) this.arena.hide();
     a.show(this.scene);
+    if (this.shownSlot !== slot) this.prevSlot = this.shownSlot;
     this.arena = a; this.shownSlot = slot;
     if (!this.slots.includes(slot)) this.slots.push(slot);
-    this.prune([slot, this.attaching, this.wants[this.wants.length - 1]]);
+    this.prune([slot, this.prevSlot, this.attaching, this.wants[this.wants.length - 1]]);
   }
 
   /** One warm-up frame of `arena` (put on the scene for this one render when another is shown) with `tmp`'s bodies in it, from

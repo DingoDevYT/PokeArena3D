@@ -1,6 +1,6 @@
 import { BackSide, Box3, Color, ColorManagement, DirectionalLight, Group, HalfFloatType, HemisphereLight, MeshBasicNodeMaterial, NeutralToneMapping, NodeMaterial, NoToneMapping, PerspectiveCamera, QuadMesh, RenderTarget, Scene, SRGBColorSpace, Texture, Vector2, Vector3, Vector4, type Material, type Mesh, type Object3D } from 'three/webgpu';
 import { abs, cameraProjectionMatrix, float, length, max, min, mix, modelViewMatrix, normalize, normalLocal, positionLocal, renderOutput, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
-import type { Renderer } from '../engine/renderer';
+import { warmPipelines, type Renderer } from '../engine/renderer';
 import { disposeModel, spawnModel, type Model } from '../engine/models';
 import { CUSTOM, ownTrainer, peerTrainer, savedLook, spawnTrainer, trainerFor, type TrainerBody } from './trainer';
 import { lookKey } from '../avatar/look';
@@ -20,9 +20,11 @@ import { lookKey } from '../avatar/look';
    little below the group looks up at it, framed so the cluster fills the rect, feet on its bottom margin, the trainer
    never more than ~62% of its height.
    Bodies load on first ask; each new one is drawn once alone into the slot's target (its shaders build on that frame, one
-   body a frame) before a group that needs it shows, and a team change keeps the old group on screen until the new one
-   is whole, so a swap never shows half a team or a shader stall. Bodies a slot no longer uses, and slots nobody draws,
-   are freed after KEEP_MS. */
+   body a frame, their pipelines compiling side by side in the GPU process: renderer.ts warmPipelines) before a group that
+   needs it shows, and a team change keeps the old group on screen until the new one is whole, so a swap never shows half a
+   team or a shader stall. Bodies a slot no longer uses are freed after KEEP_MS. A slot nobody draws for KEEP_MS (a fight)
+   lets its target go but keeps its group warm, its shaders with it, so the next Setup or Loading screen shows it at once
+   with nothing to build; it goes whole after PARK_MS. */
 
 export type Rect = { x: number; y: number; w: number; h: number };
 export interface TeamShotOpts {
@@ -55,7 +57,8 @@ const TMIN = 0.55, TMAX = 0.65; // the trainer's share of the frame's height (a 
 const MX = 0.03, MB = 0.02, MT = 0.05; // margins (share of the frame)
 const TRAINER_EQ = 1.45;     // a person on the roster's size curve (sp.height), before the box-art compression
 const BACK_MIN = 1.15, FRONT_MAX = 0.9; // big enough to tower from the back row / small enough to sit at the feet
-const KEEP_MS = 20000;       // unused bodies and undrawn slots are freed after this
+const KEEP_MS = 20000;       // unused bodies are freed after this, and undrawn slots let their target go
+const PARK_MS = 600000;      // undrawn slots are freed whole after this
 const RETRY_MS = 15000;      // a body that failed to load is asked again after this
 const MAX_SLOTS = 2;         // a soft cap: a new slot frees the least recently drawn one if it hasn't drawn for a second
 const RT_STEP = 64, RT_MAX_W = 1600, RT_MAX_H = 900;
@@ -89,6 +92,8 @@ interface Body {
   shape?: Shape;
   ready: boolean;
   warm: boolean;
+  /** its warm-up's pipelines are compiling */
+  warming?: boolean;
   used: number;
   failed?: number;
   dead?: boolean;
@@ -443,6 +448,13 @@ class Slot {
     this.u.top.value.set(a); this.u.bottom.value.set(b); this.u.bgA.value = 1;
   }
 
+  /** undrawn a while (a fight): the target goes, the group stays warm */
+  park() {
+    if (!this.rt) return;
+    this.rt.dispose(); this.rt = null;
+    this.shot.value = PLACEHOLDER; this.stale = true;
+  }
+
   dispose() {
     for (const b of this.bank) freeBody(b);
     this.bank.length = 0; this.cast.length = 0;
@@ -505,7 +517,7 @@ export class TeamShots {
   }
 
   /** Draw one new body alone into the slot's target: its shaders (and its ink's) build now, a body a frame, and its box is
-   *  measured in its idle pose. */
+   *  measured in its idle pose. It counts as warm once the pipelines that draw asked for have compiled. */
   private warm(R: R3, s: Slot, b: Body) {
     const root = b.root!;
     const me = measure(root); b.box = me.box; b.shape = me.shape;
@@ -516,10 +528,12 @@ export class TeamShots {
     aimLights(false, new Vector3(0, h * 0.5, 0));
     const culled: Object3D[] = [];
     root.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
-    try { this.shoot(R, s, warmScene, warmCam); } catch (e) { console.warn('[teamshot] warm', b.key, e); }
+    let p: Promise<void> = Promise.resolve();
+    try { p = warmPipelines(R, () => this.shoot(R, s, warmScene, warmCam)); } catch (e) { console.warn('[teamshot] warm', b.key, e); }
     finally { for (const o of culled) o.frustumCulled = true; root.removeFromParent(); }
-    b.warm = true;
-    s.stale = true;
+    b.warming = true;
+    const done = () => { b.warming = false; b.warm = true; s.stale = true; };
+    Promise.race([p, new Promise((r) => setTimeout(r, 10000))]).then(done, done);   // (a lost device never answers)
   }
 
   /** The group in rect this frame. False while its first team is still loading (show the 2D art instead). Call with null
@@ -557,8 +571,8 @@ export class TeamShots {
       if (!b.ready || !b.warm) missing++;
     }
     // one new body a frame drawn alone first (shader builds spread over frames, nothing half-built on screen)
-    const cold = picked.find((b) => b.ready && !b.warm && b.root);
-    if (cold) { this.warm(R, s, cold); missing--; }
+    const cold = picked.find((b) => b.ready && !b.warm && !b.warming && b.root);
+    if (cold) this.warm(R, s, cold);
 
     // ---- a whole new group: pose it, frame it
     const mirror = !!o.mirror, ck = picked.map((b) => b.key).join(',') + (mirror ? '|m' : '');
@@ -647,13 +661,15 @@ export class TeamShots {
     s.dispose(); this.slots.delete(id); delete this.stats[id];
   }
 
-  /** once a second while any slot lives: slots nobody drew for KEEP_MS go, and bodies a slot hasn't used for that long */
+  /** once a second while any slot lives: slots nobody drew for KEEP_MS let their target go (PARK_MS: they go), and bodies a
+   *  slot hasn't used for KEEP_MS go */
   private janitor() {
     if (this.timer) return;
     this.timer = window.setInterval(() => {
       const now = performance.now();
       for (const [id, s] of this.slots) {
-        if (now - s.used > KEEP_MS) { this.drop(id); continue; }
+        if (now - s.used > PARK_MS) { this.drop(id); continue; }
+        if (now - s.used > KEEP_MS) s.park();
         for (let i = s.bank.length - 1; i >= 0; i--) {
           const b = s.bank[i];
           if (!s.cast.includes(b) && now - b.used > KEEP_MS && (b.ready || b.failed !== undefined)) { freeBody(b); s.bank.splice(i, 1); }

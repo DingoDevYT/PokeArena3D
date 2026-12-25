@@ -9,7 +9,9 @@
    - draw calls and triangles per frame, node (shader) builds per frame and since GO!, renderer memory, the render scale;
    - A/B switches, ?perf=flat-terrain,flat-sky,no-shadow,no-bloom,no-soft,no-props: the GPU delta of each is that bucket's
      cost (renderer.ts view() leaves bloom out; Battle3D applies the rest to each arena it shows and says what each one
-     found there: "n/a" when an arena has nothing it applies to, so a delta of 0 isn't read as a measurement).
+     found there: "n/a" when an arena has nothing it applies to, so a delta of 0 isn't read as a measurement);
+     no-inkmerge puts back three's own ink pass and shadow map, one outline and one shadow draw per body part (ink.ts),
+     for the draw-count delta.
    Shown as p50 / p95 over the last 300 frames in a DOM <pre> (not the 2D canvas, so the probe doesn't add to what it
    measures); R3D.perf returns the same numbers. */
 import type { Renderer } from './renderer';
@@ -17,7 +19,7 @@ import type { Renderer } from './renderer';
 const query = new URLSearchParams(location.search);
 /** the page was opened with ?perf (or ?perf=switch,switch) */
 export const PERF = query.has('perf');
-export type PerfSwitch = 'flat-terrain' | 'flat-sky' | 'no-shadow' | 'no-bloom' | 'no-soft' | 'no-props';
+export type PerfSwitch = 'flat-terrain' | 'flat-sky' | 'no-shadow' | 'no-bloom' | 'no-soft' | 'no-props' | 'no-inkmerge';
 const SWITCHES = new Set((query.get('perf') ?? '').split(',').map((s) => s.trim()).filter(Boolean));
 /** an A/B switch is on (only ever under ?perf) */
 export const perfSwitch = (k: PerfSwitch) => PERF && SWITCHES.has(k);
@@ -60,6 +62,8 @@ class Perf {
   private gpuBusy = false;
   private R?: Renderer;
   private el?: HTMLPreElement;
+  /** the view's ink pass counts for its last render (ink.ts InkPassNode.stats), set by renderer.ts view() */
+  ink: { merged: number; parts: number; single: number; shadowMerged: number; shadowParts: number } | null = null;
 
   private ring(k: string) { let r = this.rings.get(k); if (!r) this.rings.set(k, (r = new Ring())); return r; }
 
@@ -146,6 +150,8 @@ class Perf {
       frame: st('frame'), gpu: st('gpu'), js: st('js'), spans, draws: st('draws'), tris: st('tris'),
       builds: { frame: st('builds'), sinceGo: this.sinceGo, total: this.builds },
       memory: { textures: info?.memory.textures ?? 0, geometries: info?.memory.geometries ?? 0, heapMB: heap ? heap / 1048576 : 0 },
+      /** the last render's merged ink and shadow draws per body (ink.ts), and the parts they stand for */
+      ink: this.ink ? { ...this.ink } : null,
       switches: [...SWITCHES],
       /** per switch, how many things it changed on the arena on screen (0: nothing there to change, shown "n/a") */
       found: { ...this.found },
@@ -179,6 +185,8 @@ class Perf {
       `builds    ${r.builds.frame.last} now  ${r.builds.sinceGo} since GO  ${r.builds.total} all`,
       `memory    tex ${r.memory.textures}  geo ${r.memory.geometries}${r.memory.heapMB ? `  heap ${r.memory.heapMB.toFixed(0)} MB` : ''}`,
     ];
+    // the bodies' merged draws: ink (parts it stands for, toon meshes still inked one by one) and shadow
+    if (r.ink) lines.push(`ink       ${r.ink.merged} (${r.ink.parts} parts) +${r.ink.single}  shadow ${r.ink.shadowMerged} (${r.ink.shadowParts})`);
     // each switch with what it changed here: a count, or n/a when this arena has nothing it applies to
     const sw = r.switches.map((s) => { const n = r.found[s as PerfSwitch]; return n === undefined ? s : `${s} ${n > 0 ? n : 'n/a'}`; });
     for (let i = 0; i < sw.length; i += 3) lines.push((i ? '' : 'switches').padEnd(10) + sw.slice(i, i + 3).join('  '));

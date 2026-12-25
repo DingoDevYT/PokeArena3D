@@ -1,8 +1,9 @@
 import { NeutralToneMapping, Color, PCFShadowMap, RenderPipeline, UnsignedByteType, Vector2, WebGPURenderer, type Camera, type Scene } from 'three/webgpu';
-import { abs, atan, dot, float, floor, fract, length, mix, renderOutput, rtt, saturation, screenSize, screenUV, sin, smoothstep, step, uniform, vec2, vec3, vec4, toonOutlinePass } from 'three/tsl';
+import { abs, atan, dot, float, floor, fract, length, mix, renderOutput, rtt, saturation, screenSize, screenUV, sin, smoothstep, step, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
-import { PERF, perfSwitch } from './perf';
+import { PERF, perf, perfSwitch } from './perf';
+import { inkPass, type InkPassNode } from './ink';
 
 export interface View {
   pipeline: RenderPipeline;
@@ -27,6 +28,9 @@ export interface View {
    *  rendering in the same frame); no arguments puts back the scene and camera the view was made for. */
   use(scene?: Scene, camera?: Camera): void;
   render(): void;
+  /** the scene pass (ink.ts): one ink draw and one shadow-map draw per body; .merge = false is three's own toonOutlinePass
+   *  and shadow map (A/B), .shadows = false the shadow map alone as three draws it, .stats the last render's merged draws */
+  ink: InkPassNode;
 }
 
 /** The graphics presets (Settings > Graphics, OPTS.gfx; R3D.setQuality). budget: the most pixels drawn (the browser scales
@@ -133,7 +137,11 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
      *  time, so no effect ever compiles a shader mid-fight. */
     view(scene: Scene, camera: Camera, opts: { outline?: number; bloom?: number } = {}): View {
       cams.add(camera); resize();
-      const scenePass = toonOutlinePass(scene, camera, new Color(0.07, 0.05, 0.1), opts.outline ?? 0.0036, 1);
+      // the ink outlines and the shadow map with one draw per body instead of one per mesh (ink.ts); ?perf=no-inkmerge is three's
+      const scenePass = inkPass(scene, camera, new Color(0.07, 0.05, 0.1), opts.outline ?? 0.0036, 1);
+      // own pass and shadow map
+      if (perfSwitch('no-inkmerge')) scenePass.merge = false;
+      perf.ink ??= scenePass.stats;   // the ?perf overlay's ink line: the first view's (the battle's, which the adventure and menus share)
       const color = scenePass.getTextureNode('output');
       // ?perf=no-bloom: the chain without it, so the GPU delta is bloom's cost
       const glow = perfSwitch('no-bloom') ? null : bloom(color, opts.bloom ?? 0.45, 0.35, 0.82);
@@ -187,7 +195,7 @@ export async function createRenderer(canvas: HTMLCanvasElement) {
       const nf = (renderer as unknown as { _nodes: { nodeFrame: { frameId: number; update(): void } } })._nodes.nodeFrame;
       let lastId = -1, lastScene: unknown = null, lastCam: unknown = null;
       return {
-        pipeline, flash: { color: flashColor, amount: flashAmt, impact, lite, lines, impUV, impSeed }, vig: { color: vigCol, amount: vigAmt },
+        pipeline, ink: scenePass, flash: { color: flashColor, amount: flashAmt, impact, lite, lines, impUV, impSeed }, vig: { color: vigCol, amount: vigAmt },
         dim: dimAmt, bars: barsAmt, bloom: glow ? { strength: glow.strength, threshold: glow.threshold } : null,
         use: (s?: Scene, c?: Camera) => { scenePass.scene = s ?? scene; scenePass.camera = c ?? camera; },
         render: () => {

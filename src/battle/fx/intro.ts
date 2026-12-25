@@ -3,7 +3,7 @@ import type { ArenaView } from '../arena';
 import type { MonView } from '../mon';
 import type { TrainerView } from '../trainer';
 import type { Vfx } from '../vfx';
-import { aerial, mkPose, overShoulder, type Director } from '../director';
+import { aerial, fitFov, mkPose, overShoulder, type Director } from '../director';
 import { rockNear, rocksBlock } from '../camera';
 import { groundY } from '../terrain';
 import { palOf } from './style';
@@ -43,10 +43,13 @@ export interface CineCtx {
   onReveal(side: number): void;
 }
 
-/** where a ball lands for a body: its middle, no higher than 1.5 m over its feet */
+/** where a ball lands for a body: its middle, no higher than 1.5 m over its lowest point (a flier's hover included) */
 function ballTarget(m: MonView, out: Vector3) {
-  return out.set(m.root.position.x, clamp(m.centre.y, m.gy + 0.45, m.gy + 1.5), m.root.position.z);
+  return out.set(m.root.position.x, clamp(m.centre.y, m.bot + 0.45, m.bot + 1.5), m.root.position.z);
 }
+/** how far the foe shot stands back from their Pokemon: by its height through the idle (Eternatus' spines reach far over its
+ *  3.2 m) and 1.5x what it reaches toward the lens past half that (it faces the court: Wailord's head filled the frame) */
+function foeBack(m: MonView) { const H = Math.max(0.8, m.span); return 2.6 + H * 1.1 + Math.max(0, m.vis.fwd - H * 0.5) * 1.5; }
 const typeCol = (s: Side) => palOf((activeMon(s)?.sp?.types?.[0] as string) ?? 'Normal').main;
 
 export class IntroCine {
@@ -125,13 +128,20 @@ export class IntroCine {
       // foreground facing the lens, the trainer throws from behind it
       const S = mf.root.position, T = tf ? tf.root.position : this.w.copy(S).multiplyScalar(1.25);
       let tx = T.x - S.x, tz = T.z - S.z; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
-      const g = groundY(S.x, S.z), H = Math.max(0.8, mf.height), back = 2.6 + H * 1.1;
-      P.pos.set(S.x - tx * back - tz * 2 * this.side, g + 0.9 + H * 0.35, S.z - tz * back + tx * 2 * this.side);
-      P.look.set(S.x + tx * Math.min(l, 6) * 0.45, g + 0.9 + H * 0.25, S.z + tz * Math.min(l, 6) * 0.45); P.fov = 44; P.roll = 0;
+      // sized to the body as drawn: its height through the idle (Eternatus' spines reach far over its 3.2 m), lifted by its hover,
+      // and stood back by what it reaches toward the lens past half its height (it faces the court: Wailord filled the frame)
+      const g = groundY(S.x, S.z), H = Math.max(0.8, mf.span), lift = Math.max(0, mf.bot - g), back = foeBack(mf);
+      P.pos.set(S.x - tx * back - tz * 2 * this.side, g + lift + 0.9 + H * 0.35, S.z - tz * back + tx * 2 * this.side);
+      P.look.set(S.x + tx * Math.min(l, 6) * 0.45, g + lift + 0.9 + H * 0.25, S.z + tz * Math.min(l, 6) * 0.45); P.fov = 44; P.roll = 0;
       x.dir.clear(P.look, P.pos);
+      // the lens widens to keep the body in frame (a long one reaching toward it, or one the clear() pulled in to a rock): its height
+      // and its longest reach, from the body's near side (how far it reaches toward the lens, off its root)
+      P.fov = clamp(fitFov(mf, P.pos, H), 44, 64);
       // the HUD comes back once their Pokemon is out (za-theme.js holds it to the count's 2 itself), so it is fully in well before
-      // GO; the bars sit a little lower under the count's ring (top centre) once the digits show
-      x.dir.shot('intro', 'foe', P, 1, { bars: BARS_COUNT, hideHud: cd > 2.25, skippable: !b.guest, blend: 'cut' });
+      // GO; the bars sit a little lower under the count's ring (top centre) once the digits show. The lens keeps the line to the
+      // trainer clear (tall grass round the spawn hid the throw on the Grove, the Shore, the Crater and the Plaza)
+      const see = tf ? this.c.copy(T).setY(T.y + 1.1) : undefined;
+      x.dir.shot('intro', 'foe', P, 1, { bars: BARS_COUNT, hideHud: cd > 2.25, skippable: !b.guest, blend: 'cut', see });
     } else {
       this.info.phase = cd > 1 ? 'you' : 'swoop';
       const S = mm.root.position, T = tm ? tm.root.position : this.w.copy(S).multiplyScalar(1.25);
@@ -160,7 +170,7 @@ export class IntroCine {
     if (T) {
       // (and not against a rock of the cover: it would fill a third of the frame)
       let tx = T.x - F.x, tz = T.z - F.z; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
-      const back = 2.6 + Math.max(0.8, x.mons[foe].height) * 1.1, cost = (s: number) => {
+      const back = foeBack(x.mons[foe]), cost = (s: number) => {
         const p = this.v.set(F.x - tx * back - tz * 2 * s, 0, F.z - tz * back + tx * 2 * s);
         return Math.hypot(p.x, p.z) * 0.1 + rockNear(p) * 2 + (rocksBlock(F, p) > 0.3 ? 3 : 0);
       };
@@ -206,7 +216,7 @@ export class IntroCine {
 }
 
 /* Mid-fight send-outs: the trainers flag them (TrainerView.sent); this throws the quick ball and, for a swap, the recall tether. */
-const tv0 = new Vector3(), tv1 = new Vector3();
+const tv0 = new Vector3(), tv1 = new Vector3(), tv2 = new Vector3();
 export function sendOuts(x: CineCtx, introOn: boolean) {
   for (const tv of x.trainers) {
     const kind = tv.sent, recalled = tv.recalled;
@@ -215,7 +225,13 @@ export function sendOuts(x: CineCtx, introOn: boolean) {
     const tm = tv.model, m = x.mons[tv.side.idx];
     if (!tm || !m) continue;
     const from = tm.hand(tv0).clone(), to = ballTarget(m, tv1).clone(), col = typeCol(m.side);
-    x.vfx.balls.streak(from, to, col, m.height, () => sfx(SFX.pop, 0.5));
+    // the ball opens at the body's near side, toward the thrower: at its middle it hung inside the body for half a second, in
+    // plain view through the swap-in blink (Snorlax wore it on its back)
+    const dx = from.x - to.x, dz = from.z - to.z, l = Math.hypot(dx, dz) || 1, V = m.vis, y = m.root.rotation.y;
+    const f = (Math.sin(y) * dx + Math.cos(y) * dz) / l, s = Math.sqrt(Math.max(0, 1 - f * f));
+    const r = Math.min(l * 0.6, ((f > 0 ? f * V.fwd : -f * V.back) + s * V.side) * 0.85 + 0.15);
+    const open = tv2.set(to.x + (dx / l) * r, to.y, to.z + (dz / l) * r).clone();
+    x.vfx.balls.streak(from, open, col, m.height, () => sfx(SFX.pop, 0.5));
     sfx(SFX.quick, 0.45);
     if (recalled) {
       const rig = x.vfx.tetherRig(tv);

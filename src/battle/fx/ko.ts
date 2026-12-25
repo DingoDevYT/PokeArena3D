@@ -1,7 +1,7 @@
 import { Vector3 } from 'three/webgpu';
 import type { MonView } from '../mon';
 import { rockNear, rocksBlock, type TPSCamera } from '../camera';
-import { mkPose, orbitPoint } from '../director';
+import { fitFov, mkPose, orbitPoint } from '../director';
 import type { JuiceEvent } from '../juice';
 import { SH } from '../particles';
 import { rgb, type RGB } from './style';
@@ -28,7 +28,7 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 /** the side colours (VISUAL-PLAN §1.2: you, foe) */
 const YOU: RGB = rgb('#4faecc'), FOE: RGB = rgb('#dc5f6f'), WHITE: RGB = [1, 1, 1];
 /** a body's half-width for framing: its trunk radius, or 45% of its height for the wide ones (coils, wings, leaves) */
-const bodyExt = (m: MonView) => Math.max(m.radius, m.height * 0.45);
+const bodyExt = (m: MonView) => Math.max(m.radius, m.span * 0.45);
 /** The orbit's distance from the body's centre: game-feel 4.7's D = H x 1.5 + 2.4, never less than what holds the whole body with
  *  a 30% margin at FOV 48 (16:9: 76.7 degrees across) */
 const orbitDist = (H: number, ext: number) => Math.max(H * 1.5 + 2.4, (H * 0.65) / Math.tan(24 * DEG) + ext * 0.5, (ext * 1.3) / Math.tan(38.3 * DEG) + ext * 0.5);
@@ -80,12 +80,17 @@ export class KoCine {
     this.dim = 0.35 * smooth(0.08, 0.3, t) * (1 - smooth(1, 1.25, t));
     // ---- the orbit round the fainting Pokemon (the pair's middle on a double KO)
     const P = this.pose, C = this.v.copy(vic.centre);
-    let H = vic.height, ext = bodyExt(vic);
-    if (ko.both && mons[1 - ko.side]) { const o = mons[1 - ko.side]; C.add(o.centre).multiplyScalar(0.5); H = Math.max(H, o.height); ext = Math.max(ext, bodyExt(o)) + o.root.position.distanceTo(vic.root.position) / 2; }
+    let H = vic.span, ext = bodyExt(vic);
+    if (ko.both && mons[1 - ko.side]) { const o = mons[1 - ko.side]; C.add(o.centre).multiplyScalar(0.5); H = Math.max(H, o.span); ext = Math.max(ext, bodyExt(o)) + o.root.position.distanceTo(vic.root.position) / 2; }
     const D = orbitDist(H, ext), az = this.az0 + this.flip * 40 * DEG * easeOut((t - 0.08) / 0.92);
     orbitPoint(P, C, D, 0.25 + 0.12 * D, az, 48);
     P.look.copy(C);
     x.dir.clear(C, P.pos, true, minDist(H, ext));
+    // pulled in short of the orbit (a tree or a boulder of the cover on the line): the lens rises over the body by half what it lost;
+    // and it widens to hold a long body reaching toward it (Eternatus' spines filled the frame from 1 m off)
+    const short = D - Math.hypot(P.pos.x - C.x, P.pos.z - C.z);
+    if (short > 0.05) P.pos.y += short * 0.5;
+    if (!ko.both) P.fov = clamp(fitFov(vic, P.pos, H), 48, 62);
     const wIn = smooth(0.05, 0.27, t);
     if (t < 1 || !winner) { x.dir.shot('ko', 'orbit', P, wIn, { bars: b.over ? 0 : 1, hideHud: true }); this.outro(dt, x, b); return; }
     // ---- the winner
@@ -97,18 +102,23 @@ export class KoCine {
       if (sp) try { aud()?.cry?.(sp.isMega && sp.baseSpecies ? toId(sp.baseSpecies) : sp.id, 0.75, winner.side.ent.x); } catch { /* no audio */ }
     }
     // the angle is the winner's facing when the shot began (it may turn about afterwards), drifting 6 deg/s under the results
-    const W = this.win, wc = winner.centre, Hw = winner.height, yaw = this.yaw0 + this.drift;
+    const W = this.win, wc = winner.centre, Hw = winner.span, yaw = this.yaw0 + this.drift;
     if (b.over) this.drift += 6 * DEG * dt;
     // under the results: the winner where they ask for it (between the results column and the record ring) and at the height
     // they ask (visual-endcaps §4d.9), eased in over 0.25 s
     const fw = window.ZA_FRAME_WIN;
     this.frameK = fw ? this.frameK + (1 - this.frameK) * (1 - Math.exp(-dt / 0.25)) : this.frameK * Math.exp(-dt / 0.25);
-    const d0 = Hw * 1.3 + 2.8, dFw = fw ? clamp((Hw * 1.15) / (2 * Math.tan(26 * DEG) * Math.max(0.2, fw.h)), 2.5, 16) : d0;
+    // (a long body's head and jaw reach well past its middle toward the lens: Wailord's open mouth filled the frame, so the lens
+    // stands back by what the body reaches ahead of the usual half its height)
+    const ahead = Math.max(0, winner.vis.fwd - Hw * 0.5);
+    const d0 = Hw * 1.3 + 2.8 + ahead, dFw = fw ? clamp((Hw * 1.15) / (2 * Math.tan(26 * DEG) * Math.max(0.2, fw.h)) + ahead, 2.5, 16) : d0;
     const fx = Math.sin(yaw), fz = Math.cos(yaw), d = d0 + (dFw - d0) * this.frameK;
     W.pos.set(wc.x + fx * d - fz * 0.8, wc.y + 0.2, wc.z + fz * d + fx * 0.8);
     const chest = this.w.set(wc.x, wc.y + Hw * 0.18, wc.z);
     W.look.copy(chest); W.fov = 52; W.roll = 0;
-    x.dir.clear(chest, W.pos, true, minDist(Hw, bodyExt(winner)));
+    // (never nearer than 2.4 m off its front, and wider for a long one a rock pulled the lens in to)
+    x.dir.clear(chest, W.pos, true, Math.max(minDist(Hw, bodyExt(winner)), winner.vis.fwd + 2.4));
+    W.fov = clamp(fitFov(winner, W.pos, Hw), 52, 62);
     if (this.frameK > 1e-3 && fw) cam.offsetLook(W.pos, chest, fw.nx * this.frameK, fw.ny * this.frameK, W.fov, W.look);
     x.dir.shot('ko', 'winner', W, 1, { bars: b.over ? 0 : 1, hideHud: true, blend: 'ease', dur: 0.2 });
     this.outro(dt, x, b);
@@ -125,7 +135,7 @@ export class KoCine {
   }
   private lastBurst = 0;
   private burst(x: CineCtx, m: MonView, col: RGB) {
-    const K = x.vfx.K, c = m.centre, top = c.y + m.height * 0.6 + 0.6;
+    const K = x.vfx.K, c = m.centre, top = m.top + m.span * 0.1 + 0.6;
     for (let i = 0; i < 26; i++) {
       const p = K.pt(i % 2 ? SH.petal : SH.bit, c.x + rnd(-0.3, 0.3), top, c.z + rnd(-0.3, 0.3), rnd(1.4, 2.2), rnd(0.07, 0.12), rnd(0.06, 0.1), i % 3 ? col : WHITE, col, 1.4, 0);
       if (!p) return;
@@ -140,7 +150,7 @@ export class KoCine {
     // (on the attacker's side of the victim, so the fall is seen from the front; the 40 degree sweep runs further round). Each
     // candidate is scored by how much of the orbit's distance survives the court, rock and terrain tests along its sweep
     const bear = att && vic ? Math.atan2(vic.root.position.x - att.root.position.x, vic.root.position.z - att.root.position.z) : 0;
-    const C = vic.centre, ext = bodyExt(vic), D = orbitDist(vic.height, ext), mn = minDist(vic.height, ext), p = this.v;
+    const C = vic.centre, ext = bodyExt(vic), D = orbitDist(vic.span, ext), mn = minDist(vic.span, ext), p = this.v;
     let best = -1;
     for (const off of [70, -70, 110, -110]) {
       const s = Math.sign(off), a0 = bear + Math.PI + off * DEG;

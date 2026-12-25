@@ -1,4 +1,4 @@
-import { Box3, Color, Group, LoopOnce, LoopRepeat, Vector3, type AnimationAction, type Bone, type Object3D, type SkinnedMesh } from 'three/webgpu';
+import { Box3, Color, Group, LoopOnce, LoopRepeat, Vector3, type AnimationAction, type Bone, type Matrix4, type Mesh, type Object3D, type SkinnedMesh } from 'three/webgpu';
 import { disposeModel, spawnModel, speciesById, type Model } from '../engine/models';
 import { setFade } from '../engine/toon';
 import { PX, hex, sx as simX, sy as simY, wx, wz } from '../game/coords';
@@ -24,8 +24,12 @@ export type BodyPool = Map<string, Model[]>;
 /** Free what no side took. */
 export function drainPool(pool: BodyPool) { for (const a of pool.values()) for (const m of a) disposeModel(m); pool.clear(); }
 
-/** Per-species measurements, taken once on a live copy: when each attack clip's blow lands, and the run speed it suits. */
-interface Measure { impact: Record<string, number>; dur: Record<string, number> }
+/** Per-species measurements, taken once on a live copy: when each attack clip's blow lands, and the run speed it suits; vis:
+ *  where the body reaches through its idle (measureVis). */
+interface Measure { impact: Record<string, number>; dur: Record<string, number>; vis?: Vis }
+/** A body's reach through its idle, in metres from its feet (root space, facing +Z): its lowest and highest point (a hovering
+ *  body's lo is its hover; Eternatus' spines reach 1.7x its height), and how far it reaches ahead, behind and to either side. */
+export interface Vis { lo: number; hi: number; fwd: number; back: number; side: number }
 const measures = new Map<string, Measure>();
 /** when a special-attack clip fires: measured, else a little before its middle */
 const fireAt = (id: string, clip: string, dur: number) => measures.get(id)?.impact[clip] ?? dur * 0.45;
@@ -95,6 +99,19 @@ export class MonView {
   /** world position of the body's centre, for projectiles, numbers, rings */
   readonly centre = new Vector3();
   readonly head = new Vector3();
+  /** the body on the field's reach through its idle (measureVis: a flier's lo is its hover), and this frame's lowest and highest
+   *  world height of it (floored at its feet): what the shots, the plate, the lock ring and the hit span frame */
+  vis: Vis = { lo: 0, hi: 1, fwd: 0.5, back: 0.5, side: 0.5 };
+  bot = 0;
+  top = 1;
+  /** how tall the body stands through its idle (m): its height, or a flier's spread when its idle reaches further */
+  get span() { const lo = this.vis.lo; return Math.max(0.3, this.vis.hi - (lo < -0.04 ? lo : Math.max(0, lo))); }
+  /** world height of the foe nameplate's anchor (Battle3D.toScreen): nine-tenths up the body, on the sim's hover (eased, so a
+   *  hop or a dodge doesn't bounce the plate) */
+  plateY = 1.2;
+  private liftS = 0;
+  /** your Pokemon's see-through while its body stands between the lens and the foe (Battle3D.seeFoe eases it; 1 = solid) */
+  seeK = 1;
   /** G2's intro: the body stays out of sight (still placed and posed, so shots can frame its spot) until reveal() */
   held = false;
   /** reveal()'s grow-out-of-the-light, s left (0.3 s), and a one-shot clip held over the idle (reveal's roar, celebrate) */
@@ -219,7 +236,7 @@ export class MonView {
       else if (this.model) { this.model.root.visible = false; this.model.root.removeFromParent(); }
       this.cur = s.cur;
       this.model = this.models.get(s.cur);
-      this.act = null; this.actClip = ''; this.faintT = -1; this.hidePhase = 0; this.moveK = 0; this.bank = 0;
+      this.act = null; this.actClip = ''; this.faintT = -1; this.hidePhase = 0; this.moveK = 0; this.bank = 0; this.seeK = 1;
       if (this.model) {
         if (this.ghost?.m === this.model) this.endGhost(); // swapped straight back in
         this.root.add(this.model.root);
@@ -237,6 +254,7 @@ export class MonView {
     if (!mod) return;
     if (!mod.root.userData.face) faceSetup(mod); // a body that skipped modelFor (a Mega form)
     this.height = mod.height;
+    this.vis = measures.get(mod.sp.id)?.vis ?? (mod.root.userData.vis ??= { lo: 0, hi: mod.height, fwd: mod.radius, back: mod.radius, side: mod.radius });
 
     // ---- place + face
     const moving = Math.hypot(e.vx, e.vy) > 20;
@@ -341,7 +359,9 @@ export class MonView {
     this.lastFlash = e.flash;
     spring(this.recoil, 0, 120, 11, dt); spring(this.squash, 0, 260, 13, dt);
     this.flashK = Math.max(0, this.flashK - dt * 7);
-    let rx = this.recoil.x * 0.06, rz = 0, py = lift + mod.anim.lift() * mod.height, sy = 1 + this.squash.x * 0.03, spinX = 0, spinZ = 0;
+    // (an idle that dips under the floor its first frame stands on - Tentacruel's tentacles sank 15 cm - stands that much higher)
+    const sink = this.vis.lo < -0.04 ? -this.vis.lo : 0;
+    let rx = this.recoil.x * 0.06, rz = 0, py = lift + sink + mod.anim.lift() * mod.height, sy = 1 + this.squash.x * 0.03, spinX = 0, spinZ = 0;
     // windup / charge crouch, laser recoil shake
     if (act && !act.fired) { const k = clamp(act.t / Math.max(0.1, act.wind), 0, 1); sy *= 1 - 0.06 * ease.out(k) * (act.charging ? 1.5 : 1); if (act.charging || act.pow) rz += Math.sin(b.time * 60) * 0.012; }
     if (e.laser) { rx += -0.04 + Math.sin(b.time * 50) * 0.01; }
@@ -432,7 +452,7 @@ export class MonView {
     else { tint.setRGB(0, 0, 0); fx.tintAmt.value = 0; }
     // iframes blink (swap-in invulnerability, not the dodge)
     const blink = e.iframes > 0 && !e.dodge && e.enterT <= 0 && Math.floor(b.time * 20) % 2 === 0;
-    if (!m.fainted) setFade(fx, blink ? 0.45 : 1);
+    if (!m.fainted) setFade(fx, Math.min(blink ? 0.45 : 1, this.seeK > 0.98 ? 1 : this.seeK));
     // face: what the Pokemon is going through, most pressing first; EyeController shows it with whatever the model has
     // (eye / mouth atlas cells, eyelid and jaw bones). Runs after the mixer, so it sits on top of the clip.
     this.painT = Math.max(0, this.painT - dt);
@@ -456,9 +476,13 @@ export class MonView {
     // ---- anchors for effects (this body's matrices only: a recalling ghost's are the render's)
     this.root.updateWorldMatrix(false, false);
     mod.root.updateMatrixWorld(true);
-    const gy = this.gy;
-    this.centre.set(this.root.position.x, gy + py + H * 0.5, this.root.position.z);
-    this.head.set(this.root.position.x, gy + py + H * 1.02, this.root.position.z);
+    // (lo: the body's lowest point over py's base; a sinking idle's is under it, by the sink py added above)
+    const gy = this.gy, V = this.vis, lo = V.lo < -0.04 ? V.lo : Math.max(0, V.lo);
+    this.centre.set(this.root.position.x, gy + py + (lo + V.hi) * 0.5, this.root.position.z);
+    this.head.set(this.root.position.x, gy + py + V.hi + H * 0.02, this.root.position.z);
+    this.bot = gy + py + lo; this.top = gy + py + V.hi;
+    this.liftS += (Math.max(0, e.z) / PX - this.liftS) * (1 - Math.exp(-wall * 4));
+    this.plateY = gy + this.liftS + sink + lo + (V.hi - lo) * 0.9 + 0.25;
     this.chest.copy(this.centre);
     const am = mod.root.userData.mouth as Anchor | null | undefined, ab = mod.root.userData.back as Anchor | null | undefined;
     this.mouthKind = am ? am.kind : '';
@@ -493,12 +517,12 @@ export class MonView {
       if (!ok) ok = !!resolveOrigin(mod.root, this.speciesId, mv, this.shot, this.originW);
     }
     this.originMove = ok && mv ? mv.id : '';
-    // for the sim's 3D hit tests (battle.js bodyV): this body's feet-to-top span and mouth height, in sim px above height 0
-    // (the ground it stands on included)
+    // for the sim's 3D hit tests (battle.js bodyV): this body's bottom-to-top span as drawn (a flier's from its hover up, not
+    // from the floor under it) and mouth height, in sim px above height 0 (the ground it stands on included)
     // where shots leave (sim px): the move's own fire point, else the mouth; the sim fires through the crosshair from here
     const fire = this.originMove ? this.originW : am ? this.mouthW : null;
     const bv = this.bv;
-    bv.foot = (gy + py) * PX; bv.top = (gy + py + H) * PX; bv.mouth = (fire ? Math.max(gy + 0.2, fire.y) : Math.max(gy + 0.45, this.centre.y + H * 0.12)) * PX;
+    bv.foot = this.bot * PX; bv.top = this.top * PX; bv.mouth = (fire ? Math.max(gy + 0.2, fire.y) : Math.max(gy + 0.45, this.centre.y + H * 0.12)) * PX;
     bv.mx = fire ? simX(fire.x) : undefined; bv.my = fire ? simY(fire.z) : undefined;   // the sim reads mx only when it is a number
     ((window as unknown as { BODYV3D?: object[] }).BODYV3D ??= [])[this.side.idx] = bv;
   }
@@ -691,6 +715,37 @@ function measureSpecies(mod: Model) {
   A.stopAll();
   if (A.actions.has(CLIP.idle)) { const a = A.actions.get(CLIP.idle)!; a.setLoop(LoopRepeat, Infinity); }
   A.play(A.idleName ?? CLIP.idle); A.mixer.update(0);
+  out.vis = measureVis(mod, inv);
+  if (A.current) A.current.time = 0;
+  A.mixer.update(0);
   measures.set(mod.sp.id, out);
-  void Box3; void ({} as Object3D);
+  void Box3;
+}
+
+/* Where the body reaches through its idle (Vis): four poses across the clip, every shown mesh (a clip's hidden parts left out),
+   a sampled vertex set (at most ~1500 a mesh, skinned and morphed as drawn). models.ts sizes a body by its first idle frame's box
+   and stands it on its lowest point plus its hover, which nothing downstream knew: the nameplate, the KO and intro shots, the
+   lock ring and the hit span all took a flier's feet for the floor (Zubat's whole body sits above its "centre"). */
+function measureVis(mod: Model, inv: Matrix4): Vis {
+  const root = mod.root, A = mod.anim, idle = A.current, v = new Vector3(), meshes: Mesh[] = [];
+  const shown = (o: Object3D) => { for (let p: Object3D | null = o; p && p !== root; p = p.parent) if (!p.visible) return false; return true; };
+  root.traverse((o) => { if ((o as Mesh).isMesh && shown(o)) meshes.push(o as Mesh); });
+  let lo = Infinity, hi = -Infinity, fwd = 0, back = 0, side = 0;
+  const N = idle ? 4 : 1;
+  for (let s = 0; s < N; s++) {
+    if (idle) { idle.time = (s / N) * idle.getClip().duration; A.mixer.update(0); }
+    root.updateMatrixWorld(true);
+    for (const m of meshes) {
+      const pos = m.geometry.getAttribute('position');
+      if (!pos) continue;
+      const step = Math.max(1, Math.ceil(pos.count / 1500));
+      for (let i = 0; i < pos.count; i += step) {
+        m.getVertexPosition(i, v); v.applyMatrix4(m.matrixWorld).applyMatrix4(inv);
+        if (v.y < lo) lo = v.y; if (v.y > hi) hi = v.y;
+        if (v.z > fwd) fwd = v.z; if (-v.z > back) back = -v.z; if (Math.abs(v.x) > side) side = Math.abs(v.x);
+      }
+    }
+  }
+  if (!(hi > lo)) return { lo: 0, hi: mod.height, fwd: mod.radius, back: mod.radius, side: mod.radius };
+  return { lo, hi, fwd, back, side };
 }

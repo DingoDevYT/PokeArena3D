@@ -1,6 +1,7 @@
 import { Vector3 } from 'three/webgpu';
 import { keepClear, rocksBlock } from './camera';
 import { groundY } from './terrain';
+import type { MonView } from './mon';
 
 /* The Director (docs/improve/wow-features.md F0, PLAN G2 item 1): the one owner of the camera while a cinematic has it. The
    cinematics (fx/intro.ts, fx/ko.ts) are driven by synced sim clocks (B.countdown, B.ko.t), so both screens of an online match
@@ -25,6 +26,9 @@ export interface ShotOpts {
   bars?: number; hideHud?: boolean;
   /** offline only: a press skips (battle3d.ts reads skippable) */
   skippable?: boolean;
+  /** a subject past the look point the lens must keep in view (the foe's trainer behind their Pokemon): the near-lens dissolve
+   *  (world/lens.ts) clears props and tall grass on the line to it, not only to the look point */
+  see?: Vector3;
 }
 
 export class Director {
@@ -41,6 +45,9 @@ export class Director {
   hideK = 0;
   /** a skip was asked (battle3d.ts sets it from a press; the cinematic reads and clears it) */
   skipAsked = false;
+  /** this frame's ShotOpts.see, when the shot named one (seeOn) */
+  readonly see = new Vector3();
+  seeOn = false;
   get busy() { return this.w > 0.001; }
 
   private asked = false;
@@ -58,6 +65,7 @@ export class Director {
   shot(name: string, id: string, p: Pose, w: number, o: ShotOpts = {}) {
     this.asked = true;
     this.name = name; this.skippable = !!o.skippable; this.hideHud = !!o.hideHud; this.wantBars = o.bars ?? 0;
+    this.seeOn = !!o.see; if (o.see) this.see.copy(o.see);
     if (id !== this.id) {
       // the new shot starts from the pose on screen (the last output, or the gameplay camera's when none was up)
       const was = this.id !== '' && this.w > 0.001;
@@ -76,7 +84,7 @@ export class Director {
 
   /** after the cinematics have asked for their shots this frame (dt: wall seconds) */
   update(dt: number) {
-    if (!this.asked) { this.w = 0; this.id = ''; this.name = ''; this.skippable = false; this.hideHud = false; this.wantBars = 0; }
+    if (!this.asked) { this.w = 0; this.id = ''; this.name = ''; this.skippable = false; this.hideHud = false; this.wantBars = 0; this.seeOn = false; }
     this.asked = false;
     this.bt += dt;
     const bars = this.w > 0.001 ? this.wantBars : 0;
@@ -85,7 +93,7 @@ export class Director {
   }
 
   /** drop whatever is up at once (a new battle) */
-  stop() { this.w = 0; this.id = ''; this.name = ''; this.barsK = 0; this.hideK = 0; this.skipAsked = false; this.asked = false; }
+  stop() { this.w = 0; this.id = ''; this.name = ''; this.barsK = 0; this.hideK = 0; this.skipAsked = false; this.asked = false; this.seeOn = false; }
 
   /** the box the lens stays in (|x|, |z|: the court and the chase camera's pad, Battle3D sets it per arena) */
   readonly bounds = { x: 1e9, z: 1e9 };
@@ -121,6 +129,17 @@ export class Director {
     pos.y = Math.max(pos.y, groundY(pos.x, pos.z) + 0.6);
     return pos;
   }
+}
+
+/** The vertical FOV (degrees) that holds body m from a lens at `pos`: its height H and its longest reach, both from its near
+ *  side (what of it reaches toward the lens, off its root), with a margin. A long body (Wailord, Eternatus) seen end-on, or one
+ *  a rock pulled the lens in to, outgrew the fixed FOVs of the intro and KO shots. */
+export function fitFov(m: MonView, pos: Vector3, H: number) {
+  const S = m.root.position, V = m.vis, dx = pos.x - S.x, dz = pos.z - S.z, d = Math.max(0.5, Math.hypot(dx, dz));
+  const y = m.root.rotation.y, f = (Math.sin(y) * dx + Math.cos(y) * dz) / d, s = Math.sqrt(Math.max(0, 1 - f * f));
+  const near = (f > 0 ? f * V.fwd : -f * V.back) + s * V.side, de = Math.max(1, d - near * 0.8);
+  const asp = Math.max(1, innerWidth / Math.max(1, innerHeight));
+  return (2 * Math.max(Math.atan((H * 0.7) / de), Math.atan(Math.max(V.fwd, V.back, V.side) / de / asp)) * 180) / Math.PI;
 }
 
 // ---------------------------------------------------------------- the shot library (each writes `out` and returns it)

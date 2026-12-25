@@ -124,7 +124,9 @@ export class Pokeballs {
         b.lid.rotation.x = -OPEN * (1 - (1 - ok) ** 3);
         b.g.position.y = b.to.y + 0.08 * Math.sin(Math.PI * clamp(t / 0.3, 0, 1));
         glow = Math.max(glow, 1.4 * (1 - clamp(t / 0.35, 0, 1)));
-        const s = 1 - clamp((t - 0.32) / 0.16, 0, 1);
+        // (a mid-fight streak's ball goes as soon as its lid is open: the body it lets out is grown by then, and a ball hanging
+        // 0.3 s in front of it read as stuck to its back)
+        const s = b.streak ? 1 - clamp((t - OPEN_T - 0.02) / 0.12, 0, 1) : 1 - clamp((t - 0.32) / 0.16, 0, 1);
         b.g.scale.setScalar(Math.max(0.001, s));
         if (s <= 0) { b.phase = 'off'; b.g.visible = false; }
       }

@@ -25,6 +25,22 @@ import hurt from '../data/hurt.json';
 
 const touchOn = () => !!(window as unknown as { TOUCH?: { on: boolean } }).TOUCH?.on;
 
+/** Does the segment a -> b cross the box (slabs)? */
+function segBox(a: Vector3, b: Vector3, X: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }) {
+  const T = SLAB; T[0] = 0; T[1] = 1;
+  return slab(a.x, b.x, X.x0, X.x1, T) && slab(a.y, b.y, X.y0, X.y1, T) && slab(a.z, b.z, X.z0, X.z1, T);
+}
+const SLAB = [0, 1];
+/** one axis of segBox: narrows the segment's [t0, t1] inside the slab lo..hi; false once nothing is left */
+function slab(p: number, q: number, lo: number, hi: number, T: number[]) {
+  const d = q - p;
+  if (Math.abs(d) < 1e-9) return p >= lo && p <= hi;
+  let u = (lo - p) / d, v = (hi - p) / d;
+  if (u > v) { const w = u; u = v; v = w; }
+  T[0] = Math.max(T[0], u); T[1] = Math.min(T[1], v);
+  return T[0] <= T[1];
+}
+
 /** One arena build in the registry: its sim arena id, the build (never rejects: a failure resolves to the fallback floor) */
 type ArenaSlot = { id: string; p: Promise<ArenaView>; failed: boolean };
 
@@ -602,19 +618,47 @@ export class Battle3D {
     LENS.on.value = b.demo ? 0 : 1;
     LENS.cam.value.copy(cp);
     // (a cinematic's subject while it has the screen: props between the lens and it go see-through instead)
-    const cine = D.w > 0.5 && mc.w <= 0.001, fc = cine ? D.pose.look : me.centre;
+    // (a shot that names a subject past its look point, the foe's trainer behind their Pokemon in the intro, keeps the line to it
+    // clear instead: the tall grass round the foe's spawn hid the throw on four arenas. The grass disc still ends at the look)
+    const cine = D.w > 0.5 && mc.w <= 0.001, fl = cine ? D.pose.look : me.centre, fc = cine && D.seeOn ? D.see : fl;
     LENS.focus.value.copy(fc);
-    LENS.rFocus.value = cine ? 0.8 : me.height * 0.5;
-    LENS.grass.value = Math.max(3.5, Math.hypot(fc.x - cp.x, fc.z - cp.z) - 0.6);
+    LENS.rFocus.value = cine ? (D.seeOn ? 1.1 : 0.8) : me.height * 0.5;
+    LENS.grass.value = Math.max(3.5, Math.hypot(fl.x - cp.x, fl.z - cp.z) - 0.6);
     LENS.foot.value = Math.max(0.6, me.radius);
     const sh = this.arena.lensShell;   // past a wall line (the Power Plant's end walls): the wall at the lens opens
     LENS.shell.value = sh && (Math.abs(cp.x) > sh.x || Math.abs(cp.z) > sh.z) ? 1 : 0;
+    this.seeFoe(me, this.mons[1 - this.me], mine >= 0 && !b.over && !b.choose && D.w < 0.3 && mc.w < 0.3, wall);
     perf.begin('render');
     this.view.render();
     perf.end('render'); perf.begin('portrait');
     this.portrait.draw(this.R, me, b, wall);
     perf.end('portrait');
     perf.drawEnd(this.R, b);
+  }
+
+  /* Your Pokemon goes see-through (0.35) while its body stands between the lens and the foe: from behind a long or big body
+     (Wailord, Kyogre, Snorlax up close) the chase camera saw only its back, never the foe or the moves. The test: does the lens's
+     line to the foe's middle and to its top pass through your body's idle box (MonView.vis, in its own frame, trimmed 15%: the
+     box is generous at fins and tails)? Both blocked fades it in 0.1 s; clear, it comes back. Its blended twins are compiled
+     with the warm-up (drawAll draws every body faded), so it builds nothing. */
+  private seeA = new Vector3();
+  private seeB = new Vector3();
+  private seeBox = { x0: 0, x1: 0, y0: 0, y1: 0, z0: 0, z1: 0 };
+  private seeFoe(me: MonView, foe: MonView, live: boolean, dt: number) {
+    for (const m of this.mons) if (m !== me) m.seeK = 1;
+    let want = 1;
+    if (live && me.model && foe?.model && !activeMon(foe.side).fainted && foe.model.root.visible) {
+      const V = me.vis, k = 0.85, lo = me.bot, hi = lo + (me.top - lo) * k, X = this.seeBox;
+      X.x0 = -V.side * k; X.x1 = V.side * k; X.y0 = lo; X.y1 = hi; X.z0 = -V.back * k; X.z1 = V.fwd * k;
+      const a = this.toBody(me, this.camera.cam.position, this.seeA);
+      if (segBox(a, this.toBody(me, foe.centre, this.seeB), X) && segBox(a, this.toBody(me, this.seeB.copy(foe.root.position).setY(foe.top), this.seeB), X)) want = 0.35;
+    }
+    me.seeK += (want - me.seeK) * (1 - Math.exp(-dt * 22));
+  }
+  /** world point p in body m's frame (x across, y up as in the world, z along its facing) */
+  private toBody(m: MonView, p: Vector3, out: Vector3) {
+    const R = m.root.position, y = m.root.rotation.y, c = Math.cos(y), s = Math.sin(y), dx = p.x - R.x, dz = p.z - R.z, py = p.y;
+    return out.set(dx * c - dz * s, py, dx * s + dz * c);
   }
 
   /* G2's big moments, each drawn frame before the bodies update: the intro's 1.2 s goes on the count of a fresh fight's first
@@ -679,7 +723,8 @@ export class Battle3D {
     if (b && this.ready) {
       for (const m of this.mons) {
         const e = m.side.ent, dy = e.y - y;
-        if (Math.abs(e.x - x) < 70 && dy > -30 && dy < 190) { h = m.root.position.y + m.height * 0.9 + 0.25 + Math.max(0, dy - 20) / PX * 0.35; gx = e.x; gy = e.y; break; }
+        // (plateY: 90% up the body as drawn, a flier's hover included: Zubat's and Eternatus' plates sat inside their bodies)
+        if (Math.abs(e.x - x) < 70 && dy > -30 && dy < 190) { h = m.plateY + Math.max(0, dy - 20) / PX * 0.35; gx = e.x; gy = e.y; break; }
       }
     }
     return this.project(this.tmp.set(wx(gx), h, wz(gy)));
@@ -711,11 +756,11 @@ export class Battle3D {
   /** Screen rect (CSS px) of an upright box round a fighter's body (as TrainerView.box), or null when none of it is in
    *  front of the lens. */
   private bodyRect(m: MonView) {
-    const cam = this.camera.cam, v = this.tmp, o = this.boxR, r = Math.max(m.radius, m.height * 0.35), y0 = m.centre.y - m.height / 2;
+    const cam = this.camera.cam, v = this.tmp, o = this.boxR, r = Math.max(m.radius, m.span * 0.35), y0 = m.bot, y1 = m.top;
     o.x0 = o.y0 = Infinity; o.x1 = o.y1 = -Infinity;
     let n = 0;
     for (let i = 0; i < 8; i++) {
-      v.set(m.centre.x + (i & 1 ? r : -r), y0 + (i & 2 ? m.height : 0), m.centre.z + (i & 4 ? r : -r)).applyMatrix4(cam.matrixWorldInverse);
+      v.set(m.centre.x + (i & 1 ? r : -r), i & 2 ? y1 : y0, m.centre.z + (i & 4 ? r : -r)).applyMatrix4(cam.matrixWorldInverse);
       if (v.z > -0.05) continue;
       v.applyMatrix4(cam.projectionMatrix); n++;
       const sx = (v.x * 0.5 + 0.5) * innerWidth, sy = (-v.y * 0.5 + 0.5) * innerHeight;
@@ -795,10 +840,11 @@ export class Battle3D {
     if (this.camera.locked && foe.model) {
       // Z-A's lock-on (visual-hud §4c.12, §4d.11): two bracket arcs round the foe's body and a foe-coloured marker over them,
       // popping in over 180 ms and breathing 3% (neither under reduced motion); no glow, no top-centre bar
-      const p = this.project(this.tmp.copy(foe.root.position).setY(foe.root.position.y + foe.height * 0.55), this.scr);
+      // (round the body as drawn: a flier's hover lifted it out of a ring set on its feet)
+      const p = this.project(this.tmp.copy(foe.root.position).setY(foe.bot + (foe.top - foe.bot) * 0.55), this.scr);
       this.lockT0 ||= now;
       const k = Math.min(1, (now - this.lockT0) / 180), back = 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2;
-      const R = Math.max(34 * u, Math.min(160 * u, foe.height * 120 * p.k * 0.62)) * (calm ? 1 : (1.4 - 0.4 * back) * (1 + 0.03 * Math.sin(now / 1000 * 2 * Math.PI / 1.2)));
+      const R = Math.max(34 * u, Math.min(160 * u, foe.span * 120 * p.k * 0.62)) * (calm ? 1 : (1.4 - 0.4 * back) * (1 + 0.03 * Math.sin(now / 1000 * 2 * Math.PI / 1.2)));
       c.save(); c.translate(p.x, p.y); c.lineCap = 'round';
       for (const [w, col] of [[4.5 * u, 'rgba(1,14,34,0.55)'], [2.5 * u, '#fff']] as const) {
         c.lineWidth = w; c.strokeStyle = col;

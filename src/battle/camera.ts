@@ -191,7 +191,7 @@ export class TPSCamera {
     let t = -1;
     this.onFoe = false;
     if (foeAlive) { // the foe as an upright cylinder
-      const fp = foe.root.position, r = foe.radius, y0 = foe.centre.y - foe.height / 2, y1 = y0 + foe.height;
+      const fp = foe.root.position, r = foe.radius, y0 = foe.bot, y1 = foe.top;
       const ox = o.x - fp.x, oz = o.z - fp.z, a = d.x * d.x + d.z * d.z, b2 = ox * d.x + oz * d.z, c = ox * ox + oz * oz - r * r, disc = b2 * b2 - a * c;
       if (a > 1e-6 && disc >= 0) { const th = (-b2 - Math.sqrt(disc)) / a, y = o.y + d.y * th; if (th > 0 && y >= y0 && y <= y1) { t = th; this.onFoe = true; } }
     }
@@ -207,7 +207,7 @@ export class TPSCamera {
     const o = this.cam.position, d = this.ray.direction.set(0, 0, -1).applyQuaternion(this.cam.quaternion);
     let t = -1;
     if (foeAlive) { // the foe as an upright cylinder
-      const fp = foe.root.position, r = foe.radius, y0 = foe.centre.y - foe.height / 2, y1 = y0 + foe.height;
+      const fp = foe.root.position, r = foe.radius, y0 = foe.bot, y1 = foe.top;
       const ox = o.x - fp.x, oz = o.z - fp.z, a = d.x * d.x + d.z * d.z, b2 = ox * d.x + oz * d.z, c = ox * ox + oz * oz - r * r, disc = b2 * b2 - a * c;
       if (a > 1e-6 && disc >= 0) { const th = (-b2 - Math.sqrt(disc)) / a, y = o.y + d.y * th; if (th > 0 && y >= y0 && y <= y1) t = th; }
     }
@@ -311,7 +311,9 @@ export class TPSCamera {
     this.dist += (want - this.dist) * (1 - Math.exp(-dt * 4));
     const f = this.sF.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     const right = this.sR.set(-f.z, 0, f.x);
-    const tgt = this.sT.copy(me.root.position).setY(me.root.position.y + H * 0.78 + 0.35);
+    // (a long body's head reaches far ahead of its root: the pivot rises by a third of that, so the view clears it toward the foe
+    // (Wailord's back hid the whole fight); bipeds and most quadrupeds reach less than half their height ahead: no change)
+    const tgt = this.sT.copy(me.root.position).setY(me.root.position.y + H * 0.78 + 0.35 + Math.max(0, me.vis.fwd - H * 0.5) * 0.35);
     const shoulder = this.wideShoulder ? 0.8 + H * 0.3 : 0.45 + H * 0.22;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const desired = this.sD.copy(tgt).addScaledVector(f, -this.dist * cp).addScaledVector(right, shoulder).setY(tgt.y + this.dist * sp);

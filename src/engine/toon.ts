@@ -1,4 +1,4 @@
-import { Color, DataTexture, Mesh, MeshToonNodeMaterial, NearestFilter, RedFormat, Vector4, type EventDispatcher, type Material, type MeshStandardMaterial, type Node, type Object3D, type Texture, type UniformNode } from 'three/webgpu';
+import { Color, DataTexture, DoubleSide, FrontSide, Mesh, MeshToonNodeMaterial, NearestFilter, RedFormat, Vector4, type EventDispatcher, type Material, type MeshStandardMaterial, type Node, type Object3D, type Texture, type UniformNode } from 'three/webgpu';
 import { abs, clamp, float, fract, materialColor, materialOpacity, max, min, mix, normalView, positionView, select, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 
 import { fxMaterial, type FxSpec } from './fxmat';
@@ -226,6 +226,16 @@ function twin(m: Material) {
     const ud = m.userData; m.userData = {};                    // uniforms in userData: shared, not JSON-copied
     t = m.clone(); m.userData = ud; t.userData = ud;
     t.transparent = true;
+    // A faded body (the swap-in blink, the faint, your see-through Pokemon) is see-through all the way:
+    // - a cutout (the SV bodies models.ts turns from blended to alpha-tested at 0.5) tested the faded alpha: at 0.45 every fragment
+    //   failed and only the ink hull was left, a near-black silhouette strobing through each blink (Onix, Alakazam, Rapidash and
+    //   29 more SV bodies). Its holes (alpha 0) still go at 0.1;
+    // - no ink hull under it (as trainer.ts does for its near-lens fade): three's outline pass draws the opaque hull right before
+    //   the mesh, under the blended body;
+    // - front faces only: a double-sided body (cull-off .mat parts) showed its own inside through itself
+    if (t.alphaTest > 0.1) t.alphaTest = 0.1;
+    (t as Material & { isMeshToonNodeMaterial?: boolean }).isMeshToonNodeMaterial = false;
+    if (t.side === DoubleSide) t.side = FrontSide;
     twins.set(m, t);
   }
   return t;

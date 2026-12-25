@@ -274,13 +274,15 @@ export class Slice {
   }
   /** the zone a spot is in */
   private zoneOf(k: string | null): M.Zone { return (k && M.SPOTS[k]?.zone) || 'over'; }
+  /** one person to where the flags put them (a zone built ahead of its door places its own people so, moving no one mid-scene) */
+  private placeOne(id: string) {
+    const p = this.people[id], k = this.spotOf(id), s = k ? M.SPOTS[k] : null;
+    p.hidden = !s; p.fadeK = 1;
+    if (s) { p.at(s.x, s.z, s.yaw); p.wantYaw = null; p.zone = this.zoneOf(k); }
+  }
   /** everyone to where the flags put them, now (a load, a New Journey, a Continue) */
   private placeAll() {
-    for (const [id, p] of Object.entries(this.people)) {
-      const k = this.spotOf(id), s = k ? M.SPOTS[k] : null;
-      p.hidden = !s; p.fadeK = 1;
-      if (s) { p.at(s.x, s.z, s.yaw); p.wantYaw = null; p.zone = this.zoneOf(k); }
-    }
+    for (const id of Object.keys(this.people)) this.placeOne(id);
     const d = M.SPOTS[this.spotOf('dog')!];
     this.dog?.at(d.x, d.z, d.yaw);
     this.placePonyta();
@@ -507,14 +509,49 @@ export class Slice {
     if (z !== 'gym') for (let k = 0; k < 3; k++) this.gym?.dust(k, 0, 0, 0, 0);
   }
   private get here() { return this.zone === 'cave' && this.cave ? this.cave : this.zone === 'gym' && this.gym ? this.gym : this.zone === 'r03' && this.r03 ? this.r03 : this.zone === 't02' && this.t02 ? this.t02 : this.zone === 'g02' && this.g02r.world ? this.g02r.world : this.world; }
-  /** G01's world, built the first time its door is walked through (behind the black), then kept */
-  private ensureGym() {
-    return (this.gymP ??= buildGym().then((g) => { this.gym = g; return g; }, (e) => { this.gymP = undefined; throw e; }));
+  /** a zone build's pace: a few ms a frame when fetched ahead (prefetch()), long slices behind the black (a door taken while the build
+   *  is still under way hurries it; an ahead call never slows a build the door started) */
+  private paceFor(p: Pace, started: boolean, ahead: boolean) { if (!started || !ahead) p.budget = ahead ? 5 : 50; return p; }
+  private ahead = new Set<string>();
+  /** each zone is built ahead, a few ms a frame, once its way in is open and the walker nears it (bug hunt S3: the Ringbarrow's first
+   *  entry stood 13 s behind the black, G01's 5 s, R03's 8.5 s); a build that fails here is tried again at the door */
+  private prefetch() {
+    if (this.mode !== 'world') return;
+    const P = this.player, near = (x: number, z: number, r: number) => Math.hypot(P.x - x, P.z - z) < r;
+    const go = (k: string, open: boolean, build: () => Promise<unknown>) => {
+      if (!open || this.ahead.has(k)) return;
+      this.ahead.add(k); build().catch(() => { /* built again behind the black */ });
+    };
+    if (this.zone === 'over') {
+      const d = this.world?.doors.barn, Kb = M.BRIDGE;
+      go('cave', !!this.flags.d01open && (near(M.BARROW.x, M.BARROW.z, 60) || near(M.GROTTO.x, M.GROTTO.z, 60)), () => this.ensureCave(true));
+      go('gym', !!this.flags.ring && !!d && near(d.x, d.z, 50), () => this.ensureGym(true));
+      go('r03', M.GATE.g1 && near(Kb.x1, Kb.z, 60), () => this.ensureR03(true));
+    } else if (this.zone === 'r03') go('t02', P.z < M.R03.endZ + 60, () => this.ensureT02(true));
+    else if (this.zone === 't02') { const H = M.T02.hall; go('g02', this.badges.includes('g01') && near(H.x - H.hx, H.z, 45), () => this.g02r.ensure(true)); }
+  }
+  private gymPace: Pace = { budget: 50 };
+  /** G01's world, built ahead or the first time its door is walked through (behind the black), then kept */
+  private ensureGym(ahead = false) {
+    const pace = this.paceFor(this.gymPace, !!this.gymP, ahead);
+    return (this.gymP ??= buildGym(undefined, pace).then((g) => { this.gym = g; return g; }, (e) => { this.gymP = undefined; throw e; }));
   }
   private async warmGym() {
     if (this.gymWarm) return;
     this.gymWarm = true;
-    try { await this.R.renderer.compileAsync(this.scene, this.cam.cam); } catch { /* compiles on first draw */ }
+    await this.warmFrame('gym');
+  }
+  /** a zone's first frame behind the black, drawn inside warmPipelines (the battle's way): every pipeline it asks for, the post chain's
+   *  passes and the sun's shadow map too, compiles side by side in the GPU process. compileAsync took 10 s in the cave (bug hunt S3)
+   *  and 4-6 s in G01 and R03: the frames drawn while it yielded made their pipelines one by one, which the GPU process compiled in a
+   *  row. The draw is done on return (bodies stood out for it can go back); the promise settles when the pipelines are ready */
+  private warmFrame(label: string): Promise<void> {
+    let warm: Promise<void> = Promise.resolve();
+    try {
+      (this.R.renderer as unknown as { _nodes?: { nodeFrame?: { update(): void } } })._nodes?.nodeFrame?.update();
+      warm = warmPipelines(this.R.renderer, () => this.render());
+    } catch (e) { console.warn('[adventure] ' + label + ' warm', e); }
+    return withTimeout(warm, 10000, label + ' pipelines').catch(() => { /* the first frames draw what is ready */ });
   }
   /** into the Threshing Barn by its side door (05 §1.1: entering autosaves; the keeper's grounds build behind the same black) */
   private async enterGym() {
@@ -547,22 +584,36 @@ export class Slice {
   private r03Warm = false;
   /** R03's named elder (08 §10.2): Old Wend, a big Slowpoke asleep by the Gorge Falls' pool */
   private oldWend?: Mon;
-  /** R03's world and people, built the first time the bridge's east end is crossed (behind the black), then kept */
-  private ensureR03() {
-    return (this.r03P ??= buildR03().then(async (r) => {
-      this.r03 = r;
-      const fresh = R03_CAST.filter((id) => !this.people[id]).map((id) => this.addPerson(id));
-      const ow = this.oldWend = new Mon('slowpoke', this.root); ow.zone = 'r03'; ow.pose = 'Sleep'; this.extras.push(ow);
-      const ids = [...new Set([...S.TABLES.R03A.rows, ...S.TABLES.R03B.rows].map(([id]) => id))].filter((id) => DEX.species[id] && speciesById(id));
-      for (const id of ids) if (!this.wildPool.has(id)) { const m = new Mon(id, this.root); m.zone = 'r03'; m.hidden = true; this.wildPool.set(id, m); this.extras.push(m); }
-      await Promise.all([...fresh.map((p) => p.load()), ow.load(), ...[...this.wildPool.values()].map((m) => m.load())].map((p) => p.catch(() => null)));
-      ow.root.scale.setScalar(1.3);
-      for (const m of this.wildPool.values()) m.prepFade();
+  /** R03's world, built ahead or the first time the bridge's east end is crossed (behind the black), then kept; its people, wild
+   *  bodies and Old Wend at the door (a model's set-up is one 30-70 ms task: folk()) */
+  private r03Pace: Pace = { budget: 50 };
+  private r03WildP?: Promise<void>;
+  private ensureR03(ahead = false) {
+    const pace = this.paceFor(this.r03Pace, !!this.r03P, ahead);
+    const world = (this.r03P ??= buildR03(undefined, pace).then((r) => { this.r03 = r; return r; }, (e) => { this.r03P = undefined; throw e; }));
+    return ahead ? world : world.then(async (r) => { await Promise.all([this.folk('r03', R03_CAST), this.r03WildP ??= this.r03Wild()]); return r; });
+  }
+  private async r03Wild() {
+    const ow = this.oldWend = new Mon('slowpoke', this.root); ow.zone = 'r03'; ow.pose = 'Sleep'; this.extras.push(ow);
+    const ids = [...new Set([...S.TABLES.R03A.rows, ...S.TABLES.R03B.rows].map(([id]) => id))].filter((id) => DEX.species[id] && speciesById(id));
+    for (const id of ids) if (!this.wildPool.has(id)) { const m = new Mon(id, this.root); m.zone = 'r03'; m.hidden = true; this.wildPool.set(id, m); this.extras.push(m); }
+    await Promise.all([ow.load(), ...[...this.wildPool.values()].map((m) => m.load())].map((p) => p.catch(() => null)));
+    ow.root.scale.setScalar(1.3);
+    for (const m of this.wildPool.values()) m.prepFade();
+    this.initR03Wild();
+  }
+  /** a zone's own people, made and loaded at its door (behind the black, with the world's warm-up to come): a body's assembly is one
+   *  45-60 ms task, too long for a frame beside the walk, so a zone built ahead brings its world only. They are placed as the flags
+   *  say (everyone else is placed again at the door) */
+  private folkP: Record<string, Promise<void>> = {};
+  private folk(k: string, cast: string[]) {
+    return (this.folkP[k] ??= (async () => {
+      const fresh = cast.filter((id) => !this.people[id]).map((id) => this.addPerson(id));
+      for (const p of fresh) p.hidden = true;
+      await Promise.all(fresh.map((p) => p.load().catch(() => null)));
       for (const p of fresh) { p.fade(0.5); p.fade(1); }
-      this.initR03Wild();
-      this.placeAll();
-      return r;
-    }, (e) => { this.r03P = undefined; throw e; }));
+      for (const id of cast) this.placeOne(id);
+    })());
   }
   private async warmR03() {
     if (this.r03Warm) return;
@@ -570,8 +621,9 @@ export class Slice {
     // the wild bodies and the folk stand before the lens for the compile (a hidden one compiles nothing), then back where they belong
     const P = this.player, pool = [...this.wildPool.values()].filter((m) => m.hidden);
     pool.forEach((m, i) => { m.at(P.x + Math.sin(this.cam.yaw) * (5 + (i % 4)) + ((i % 3) - 1) * 1.6, P.z + Math.cos(this.cam.yaw) * (5 + (i % 4))); m.zone = 'r03'; m.y = P.y; m.hidden = false; m.root.visible = true; m.update(0); });
-    try { await this.R.renderer.compileAsync(this.scene, this.cam.cam); } catch { /* compiles on first draw */ }
+    const warm = this.warmFrame('r03');
     for (const m of pool) { m.hidden = true; m.root.visible = false; }
+    await warm;
   }
   /** off Kingpost Bridge's east end into R03 (S14's seam: a dark door, 0.4 s each way) */
   private async enterR03() {
@@ -692,25 +744,21 @@ export class Slice {
   t02?: T02World;
   private t02P?: Promise<T02World>;
   private t02Warm = false;
-  /** T02's world and people, built the first time R03's rise is walked down (behind the black), then kept */
-  private ensureT02() {
-    return (this.t02P ??= buildT02().then(async (t) => {
-      this.t02 = t;
-      const fresh = T02_CAST.filter((id) => !this.people[id]).map((id) => this.addPerson(id));
-      await Promise.all(fresh.map((p) => p.load().catch(() => null)));
-      for (const p of fresh) { p.fade(0.5); p.fade(1); }
-      t.stake(this.flags['cl.c02'] !== 2);
-      this.placeAll();
-      return t;
-    }, (e) => { this.t02P = undefined; throw e; }));
+  /** T02's world, built ahead or the first time R03's rise is walked down (behind the black), then kept; its people at the door */
+  private t02Pace: Pace = { budget: 50 };
+  private ensureT02(ahead = false) {
+    const pace = this.paceFor(this.t02Pace, !!this.t02P, ahead);
+    const world = (this.t02P ??= buildT02(undefined, pace).then((t) => { this.t02 = t; return t; }, (e) => { this.t02P = undefined; throw e; }));
+    return ahead ? world : world.then(async (t) => { await this.folk('t02', T02_CAST); t.stake(this.flags['cl.c02'] !== 2); return t; });
   }
   private async warmT02() {
     if (this.t02Warm) return;
     this.t02Warm = true;
-    // (the float's lanterns compile with the rest: shown for the compile, hidden again)
+    // (the float's lanterns compile with the rest: shown for the warm-up frame, hidden again)
     this.t02?.float(true);
-    try { await this.R.renderer.compileAsync(this.scene, this.cam.cam); } catch { /* compiles on first draw */ }
+    const warm = this.warmFrame('t02');
     this.t02?.float(false);
+    await warm;
   }
   /** down R03's rise into Lanternfair by the gap road (a dark door, 0.4 s each way) */
   private async enterT02() {
@@ -796,6 +844,7 @@ export class Slice {
     this.face('juno');
     await this.say('juno', 'Took you long enough. I\u2019ve been here since the market opened.');
     await this.say('juno', 'The Market Hall\u2019s keeper, Nell Wickham, keeps her lamps low. You cross her hall in the dark, or her lamplighters battle you for it.');
+    await this.say('juno', 'And her ghosts laugh off Normal and Fighting moves. My Ponyta\u2019s Tackles went straight through them. Bring something with a bite.');
     J.play('yes', true);
     await this.say('juno', 'So I\u2019m going west, over the Saddle Stone. Win another mark, Pell, and I\u2019ll be waiting there. Then we settle one-nil.');
     this.cam.talk(null);
@@ -922,10 +971,9 @@ export class Slice {
   /** D01's world, built ahead (`ahead`: a few ms a frame, update() starts it as the walker nears a way in) or the first time a door
    *  is walked through (behind the black, in long slices: a build still under way is hurried), then kept */
   private cavePace: Pace = { budget: 50 };
-  private caveAhead = false;
   private ensureCave(ahead = false) {
-    if (!this.caveP || !ahead) this.cavePace.budget = ahead ? 5 : 50;
-    return (this.caveP ??= buildCave(undefined, this.cavePace).then(async (c) => {
+    const pace = this.paceFor(this.cavePace, !!this.caveP, ahead);
+    return (this.caveP ??= buildCave(undefined, pace).then(async (c) => {
       this.cave = c;
       for (const p of PICKUPS) c.pickups[p.id].visible = !this.flags[p.id];
       // the Offering Niche's blocks get their colliders (they move: index.ts slides them)
@@ -944,16 +992,9 @@ export class Slice {
     const P = this.player, ids = new Set([...S.TABLES.D01A.rows, ...S.TABLES.D01B.rows].map(([id]) => id));
     const pool = [...this.wildPool.entries()].filter(([id, m]) => ids.has(id) && m.hidden).map(([, m]) => m), was = pool.map((m) => m.zone);
     pool.forEach((m, i) => { m.at(P.x + Math.sin(this.cam.yaw) * (4 + (i % 4)) + ((i % 3) - 1) * 1.5, P.z + Math.cos(this.cam.yaw) * (4 + (i % 4))); m.y = P.y; m.zone = 'cave'; m.hidden = false; m.root.visible = true; m.update(0); });
-    // one real frame inside warmPipelines (the battle's way): every pipeline the cave's frame asks for, its post chain's passes and
-    // the sun's shadow map too, compiles side by side in the GPU process. compileAsync took 10 s here (bug hunt S3): the frames drawn
-    // while it yielded made ~60 pipelines one by one, which the GPU process then compiled in a row
-    let warm: Promise<void> = Promise.resolve();
-    try {
-      (this.R.renderer as unknown as { _nodes?: { nodeFrame?: { update(): void } } })._nodes?.nodeFrame?.update();
-      warm = warmPipelines(this.R.renderer, () => this.render());
-    } catch (e) { console.warn('[adventure] cave warm', e); }
+    const warm = this.warmFrame('cave');
     pool.forEach((m, i) => { m.hidden = true; m.root.visible = false; m.zone = was[i]; });
-    try { await withTimeout(warm, 10000, 'cave pipelines'); } catch { /* the first frames draw what is ready */ }
+    await warm;
   }
   /** the walker (and the lead at heel) stand at a spot after a door: the camera behind them, everyone where the flags say */
   private arrive(k: string) {
@@ -1788,7 +1829,7 @@ export class Slice {
         for (const p of this.party) {
           if (p.hp <= 0) continue;
           const n = foe.team.reduce((s, f) => s + S.expFor(f, p.level, kind === 'trainer'), 0), up = S.gainExp(p, n);
-          if (up) this.levelUps.push(`${S.monName(p)} grew to Lv ${p.level}!`);
+          if (up) this.levelUps.push(`${S.monName(p)} grew to Lv ${p.level}!`, ...S.learnUp(p, p.level - up));
         }
       }
       // a catch: the wild one joins with the HP it had left, in the ball that caught it
@@ -2185,12 +2226,7 @@ export class Slice {
       this.steps += moved;
     }
     const moved = Math.hypot(P.x - before.x, P.z - before.z);
-    // the Ringbarrow is built ahead, a few ms a frame, once its ways in are open and the walker nears one (bug hunt S3: its first
-    // entry stood 13 s behind the black); a build that fails here is tried again at the door
-    if (!this.caveAhead && this.zone === 'over' && this.mode === 'world' && this.flags.d01open && (Math.hypot(P.x - M.BARROW.x, P.z - M.BARROW.z) < 60 || Math.hypot(P.x - M.GROTTO.x, P.z - M.GROTTO.z) < 60)) {
-      this.caveAhead = true;
-      this.ensureCave(true).catch(() => { /* built again behind the black */ });
-    }
+    this.prefetch();
     // ---- the hop and the fall (06 §3.3: Space or LB, v0 7.14 m/s, apex 0.85 m, 0.48 s; coyote 0.1 s, buffer 0.12 s); Space talks instead
     // when there is someone to talk to
     {

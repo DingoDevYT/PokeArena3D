@@ -6,12 +6,13 @@ import {
   atan, clamp, dot, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalWorld, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { done, fog, hex, lights, ownCopy, particles, sc, skyDome, terrain, world, type ArenaView, type World } from '../battle/arenas/kit';
+import { bakeTerrain, done, fog, hex, lights, ownCopy, particles, sc, skyDome, terrain, world, type ArenaView, type World } from '../battle/arenas/kit';
 import { instanceProps, loadProps, type Placement } from '../world/props';
 import { loadAssets } from '../world/assets';
 import { tex } from '../engine/tex';
 import { quiet } from '../engine/timeout';
 import { claimStake, mergeByMaterial, roofTint, signpost, wood } from './world';
+import { pacer, type Pace } from './pace';
 import * as M from './map';
 
 /* T02 Lanternfair in 3D (03 §4.1; Region v1's hub, at slice scale): its own zone past R03's rise, built with the arena kit like R03,
@@ -42,7 +43,8 @@ const DUSK_FOG = '#9c8290', C_DUSK_FOG = new Color(DUSK_FOG), C_DUSK_SUN = new C
 
 const SIZE = 380, PX = 40;
 
-export async function buildT02(onProgress?: (f: number) => void): Promise<T02World> {
+export async function buildT02(onProgress?: (f: number) => void, pace: Pace = { budget: 50 }): Promise<T02World> {
+  const slice = pacer(pace);
   const BASE = import.meta.env.BASE_URL;
   const propsP = quiet(loadProps(`${BASE}world/props.glb`));
   const cityP = quiet(loadAssets(`${BASE}world/city.glb`));
@@ -74,13 +76,14 @@ export async function buildT02(onProgress?: (f: number) => void): Promise<T02Wor
     });
   }
   onProgress?.(0.05);
+  await slice();
 
   // ---------- the ground: setts on the square and the lanes, flags on the quays, grass on the greens and the hills ----------
   const Sq = T.square;
   const sdPave = (x: number, z: number) => Math.min(M.sdT02(x, z) + 0.2, 99);
   const sdGreen = (x: number, z: number) => Math.min(M.sdBox(x, z, -16, 38, 8, 14), M.sdBox(x, z, 18, 40, 8, 16), M.sdBox(x, z, -74, 10, 10, 20), M.sdBox(x, z, 80, 2, 10, 26), M.sdBox(x, z, 70, -24, 18, 6));
   const sdSq = (x: number, z: number) => M.sdBox(x, z, Sq.x, Sq.z, Sq.hx, Sq.hz);
-  terrain(w, {
+  const ground: Parameters<typeof terrain>[1] = {
     size: SIZE, res: 512, grid: 300, height: M.heightT02,
     masks: [sdPave, sdGreen, sdSq],
     shade: ({ xz, a, b, c, fine }) => {
@@ -105,8 +108,11 @@ export async function buildT02(onProgress?: (f: number) => void): Promise<T02Wor
       col = mix(col, hex('#d8cfbf'), smoothstep(0.07, 0.0, mx_worley_noise_float(vec2(xz.mul(1.5)))).mul(smoothstep(0.1, -0.4, walk)).mul(0.25));
       return mix(col, rock, smoothstep(0.78, 0.6, normalWorld.y));
     },
-  });
+  };
+  await bakeTerrain(w, ground, slice);
+  terrain(w, ground);
   onProgress?.(0.25);
+  await slice();
 
   // ---------- Glassmere and the Wend's two arms ----------
   const waterM = (flow: number) => {
@@ -153,6 +159,7 @@ export async function buildT02(onProgress?: (f: number) => void): Promise<T02Wor
     root.add(shore);
   }
   onProgress?.(0.32);
+  await slice();
 
   // ---------- built things: quays, footbridges, the bell tower, the Market Hall, the grain market, the post, stalls, the board ----------
   const built = new Group(); built.name = 't02-built';
@@ -314,6 +321,7 @@ export async function buildT02(onProgress?: (f: number) => void): Promise<T02Wor
     for (const sg of SIGNS2) { const o = signpost(pm, bm); o.position.set(sg.x, M.heightT02(sg.x, sg.z), sg.z); o.rotation.y = sg.yaw; signs.add(o); M.addSolid({ x: sg.x, z: sg.z, r: 0.45 }, 't02'); }
     built.add(signs);
   }
+  await slice();
   root.add(mergeByMaterial(built));
   // the Warden pennant (a cloth of its own: it waves)
   const pennant = new Mesh(new PlaneGeometry(1.4, 0.85, 8, 2), (() => { const m = new MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, side: DoubleSide }); m.colorNode = mix(hex('#2f5a34'), hex('#e9e2c6'), smoothstep(0.42, 0.46, uv().y).mul(smoothstep(0.58, 0.54, uv().y))); return m; })());
@@ -322,6 +330,7 @@ export async function buildT02(onProgress?: (f: number) => void): Promise<T02Wor
   // the Stakehold's toll stake on the lantern quay (C02)
   const stakeG = claimStake(); stakeG.position.set(T.stake.x, 0, T.stake.z); stakeG.rotation.y = 0.4; root.add(stakeG);
   onProgress?.(0.5);
+  await slice();
 
   // ---------- houses: the world kit's farmhouse in rows along the lanes, roofs in the town's colours ----------
   const props = await propsP;
@@ -352,6 +361,7 @@ export async function buildT02(onProgress?: (f: number) => void): Promise<T02Wor
     }
   }
   onProgress?.(0.6);
+  await slice();
 
   // ---------- the world kit: the Ringwall's woods, trees on the greens, flowers and planters along the lanes ----------
   const place: Placement[] = [], far: Placement[][] = [[], [], [], []];
@@ -359,6 +369,7 @@ export async function buildT02(onProgress?: (f: number) => void): Promise<T02Wor
   const busy = (x: number, z: number, r: number) => houseList.some((h) => Math.hypot(x - h.x, z - h.z) < r + 5) || Object.values(M.SPOTS).some((s) => s.zone === 't02' && Math.hypot(x - s.x, z - s.z) < r);
   const TREES = ['Tree_1', 'Tree_2', 'Tree_3', 'Tree_5', 'Pine_2', 'Pine_3'], FAR_TREES = ['Pine_1', 'Pine_3', 'Tree_1'];
   for (let i = 0; i < 1100; i++) {
+    if (i % 100 === 99) await slice();
     const x = (R() - 0.5) * SIZE, z = (R() - 0.5) * SIZE;
     if (z < T.lakeZ - 2 || M.t02Wet(x, z)) continue;
     const d = M.sdT02(x, z);
@@ -369,20 +380,24 @@ export async function buildT02(onProgress?: (f: number) => void): Promise<T02Wor
   // trees on the greens inside the walk, and along the gap road
   for (const [x, z] of [[-22, 40], [23, 40], [-74, 16], [-78, 26], [80, -6], [86, 8], [66, -26], [78, -26], [-7, 64], [7, 84], [-7, 90]] as const) { P(R.pick(['Tree_2', 'Tree_5', 'Tree_1']), x, z, R.range(0.9, 1.1), undefined, 1 + Math.floor(R() * 3)); M.addSolid({ x, z, r: 0.5 }, 't02'); }
   for (let i = 0; i < 900; i++) {
+    if (i % 100 === 99) await slice();
     const x = (R() - 0.5) * 200, z = (R() - 0.5) * 220, d = M.sdT02(x, z);
     if (z < T.lakeZ || M.t02Wet(x, z) || d < 0.8 || d > 16 || busy(x, z, 1)) continue;
     P(R.pick(['Bush_1', 'Bush_with_Flowers_1', 'Fern_1', 'Flower_Group_1', 'Plant_Big_1', 'Rock_Medium_2']), x, z, R.range(0.9, 1.3), undefined, Math.floor(R() * 5));
   }
   for (let i = 0; i < 900; i++) {
+    if (i % 100 === 99) await slice();
     const x = (R() - 0.5) * 200, z = (R() - 0.5) * 220;
     if (sdGreen(x, z) > -0.5 || M.sdT02(x, z) > -0.3 || busy(x, z, 1.4)) continue;
     P(R.pick(['Clover_1', 'Clover_2', 'Grass_Wispy_1', 'Flower_Single_1', 'Flower_Group_2']), x, z, R.range(0.75, 1.15));
   }
   // reeds where the arms meet the lake
   for (let i = 0; i < 120; i++) { const a = R.pick(T.arms), x = a.x + R.range(-a.hw, a.hw), z = T.lakeZ + 60 + R.range(0, 46); if (Math.abs(x - a.x) < a.hw - 1.4) continue; P(R.pick(['Tall_Grass_1', 'Grass_Wispy_2']), x, z, R.range(1.1, 1.6)); }
+  await slice();
   root.add(instanceProps(props, place, M.heightT02));
-  for (const q of far) { const g = instanceProps(props, q, M.heightT02); g.traverse((o) => { o.castShadow = false; }); root.add(g); }
+  for (const q of far) { await slice(); const g = instanceProps(props, q, M.heightT02); g.traverse((o) => { o.castShadow = false; }); root.add(g); }
   onProgress?.(0.75);
+  await slice();
 
   // ---------- the lamps (city.glb), benches and crates; the strings of paper lanterns over the square and the quay ----------
   const lampSpots: [number, number][] = [];
@@ -398,6 +413,7 @@ export async function buildT02(onProgress?: (f: number) => void): Promise<T02Wor
     for (const [x, z, r] of [[-22, -30, 0.2], [-21, -29, 0.9], [24, -30.5, 0.4], [23.2, -29.6, 0.1], [56.5, 23.6, 0.3], [-13, -28.5, 0.6]] as const) { const s = fit('crate', 1.0, 'y'); if (s) { dress.push({ name: 'crate', x, z, rot: r, scale: s }); M.addSolid({ x, z, r: 0.6 }, 't02'); } }
     const pl = fit('planter', 1.6, 'xz');
     if (pl) for (const [x, z] of [[-13, -15], [15, -15], [-13, 18], [15, 18]] as const) { dress.push({ name: 'planter', x, z, rot: 0, scale: pl }); M.addSolid({ x, z, r: 0.8 }, 't02'); }
+    await slice();
     root.add(instanceProps(city, dress, M.heightT02));
   } catch (e) { console.warn('[adventure] t02 lamps', e); }
   // paper lanterns on strings: across the square between its lamps, and along the quay; each sags on its string (one draw each)
@@ -428,9 +444,11 @@ export async function buildT02(onProgress?: (f: number) => void): Promise<T02Wor
   const fl = Array.from({ length: FLOAT }, (_, i) => ({ a: T.arms[i % 2], dx: R.range(-3.2, 3.2), z: T.lakeZ + 2 + R() * 90, v: R.range(0.5, 0.9), ph: R() * 6 }));
   root.add(floatM);
   onProgress?.(0.9);
+  await slice();
 
   // gnats over the reeds, a few leaves over the square
   particles(w, { count: 40, area: [30, 30, 5], mode: 'fall', speed: 0.025, size: [0.04, 0.08], color: '#f4dca0', opacity: 0.5, sway: 1.6, y0: 9, origin: [1, 2] });
+  await slice();
   const view = done(w, sun);
   onProgress?.(1);
   let t = 0, floatOn = false;

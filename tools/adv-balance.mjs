@@ -27,8 +27,10 @@ ctx.BODY3D = BODY; ctx.BODYV3D = [];
 const HEIGHT = Object.fromEntries(roster.map((r) => [r.id, r.height]));
 // the adventure's rules, type-stripped (exports dropped: they become the vm's globals)
 const rules = stripTypeScriptTypes(read('src/adventure/rules.ts')).replace(/^export /gm, '');
-vm.runInContext(rules + '\nthis.__R = { TRAINERS, BOSS, GYM_TRAINERS, KEEPER, ELDER, G02_TRAINERS, NELL, setFor, simSet, teamOf, BAG };', ctx, { filename: 'rules.ts' });
-const { setFor, simSet, teamOf, BAG } = ctx.__R;
+vm.runInContext(rules + '\nthis.__R = { TRAINERS, BOSS, GYM_TRAINERS, KEEPER, ELDER, G02_TRAINERS, NELL, setFor, simSet, teamOf, BAG, learnUp };', ctx, { filename: 'rules.ts' });
+const { simSet, teamOf, BAG, learnUp } = ctx.__R;
+// the player's members as they stand at that level: the set made at it, plus the level-up rows passed on the way (rules.ts LEARN)
+const setFor = (sp, lv, seed) => { const s = ctx.__R.setFor(sp, lv, seed); learnUp(s, 0); return s; };
 // the route trainers, the rival and D01's boss (a wild Onix: the same fight, no purse)
 const TRAINERS = [...ctx.__R.TRAINERS, ctx.__R.BOSS, ...ctx.__R.GYM_TRAINERS, ctx.__R.KEEPER, ctx.__R.ELDER, ...ctx.__R.G02_TRAINERS, ctx.__R.NELL];
 // a what-if for tuning, on the named trainers only: --team=ponyta:8,geodude:6 --tier=normal

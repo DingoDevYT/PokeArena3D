@@ -5,11 +5,12 @@ import {
 import {
   atan, clamp, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalWorld, positionWorld, sin, smoothstep, texture, time, uv, vec2, vec3,
 } from 'three/tsl';
-import { done, fog, hex, lights, particles, sc, skyDome, tallGrass, terrain, world, type ArenaView, type World } from '../battle/arenas/kit';
+import { bakeTerrain, done, fog, hex, lights, particles, sc, skyDome, tallGrass, terrain, world, type ArenaView, type World } from '../battle/arenas/kit';
 import { instanceProps, loadProps, type Placement } from '../world/props';
 import { tex } from '../engine/tex';
 import { quiet } from '../engine/timeout';
 import { mergeByMaterial, signpost, wood } from './world';
+import { pacer, type Pace } from './pace';
 import * as M from './map';
 
 /* R03 Wardens' Gap in 3D (03 §4.2; 08 §4.2; Region v1's first route, at slice scale): its own zone past Kingpost Bridge's east end,
@@ -31,7 +32,8 @@ export interface R03World {
 const SIZE = 360, PX = 40;
 const toSim = (m: number) => m * PX + (SIZE * PX) / 2;
 
-export async function buildR03(onProgress?: (f: number) => void): Promise<R03World> {
+export async function buildR03(onProgress?: (f: number) => void, pace: Pace = { budget: 50 }): Promise<R03World> {
+  const slice = pacer(pace);
   const BASE = import.meta.env.BASE_URL;
   const propsP = quiet(loadProps(`${BASE}world/props.glb`));
   const R3 = M.R03;
@@ -53,12 +55,13 @@ export async function buildR03(onProgress?: (f: number) => void): Promise<R03Wor
     });
   }
   onProgress?.(0.05);
+  await slice();
 
   // ---------- the ground: grass, the dirt road, sandy banks; the gorge's faces and the cliffs in rock ----------
   const sdRoad = (x: number, z: number) => Math.min(M.lineDist(x, z, R3.lanes[0].pts) - 2.6, M.lineDist(x, z, R3.lanes[1].pts) - 2.6, M.lineDist(x, z, R3.lanes[2].pts) - 1.1, M.lineDist(x, z, R3.lanes[3].pts) - 1.1,
     M.sdBox(x, z, 17, 6, 4.2, 3.8), M.sdBox(x, z, -6.2, 64, 3, 3.4), M.sdBox(x, z, -6.5, 40, 2.4, 2.4));
   const sdBank = (x: number, z: number) => M.r03River(x, z) - R3.riverHW - 2.4 + M.vnoise(x * 0.4, z * 0.4) * 0.8;
-  terrain(w, {
+  const ground: Parameters<typeof terrain>[1] = {
     size: SIZE, res: 512, grid: 280, height: M.heightR03,
     masks: [sdRoad, sdBank, M.sdR03],
     shade: ({ xz, a, b, c, fine }) => {
@@ -80,8 +83,11 @@ export async function buildR03(onProgress?: (f: number) => void): Promise<R03Wor
       col = mix(col, sand, smoothstep(0.1, -0.1, bank));
       return mix(col, rock, smoothstep(0.78, 0.6, normalWorld.y));
     },
-  });
+  };
+  await bakeTerrain(w, ground, slice);
+  terrain(w, ground);
   onProgress?.(0.3);
+  await slice();
 
   // ---------- the Wend: two sheets (above and below the falls), the falls, the plunge pool's foam, mist ----------
   const waterM = (flowZ: number) => {
@@ -114,6 +120,7 @@ export async function buildR03(onProgress?: (f: number) => void): Promise<R03Wor
     particles(w, { count: 70, area: [6, 3, 4], mode: 'drift', speed: 0.12, size: [0.08, 0.2], color: '#f4fbff', opacity: 0.35, sway: 1.2, y0: R3.waterDown, origin: [-14, R3.fallsZ + 2.2] });
   }
   onProgress?.(0.4);
+  await slice();
 
   // ---------- the world kit: the gorge's woods, the hills' trees, the orchards' rows, the walk's green edge ----------
   const props = await propsP;
@@ -124,6 +131,7 @@ export async function buildR03(onProgress?: (f: number) => void): Promise<R03Wor
   // the woods on the gorge's walls and the hills: pines high, broadleaves lower; the far ones grouped by quadrant without shadows
   const TREES = ['Pine_1', 'Pine_2', 'Pine_3', 'Pine_4', 'Pine_5', 'Tree_1', 'Tree_3'], FAR_TREES = ['Pine_1', 'Pine_3', 'Pine_4'];
   for (let i = 0; i < 1300; i++) {
+    if (i % 100 === 99) await slice();
     const x = (R() - 0.5) * SIZE, z = (R() - 0.5) * SIZE, d = M.sdR03(x, z), dr = M.r03River(x, z);
     if (d < 4 || dr < R3.riverHW + 2.5 || z < R3.crestZ - 20 || R() < M.smooth(40, 120, d) * 0.6) continue;
     const name = d > 14 ? R.pick(FAR_TREES) : R.pick(TREES);
@@ -140,11 +148,13 @@ export async function buildR03(onProgress?: (f: number) => void): Promise<R03Wor
   }
   // the walk's green edge: bushes, ferns and flowers; clover and wispy grass inside it, off the road
   for (let i = 0; i < 1500; i++) {
+    if (i % 100 === 99) await slice();
     const x = (R() - 0.5) * 160, z = (R() - 0.5) * 300, d = M.sdR03(x, z);
     if (d < 0.6 || d > 12 || M.r03River(x, z) < R3.riverHW + 2) continue;
     P(R.pick(['Bush_1', 'Bush_with_Flowers_1', 'Plant_Big_1', 'Fern_1', 'Fern_1', 'Flower_Group_1', 'Rock_Medium_2']), x, z, R.range(0.9, 1.3), undefined, Math.floor(R() * 5));
   }
   for (let i = 0; i < 2600; i++) {
+    if (i % 100 === 99) await slice();
     const x = (R() - 0.5) * 120, z = (R() - 0.5) * 300;
     if (M.sdR03(x, z) > -0.6 || sdRoad(x, z) < 0.7 || !clear(x, z, 1.4)) continue;
     P(R.pick(['Clover_1', 'Clover_2', 'Grass_Wispy_1', 'Grass_1', 'Flower_Single_1', 'Flower_Group_2', 'Pebble_Round_2']), x, z, R.range(0.75, 1.15));
@@ -171,9 +181,11 @@ export async function buildR03(onProgress?: (f: number) => void): Promise<R03Wor
       }
     }
   }
+  await slice();
   root.add(instanceProps(props, place, M.heightR03));
-  for (const q of far) { const g = instanceProps(props, q, M.heightR03); g.traverse((o) => { o.castShadow = false; }); root.add(g); }
+  for (const q of far) { await slice(); const g = instanceProps(props, q, M.heightR03); g.traverse((o) => { o.castShadow = false; }); root.add(g); }
   onProgress?.(0.6);
+  await slice();
 
   // ---------- built things: Kingpost's east end, the Warden post and its waystone, the ferry landing, the picker's hut ----------
   const built = new Group(); built.name = 'r03-built';
@@ -242,12 +254,14 @@ export async function buildR03(onProgress?: (f: number) => void): Promise<R03Wor
     for (const sg of SIGNS3) { const o = signpost(pm, bm); o.position.set(sg.x, M.heightR03(sg.x, sg.z), sg.z); o.rotation.y = sg.yaw; signs.add(o); M.addSolid({ x: sg.x, z: sg.z, r: 0.45 }, 'r03'); }
     built.add(mergeByMaterial(signs));
   }
+  await slice();
   root.add(mergeByMaterial(built));
   // the Warden pennant on its pole (a cloth of its own: it waves)
   const pennant = new Mesh(new PlaneGeometry(1.3, 0.8, 8, 2), (() => { const m = new MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, side: DoubleSide }); m.colorNode = mix(hex('#2f5a34'), hex('#e9e2c6'), smoothstep(0.42, 0.46, uv().y).mul(smoothstep(0.58, 0.54, uv().y))); return m; })());
   pennant.position.set(14.2 + 0.65, M.heightR03(14.2, 10.6) + 6.0, 10.6); pennant.castShadow = true; pennant.name = 'pennant';
   root.add(pennant);
   onProgress?.(0.7);
+  await slice();
 
   // ---------- the basin from the crest: the lake, the far shore, Lanternfair's roofs and bell tower in the haze ----------
   {
@@ -294,11 +308,13 @@ export async function buildR03(onProgress?: (f: number) => void): Promise<R03Wor
     root.add(tower);
   }
   onProgress?.(0.85);
+  await slice();
 
   // ---------- tall grass: the kit's blades over the four patches ----------
   tallGrass(w, { lo: '#24592a', mid: '#4f9a35', hi: '#a5d45c', height: 1, K: 1.35 });
   // falling blossom over the orchards
   particles(w, { count: 70, area: [26, 34, 6], mode: 'fall', speed: 0.03, size: [0.04, 0.08], color: '#ffe8ef', opacity: 0.6, sway: 1.6, y0: 10, origin: [2, -68] });
+  await slice();
   const view = done(w, sun);
   onProgress?.(1);
   let t = 0;

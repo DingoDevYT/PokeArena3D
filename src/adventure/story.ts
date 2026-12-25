@@ -1,5 +1,5 @@
 import { speciesById } from '../engine/models';
-import { catchA, catchP, rollTable, START_MONEY, type ItemId, type PartyMon, type WildZone } from './rules';
+import { catchA, catchP, learnUp, rollTable, START_MONEY, type ItemId, type PartyMon, type WildZone } from './rules';
 
 /* Slice data the 3D side needs beside rules.ts: the save, the cast's looks, the encounter roll (a species needs a 3D body), the
    catch odds the HUD shows. Numbers follow docs/adventure: wild Lv 3-5 on R01 and 5-8 on R02 (03 §3.1, 08 §4.1), partners at
@@ -29,6 +29,8 @@ export const readSave = (): SaveV1 | null => {
   const s = STORE.get<SaveV1 | null>(KEY, null);
   if (!(s && s.v === 1 && Array.isArray(s.party))) return null;
   // a first-slice save: the starting money, and Tamsin's gift if the partner was already chosen (04 S04 step 5)
+  // (and a save made before a level-up row existed catches up with it: rules.ts LEARN)
+  for (const p of s.party) learnUp(p, 0);
   return { ...s, money: s.money ?? START_MONEY, bag: s.bag ?? (s.flags?.partner ? { pokeball: 5, potion: 3 } : {}), lastHeal: s.lastHeal ?? 'centre' };
 };
 export const writeSave = (s: SaveV1) => STORE.set(KEY, s);

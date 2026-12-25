@@ -58,6 +58,33 @@ export const EARLY: Record<string, string[]> = {
   drifblim: ['astonish', 'gust', 'payback', 'focusenergy'],
   haunter: ['lick', 'shadowpunch', 'payback', 'hypnosis'],
 };
+/** level-up rows (11 §3.2: a row passed is learned into a free slot), so far only the two partners whose first moves can't touch a
+ *  Ghost: without them Nell won 0 % against an Eevee partner and 0-17 % against a Machop at a Lv 16-18 lead; with them Eevee 0 / 100
+ *  / 100 % and Machop 21 / 79 % at 16 / 17 (tools/adv-balance.mjs), the Dark counter paying off as Machop's did against Hob. Machop's
+ *  Knock Off is SV's 16 (11 §3.1); Eevee's Bite is XY-USUM's 17 (SV has it at 25, past the hall). With four moves known the slice
+ *  has no learnMove overlay yet, so the row's named move goes (Focus Energy, not Leer: Leer is what wins Machop its Old Wend
+ *  fights), else the first status move, else the weakest */
+export const LEARN: Record<string, [level: number, move: string, forget: string][]> = {
+  machop: [[16, 'knockoff', 'focusenergy']],
+  eevee: [[17, 'bite', 'tailwhip']],
+};
+/** the rows a member passed going up from level `from` (a load catches up with from 0); returns the lines to show */
+export function learnUp(p: PartyMon, from: number): string[] {
+  const out: string[] = [], legal = new Set<string>(legalMoves(DEX.species[p.species]));
+  for (const [lv, id, forget] of LEARN[p.species] ?? []) {
+    const mv = DEX.moves[id];
+    if (lv <= from || lv > p.level || !mv || !legal.has(id) || p.moves.includes(id)) continue;
+    const who = monName(p), hint = mv.type === 'Dark' ? ', a Dark move: a ghost can\u2019t shrug it off' : '';
+    if (p.moves.length < 4) { p.moves.push(id); out.push(`${who} learned <k>${mv.name}</k>${hint}!`); continue; }
+    let k = p.moves.indexOf(forget);
+    if (k < 0) k = p.moves.findIndex((m) => DEX.moves[m]?.category === 'Status');
+    if (k < 0) k = p.moves.reduce((b, m, i) => ((DEX.moves[m]?.basePower ?? 0) < (DEX.moves[p.moves[b]]?.basePower ?? 0) ? i : b), 0);
+    const old = DEX.moves[p.moves[k]]?.name ?? p.moves[k];
+    p.moves[k] = id;
+    out.push(`${who} forgot ${old} and learned <k>${mv.name}</k>${hint}!`);
+  }
+  return out;
+}
 const SAFE_STATUS = new Set(['growl', 'tailwhip', 'leer', 'sandattack', 'poisonpowder', 'stringshot', 'growth', 'defensecurl', 'harden', 'withdraw', 'focusenergy', 'supersonic', 'disable']);
 
 export function setFor(species: string, level: number, seed = 0): PartyMon {
@@ -308,8 +335,8 @@ export const G02_TRAINERS: TrainerDef[] = [
  *  normal tier, K6). 27 §2.3's keeper target: 45-65 % first try, prepared, at the expected lead (05 §2.6: 17). 05's levels won 4 %
  *  for the median persona (Lv 17 lead, a Gastly and a Psyduck two under, a full bag; Normal and Fighting moves never touch a Ghost, and
  *  the slice's partners keep their first moves), so the lever is level, as Hob's was, the other way: Mimikyu 14, Litwick 13, Haunter
- *  16 -> 58 % at a Lv 17 lead (44 % at 16; Eevee and Machop partners 0-17 %; 12 fights a cell, tools/adv-balance.mjs).
- *  The moves stay 05's 1-badge sets */
+ *  16 -> 58 % at a Lv 17 lead (44 % at 16; 12 fights a cell, tools/adv-balance.mjs). Eevee and Machop partners won 0-17 % until
+ *  they grew a Dark move by the hall (LEARN above; Juno's hint on the hall steps). The moves stay 05's 1-badge sets */
 export const NELL: TrainerDef = { id: 'g02.nell', cls: 'Keeper', name: 'Nell', who: 'nell', tier: 'normal', pay: 'keeper',
   team: [['mimikyu', 14, { moves: ['scratch', 'astonish', 'doubleteam', 'shadowsneak'], nature: 'Adamant' }], ['litwick', 13, { moves: ['ember', 'smog', 'confuseray', 'hex'], nature: 'Modest' }],
     ['haunter', 16, { moves: ['lick', 'payback', 'shadowpunch', 'hypnosis'], nature: 'Modest' }]],

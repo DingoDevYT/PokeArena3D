@@ -3,6 +3,7 @@ import type { Renderer } from '../engine/renderer';
 import type { FollowCam } from './camera';
 import type { Person } from './actors';
 import { buildG02, type G02World } from './g02';
+import type { Pace } from './pace';
 import { hallArena } from './arena-data';
 import { registerHall } from './arena-hall';
 import * as M from './map';
@@ -51,6 +52,9 @@ export interface G02Host {
   placeAll(): void;
   ensureT02(): Promise<unknown>;
   warmT02(): Promise<void>;
+  folk(k: string, cast: string[]): Promise<void>;
+  paceFor(p: Pace, started: boolean, ahead: boolean): Pace;
+  warmFrame(label: string): Promise<void>;
 }
 interface Talkable { id: string; x: number; z: number; r: number; verb: string; label: string; run: () => Promise<void>; y?: number }
 
@@ -79,16 +83,13 @@ export class G02Run {
   constructor(private h: G02Host) { registerHall(); }
 
   // ------------------------------------------------------------------ the zone ------------------------------------------------------------------
-  /** the hall's world and people, built the first time its door is walked through (behind the black), then kept */
-  ensure() {
-    return (this.P ??= buildG02().then(async (g) => {
-      this.world = g;
-      const fresh = G02_CAST.filter((id) => !this.h.people[id]).map((id) => this.h.addPerson(id));
-      await Promise.all(fresh.map((p) => p.load().catch(() => null)));
-      for (const p of fresh) { p.fade(0.5); p.fade(1); }
-      this.h.placeAll();
-      return g;
-    }, (e) => { this.P = undefined; throw e; }));
+  /** the hall's world, built ahead (index.ts prefetch()) or the first time its door is walked through (behind the black), then kept;
+   *  its people at the door (index.ts folk()) */
+  private pace: Pace = { budget: 50 };
+  ensure(ahead = false) {
+    const pace = this.h.paceFor(this.pace, !!this.P, ahead);
+    const world = (this.P ??= buildG02(undefined, pace).then((g) => { this.world = g; return g; }, (e) => { this.P = undefined; throw e; }));
+    return ahead ? world : world.then(async (g) => { await this.h.folk('g02', G02_CAST); return g; });
   }
   /** the shutters and the door as the flags have them; the first time, every shader compiled behind the black */
   async warm() {
@@ -98,7 +99,7 @@ export class G02Run {
     // (the hand lanterns compile with the rest: shown for the compile)
     for (let k = 0; k < 6; k++) this.world?.lantern(k, this.h.player.x, 1, this.h.player.z - 3, true);
     this.world?.lamps(this.lamps, []);
-    try { await this.h.R.renderer.compileAsync(this.h.scene, this.h.cam.cam); } catch { /* compiles on first draw */ }
+    await this.h.warmFrame('g02');
   }
   private floated() { return [0, 1, 2].filter((k) => this.h.flags['g02.l' + k]).length; }
   private sync() {

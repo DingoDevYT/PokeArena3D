@@ -7,11 +7,12 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import {
   atan, attribute, cameraPosition, clamp, float, mix, normalWorld, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3,
 } from 'three/tsl';
-import { done, fog, hex, lights, particles, sc, skyDome, world, type ArenaView, type World } from '../battle/arenas/kit';
+import { done, fog, hex, lights, particles, sc, skyDome, vertexNormals, world, type ArenaView, type World } from '../battle/arenas/kit';
 import { instanceProps, loadProps, plank, type Placement } from '../world/props';
 import { tex } from '../engine/tex';
 import { quiet } from '../engine/timeout';
 import { noise2, type Rng } from '../world/noise';
+import { pacer, sliced, type Pace } from './pace';
 import * as M from './map';
 
 /* G01 the Threshing Barn in 3D (05 §2.2, at slice scale): its own zone, shown in place of the overworld while the walker is inside
@@ -40,7 +41,8 @@ export interface GymWorld {
 
 const W = M.GYM;
 
-export async function buildGym(onProgress?: (f: number) => void): Promise<GymWorld> {
+export async function buildGym(onProgress?: (f: number) => void, pace: Pace = { budget: 50 }): Promise<GymWorld> {
+  const slice = pacer(pace);
   const BASE = import.meta.env.BASE_URL;
   const propsP = quiet(loadProps(`${BASE}world/props.glb`));
   const ar = { id: 'adv-gym', name: 'Threshing Barn', w: 300 * 40, h: 300 * 40, wall: 0, obstacles: [] as unknown[] };
@@ -60,12 +62,14 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
     });
   }
   onProgress?.(0.05);
+  await slice();
 
   // ---------- the ground: one heightfield, its parts weighed per vertex ----------
   {
     const X0 = -90, X1 = 90, Z0 = -90, Z1 = 100, S = 0.5;
     const nx = Math.round((X1 - X0) / S), nz = Math.round((Z1 - Z0) / S);
-    const geo = new PlaneGeometry(X1 - X0, Z1 - Z0, nx, nz); geo.rotateX(-Math.PI / 2); geo.translate((X0 + X1) / 2, 0, (Z0 + Z1) / 2);
+    // (137k vertices: the plane, its turn and its move are 15 ms each)
+    const geo = new PlaneGeometry(X1 - X0, Z1 - Z0, nx, nz); await slice(); geo.rotateX(-Math.PI / 2); await slice(); geo.translate((X0 + X1) / 2, 0, (Z0 + Z1) / 2);
     const pos = geo.attributes.position, n = pos.count;
     const aT = new Float32Array(n), aB = new Float32Array(n), aO = new Float32Array(n), aC = new Float32Array(n), aF = new Float32Array(n);
     const B = W.barn, P = W.pad;
@@ -83,10 +87,12 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
       const Rg = W.ring; aC[i] = inBarn ? 0 : M.smooth(0.16, 0.04, Math.abs(Math.hypot(x - Rg.x, z - Rg.z) - Rg.r));
       // straw strewn: thick in the barn, by the bale wall, the pens and the troughs
       aF[i] = inBarn ? 0.55 + 0.45 * M.smooth(10, 3, Math.hypot(x - 0, z - (-31))) : M.smooth(3.5, 0.5, Math.abs(z - W.baleZ)) * 0.6 + (z > W.baleZ && tn.d < -2.5 ? 0.25 : 0);
+      if ((i & 2047) === 2047) await slice();
     }
+    await slice();
     geo.setAttribute('aT', new BufferAttribute(aT, 1)); geo.setAttribute('aB', new BufferAttribute(aB, 1)); geo.setAttribute('aO', new BufferAttribute(aO, 1));
     geo.setAttribute('aC', new BufferAttribute(aC, 1)); geo.setAttribute('aF', new BufferAttribute(aF, 1));
-    geo.computeVertexNormals(); geo.computeBoundingSphere();
+    await sliced(vertexNormals(geo), slice); geo.computeBoundingSphere();
     const mat = new MeshStandardNodeMaterial({ roughness: 0.92, metalness: 0 });
     const T = attribute<'float'>('aT', 'float'), Bn = attribute<'float'>('aB', 'float'), O = attribute<'float'>('aO', 'float'), C = attribute<'float'>('aC', 'float'), F = attribute<'float'>('aF', 'float');
     const xz = positionWorld.xz;
@@ -114,6 +120,7 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
     root.add(ground);
   }
   onProgress?.(0.25);
+  await slice();
 
   // ---------- materials ----------
   const woodM = wood('#9a7652', '#5f4632', 0.26), darkWoodM = wood('#7a5a3e', '#463224', 0.4), boardsM = wood('#b48a60', '#77573c', 0.3, positionWorld.y);
@@ -224,6 +231,7 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
     for (const [a, b] of [[B.x0, W.doorS[0]], [W.doorS[1], B.x1]]) M.addBox({ x: (a + b) / 2, z: B.z1 + 0.15, hx: (b - a) / 2, hz: 0.35, rot: 0 }, 'gym');
   }
   onProgress?.(0.4);
+  await slice();
 
   // ---------- bales: stacks in the barn, the bale wall across the infield, seats round the practice ring ----------
   const bales: BufferGeometry[] = [];
@@ -236,14 +244,14 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
   };
   {
     // the barn: stacks against the west wall and in the north-east corner under the loft's ladder
-    for (let k = 0; k < 6; k++) for (let lv = 0; lv < 3 - (k % 2); lv++) bale(B.x0 + 1.0, lv * 0.75, -36 + k * 1.6, Math.PI / 2);
-    for (let k = 0; k < 4; k++) for (let lv = 0; lv < 2; lv++) bale(B.x0 + 1.95, lv * 0.75, -35.2 + k * 1.6, Math.PI / 2);
+    for (let k = 0; k < 6; k++) for (let lv = 0; lv < 3 - (k % 2); lv++) { bale(B.x0 + 1.0, lv * 0.75, -36 + k * 1.6, Math.PI / 2); await slice(); }
+    for (let k = 0; k < 4; k++) for (let lv = 0; lv < 2; lv++) { bale(B.x0 + 1.95, lv * 0.75, -35.2 + k * 1.6, Math.PI / 2); await slice(); }
     M.addBox({ x: B.x0 + 1.5, z: -32, hx: 1.2, hz: 5.2, rot: 0 }, 'gym');
     // on the two landings: the mows' stacks along the back wall
     for (let x = B.x0 + 1; x < B.x1 - 0.5; x += 1.6) {
       if (x > W.run.beamX0 - 0.8 && x < W.run.beamX1 + 0.8) continue;
       if (x > W.run.bell.x - 2.6) continue;
-      for (let lv = 0; lv < 2; lv++) if ((x * 7 + lv) % 3 > 0.6 || lv === 0) bale(x, W.loft.y + lv * 0.75, -45.2, 0);
+      for (let lv = 0; lv < 2; lv++) if ((x * 7 + lv) % 3 > 0.6 || lv === 0) { bale(x, W.loft.y + lv * 0.75, -45.2, 0); await slice(); }
     }
     // the Loft Run's six hops: five stacks of small bales (0.5 m courses) rising from the arch to the west landing (map.ts PLATS)
     for (const p of M.PLATS.gym) {
@@ -253,11 +261,12 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
         const g = new RoundedBoxGeometry(1.18, 0.5, 0.78, 2, 0.07);
         g.rotateY(R.range(-0.03, 0.03)); g.translate(p.x + dx, lv * 0.5 + 0.25, p.z + dz);
         bales.push(paintStraw(g, R));
+        await slice();
       }
     }
     // the bale wall across the infield (two high, staggered), from hurdle to hurdle
     const zb = W.baleZ, half = 22.9;
-    for (let x = -half + 0.75; x < half; x += 1.55) { bale(x, 0, zb - 0.25, 0); bale(x + 0.7, 0.75, zb + 0.15, 0, 0.98); }
+    for (let x = -half + 0.75; x < half; x += 1.55) { bale(x, 0, zb - 0.25, 0); bale(x + 0.7, 0.75, zb + 0.15, 0, 0.98); await slice(); }
     M.addBox({ x: 0, z: zb, hx: half + 0.3, hz: 0.75, rot: 0 }, 'gym');
     // seats round the practice ring
     for (const a of [0.4, 1.9, 3.5, 5.2]) { const x = W.ring.x + Math.cos(a) * (W.ring.r + 1.4), z = W.ring.z + Math.sin(a) * (W.ring.r + 1.4); bale(x, 0, z, -a); M.addSolid({ x, z, r: 0.75 }, 'gym'); }
@@ -267,7 +276,7 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
   const P = W.pad;
   {
     const pal = ['#a39a8a', '#b3a998', '#928a7c', '#bcb3a2', '#9d9384', '#878071'];
-    const wallRun = (ax: number, az: number, bx: number, bz: number) => {
+    const wallRun = async (ax: number, az: number, bx: number, bz: number) => {
       const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, yaw = Math.atan2(ux, uz) - Math.PI / 2;
       let y = 0, row = 0;
       while (y < 1.25) {
@@ -280,20 +289,21 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
             g.rotateZ(R.range(-0.04, 0.04)); g.rotateY(yaw + R.range(-0.04, 0.04));
             g.translate(ax + ux * c, y + rh / 2, az + uz * c);
             stones.push(paint(g, pal[Math.floor(R() * pal.length)]));
+            await slice();
           }
           s += len;
         }
         y += rh; row++;
       }
       // the coping: stones on edge along the top
-      for (let s = 0.2; s < L; s += 0.34) { const g = stoneGeo(0.26, 0.36, 0.5, R, 0.25, 1); g.rotateY(yaw); g.rotateX(R.range(-0.12, 0.12)); g.translate(ax + ux * s, y + 0.16, az + uz * s); stones.push(paint(g, pal[Math.floor(R() * pal.length)])); }
+      for (let s = 0.2; s < L; s += 0.34) { const g = stoneGeo(0.26, 0.36, 0.5, R, 0.25, 1); g.rotateY(yaw); g.rotateX(R.range(-0.12, 0.12)); g.translate(ax + ux * s, y + 0.16, az + uz * s); stones.push(paint(g, pal[Math.floor(R() * pal.length)])); await slice(); }
     };
     const e = 0.45;
-    wallRun(P.x0 - e, P.z1 + e, P.x1 + e, P.z1 + e);
-    wallRun(P.x0 - e, P.z0, P.x0 - e, P.z1 + e);
-    wallRun(P.x1 + e, P.z0, P.x1 + e, P.z1 + e);
-    wallRun(P.x0 - e, P.z0 - e, B.x0 - 0.3, P.z0 - e);
-    wallRun(B.x1 + 0.3, P.z0 - e, P.x1 + e, P.z0 - e);
+    await wallRun(P.x0 - e, P.z1 + e, P.x1 + e, P.z1 + e);
+    await wallRun(P.x0 - e, P.z0, P.x0 - e, P.z1 + e);
+    await wallRun(P.x1 + e, P.z0, P.x1 + e, P.z1 + e);
+    await wallRun(P.x0 - e, P.z0 - e, B.x0 - 0.3, P.z0 - e);
+    await wallRun(B.x1 + 0.3, P.z0 - e, P.x1 + e, P.z0 - e);
   }
   const fenceM = woodM;
   {
@@ -312,7 +322,7 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
     };
     const fence: BufferGeometry[] = [];
     const post = (x: number, z: number) => { const g = new CylinderGeometry(0.08, 0.1, 1.25, 7); g.translate(x, 0.6, z); fence.push(g); };
-    hurdles(-W.fence); hurdles(W.fence);
+    await slice(); hurdles(-W.fence); await slice(); hurdles(W.fence); await slice();
     // the cross-fences that close the side strips off from the barn's strip
     for (const s of [-1, 1]) {
       const xo = offAt(Math.atan2(-(W.track.z - W.stripZ) / (W.track.b + W.fence), s * Math.sqrt(Math.max(0, 1 - ((W.track.z - W.stripZ) / (W.track.b + W.fence)) ** 2))), W.fence).x;
@@ -342,9 +352,11 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
         const t = new BoxGeometry(2.0, 0.55, 0.7); t.translate(px, 0.28, pz + 0.6); fence.push(t);
       }
     }
+    await slice();
     addMerged(root, fence, fenceM, 'hurdles');
   }
   onProgress?.(0.55);
+  await slice();
 
   // ---------- the Loft Run's moving parts: two hay hooks on the track, the setting bell; its entry arch ----------
   const ironM = new MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0.55 }); ironM.colorNode = hex('#3a3734');
@@ -408,14 +420,15 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
   }
 
   // ---------- one draw per material ----------
-  addMerged(root, frame, darkWoodM, 'barn-frame');
-  addMerged(root, boards, boardsM, 'barn-boards');
+  await slice(); addMerged(root, frame, darkWoodM, 'barn-frame');
+  await slice(); addMerged(root, boards, boardsM, 'barn-boards');
   // (the landings' and the beam's tops: boards along x, so a level face doesn't fall on a seam: the walls' boards run by height)
   addMerged(root, decks, wood('#b08a5e', '#6e5238', 0.3, positionWorld.x), 'loft-decks');
   addMerged(root, darks, darkWoodM, 'barn-doors');
-  addMerged(root, roofs, roofM, 'barn-roof');
-  addMerged(root, bales, strawM, 'bales');
-  addMerged(root, stones, stoneM, 'walls');
+  await slice(); addMerged(root, roofs, roofM, 'barn-roof');
+  await slice(); addMerged(root, bales, strawM, 'bales');
+  await slice(); addMerged(root, stones, stoneM, 'walls');
+  await slice();
   // the paddock's wall colliders (the walk's edge sits inside them)
 
   // ---------- light through the roof: three shafts of dusty afternoon in the barn ----------
@@ -469,24 +482,29 @@ export async function buildGym(onProgress?: (f: number) => void): Promise<GymWor
   const place: Placement[] = [];
   const Pp = (name: string, x: number, z: number, s: number, tint?: number) => { if (props.get(name)) place.push({ name, x, z, rot: R() * Math.PI * 2, scale: sc(name, s), tint }); };
   for (let i = 0; i < 900 && place.length < 150; i++) {
+    if (i % 150 === 149) await slice();
     const x = (R() - 0.5) * 170, z = (R() - 0.5) * 180 + 5, out = Math.max(P.x0 - x, x - P.x1, P.z0 - z, z - P.z1);
     const nearBarn = x > B.x0 - 6 && x < B.x1 + 6 && z > B.z0 - 8 && z < B.z1;
     if (out < 4 || nearBarn) continue;
     Pp(R.pick(['Tree_1', 'Tree_2', 'Tree_3', 'Tree_5', 'Pine_1', 'Pine_3']), x, z, R.range(1.0, 1.45), Math.floor(R() * 5));
   }
   for (let i = 0; i < 600; i++) {
+    if (i % 150 === 149) await slice();
     const x = (R() - 0.5) * 80, z = (R() - 0.5) * 80 + 16, out = Math.max(P.x0 - x, x - P.x1, P.z0 - z, z - P.z1);
     if (out < 0.9 || out > 4 || (x > B.x0 - 1 && x < B.x1 + 1 && z < B.z1 + 1)) continue;
     Pp(R.pick(['Bush_1', 'Bush_with_Flowers_1', 'Fern_1', 'Plant_Big_1', 'Flower_Group_1']), x, z, R.range(0.9, 1.3), Math.floor(R() * 5));
   }
   // inside: tufts along the walls' feet and the hurdles, clover in the turf
   for (let i = 0; i < 900; i++) {
+    if (i % 150 === 149) await slice();
     const x = P.x0 + R() * (P.x1 - P.x0), z = P.z0 + R() * (P.z1 - P.z0), tn = M.trackNear(x, z);
     if (Math.abs(tn.d) < W.track.hw + 0.6 || z < B.z1 + 1 || Math.abs(z - W.baleZ) < 1.4 || Math.hypot(x - W.ring.x, z - W.ring.z) < W.ring.r + 0.6) continue;
     Pp(R.pick(['Clover_1', 'Grass_Wispy_1', 'Grass_1', 'Flower_Single_1', 'Clover_2']), x, z, R.range(0.7, 1.05));
   }
+  await slice();
   root.add(instanceProps(props, place, (x, z) => (Math.max(P.x0 - x, x - P.x1, P.z0 - z, z - P.z1) > 0 ? groundOut(x, z) : M.heightGym(x, z))));
   onProgress?.(0.85);
+  await slice();
 
   const view = done(w, sun, { hudSeat: 0.34 });
   onProgress?.(1);

@@ -7,6 +7,7 @@ import { attribute, float, fract, mix, mx_fractal_noise_float, mx_noise_float, p
 import { done, fog, hex, lights, particles, world, type ArenaView, type World } from '../battle/arenas/kit';
 import { plank } from '../world/props';
 import { addMerged } from './gym';
+import { pacer, type Pace } from './pace';
 import * as M from './map';
 
 /* G02 the Market Hall in 3D (05 §2.2, at slice scale): its own zone behind Lanternfair's hall door, its lamps low. One long hall in
@@ -37,7 +38,8 @@ export interface G02World {
 const G = M.G02;
 const WARM = '#ffb862';
 
-export async function buildG02(onProgress?: (f: number) => void): Promise<G02World> {
+export async function buildG02(onProgress?: (f: number) => void, pace: Pace = { budget: 50 }): Promise<G02World> {
+  const slice = pacer(pace);
   const ar = { id: 'adv-g02', name: 'Market Hall', w: 300 * 40, h: 300 * 40, wall: 0, obstacles: [] as unknown[] };
   const w = world(ar, 2207);
   w.heightAt = M.heightG02;
@@ -78,6 +80,7 @@ export async function buildG02(onProgress?: (f: number) => void): Promise<G02Wor
     root.add(floor);
   }
   onProgress?.(0.2);
+  await slice();
 
   // ---------- the hall: stone plinth and plaster panels on a timber frame, the clerestory, the trusses, the roof ----------
   const walls: BufferGeometry[] = [], timber: BufferGeometry[] = [], roofs: BufferGeometry[] = [], stones: BufferGeometry[] = [], decks: BufferGeometry[] = [], panes: BufferGeometry[] = [];
@@ -123,6 +126,7 @@ export async function buildG02(onProgress?: (f: number) => void): Promise<G02Wor
     box(timber, kd * 2 + 0.9, 0.4, 0.6, 0, 3.8, H.z0);
   }
   onProgress?.(0.35);
+  await slice();
 
   // ---------- the stall rows: counters, posts and striped awnings; their goods; hooks for the float lanterns ----------
   const awn: BufferGeometry[] = [], goods: BufferGeometry[] = [];
@@ -166,6 +170,7 @@ export async function buildG02(onProgress?: (f: number) => void): Promise<G02Wor
     }
   }
   onProgress?.(0.5);
+  await slice();
 
   // ---------- the Bell Gallery: deck on posts, its rail, the stair, the bell's frame; the watch lamp's post ----------
   const bell = new Group();
@@ -213,10 +218,11 @@ export async function buildG02(onProgress?: (f: number) => void): Promise<G02Wor
     const upper = mix(plaster, timberC, stud.max(rail));
     wallM.colorNode = mix(stoneM.colorNode as never, upper, smoothstep(2.15, 2.25, p.y));
   }
-  addMerged(root, walls, wallM, 'hall-walls', false);
-  addMerged(root, timber, woodM, 'hall-timber', false);
+  await slice(); addMerged(root, walls, wallM, 'hall-walls', false);
+  await slice(); addMerged(root, timber, woodM, 'hall-timber', false);
   addMerged(root, decks, deckM, 'hall-decks', false);
   addMerged(root, stones, stoneM, 'culvert-stone', false);
+  await slice();
   {
     const plum = new MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, side: DoubleSide });
     plum.colorNode = mix(plank('#3e2c44', '#24182a', 0.3, positionWorld.z) as never, hex('#4e3a5e'), float(0.25));
@@ -244,6 +250,7 @@ export async function buildG02(onProgress?: (f: number) => void): Promise<G02Wor
     root.add(water);
   }
   onProgress?.(0.65);
+  await slice();
 
   // ---------- the lanterns: one mesh for every lamp, hand lantern and the watch lamp's head; their ropes; the shutters ----------
   const lanternG = (() => {
@@ -306,6 +313,7 @@ export async function buildG02(onProgress?: (f: number) => void): Promise<G02Wor
   // dust in the lamplight
   particles(w, { count: 140, area: [26, 46, 6], mode: 'drift', speed: 0.025, size: [0.03, 0.07], color: '#ffd9a8', opacity: 0.4, additive: true, sway: 1.2, y0: 0.6, origin: [0, 0] });
   onProgress?.(0.85);
+  await slice();
 
   const view = done(w, sun, { hudSeat: 0.34 });
   onProgress?.(1);

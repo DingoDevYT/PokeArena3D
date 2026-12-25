@@ -242,8 +242,7 @@ const MASKS = new Map<string, Uint8Array>();
 const GROUNDS = new Map<string, BufferGeometry>();
 const maskKey = (w: World, size: number, res: number, range: number) =>
   `${w.ar.id}|${size}|${res}|${range}|${w.ar.w}x${w.ar.h}|${w.obs.map((o) => `${o.kind}${o.x},${o.y},${o.r}`).join(';')}`;
-/** Warped grid (fine in the court, coarse on the hills) shaded from three baked signed-distance masks (metres, +-range). */
-export function terrain(w: World, o: {
+type TerrainOpts = {
   size?: number; res?: number; grid?: number; range?: number;
   height: (x: number, z: number) => number;
   /** the three signed distances (m) the shader reads as a, b and c; null for a channel the arena doesn't use */
@@ -254,14 +253,17 @@ export function terrain(w: World, o: {
   metalness?: number;
   /** terrain arenas: what a cliff face (the steep sides of ledges and plateaus) looks like */
   cliff?: (t: TerrainShade) => Node<'vec3'>;
-}) {
+};
+/** terrain()'s two bakes, the masks and the ground's template, cached by layout: a yield after each row / thousand vertices.
+ *  terrain() runs them straight through; an adventure zone built ahead of its door runs them first in slices (bakeTerrain), so
+ *  terrain() finds both cached */
+function* terrainBakes(w: World, o: TerrainOpts): Generator<void, void, void> {
   // terrain arenas: a finer grid, so ledges and the sim's 0.5 m cliff cells read as steps, not banks
   const SIZE = o.size ?? 260, RES = o.res ?? 512, RANGE = o.range ?? 3, GRID = o.grid ?? (w.ground ? 360 : 200);
   const key = maskKey(w, SIZE, RES, RANGE);
-  let data = MASKS.get(key);
-  if (!data) {
+  if (!MASKS.has(key)) {
     // each channel written straight into the bytes: no array per texel (the bake's other cost)
-    data = new Uint8Array(RES * RES * 4);
+    const data = new Uint8Array(RES * RES * 4);
     const lo = -RANGE, k255 = 255 / (RANGE * 2), zero = Math.round(-lo * k255);
     for (let ch = 0; ch < 3; ch++) {
       const f = o.masks[ch];
@@ -272,18 +274,17 @@ export function terrain(w: World, o: {
           const d = f(((i + 0.5) / RES - 0.5) * SIZE, z);
           data[k] = d <= lo ? 0 : d >= RANGE ? 255 : Math.round((d - lo) * k255);
         }
+        yield;
       }
     }
     for (let k = 3; k < data.length; k += 4) data[k] = 255;
     MASKS.set(key, data);
   }
-  const mask = new DataTexture(data, RES, RES, RGBAFormat, UnsignedByteType);
-  mask.magFilter = mask.minFilter = LinearFilter; mask.flipY = false; mask.needsUpdate = true;
   // the ground's shape is the layout's too (130-170k vertices on the terrain arenas, each through the theme's hills): kept as
   // a template, never drawn, that each build copies
   const gkey = `${key}|${GRID}`;
-  let tpl = GROUNDS.get(gkey);
-  if (!tpl) {
+  if (!GROUNDS.has(gkey)) {
+    let tpl: BufferGeometry;
     const warp = (u: number) => (SIZE / 2) * (0.3 * u + 0.7 * u * u * u), t = w.ground ? w.ar.terrain : null;
     if (t) {
       // A terrain arena's court is the sim's own lattice at half its cell (0.25 m, on its corners), out to 2 m past it. The
@@ -298,17 +299,53 @@ export function terrain(w: World, o: {
         return [...us.filter((v) => v < lo - step), ...inner, ...us.filter((v) => v > hi + step)];
       };
       const xs = axis(w.wx(t.x0), w.wx(t.x0 + (t.nx - 1) * t.cell)), zs = axis(w.wz(t.y0), w.wz(t.y0 + (t.ny - 1) * t.cell));
-      tpl = new PlaneGeometry(2, 2, xs.length - 1, zs.length - 1); tpl.rotateX(-Math.PI / 2);
+      tpl = new PlaneGeometry(2, 2, xs.length - 1, zs.length - 1); yield; tpl.rotateX(-Math.PI / 2); yield;
       const pos = tpl.attributes.position, nx = xs.length;
-      for (let i = 0; i < pos.count; i++) { const x = xs[i % nx], z = zs[(i / nx) | 0]; pos.setXYZ(i, x, o.height(x, z), z); }
+      for (let i = 0; i < pos.count; i++) { const x = xs[i % nx], z = zs[(i / nx) | 0]; pos.setXYZ(i, x, o.height(x, z), z); if ((i & 1023) === 1023) yield; }
     } else {
-      tpl = new PlaneGeometry(2, 2, GRID, GRID); tpl.rotateX(-Math.PI / 2);
+      tpl = new PlaneGeometry(2, 2, GRID, GRID); yield; tpl.rotateX(-Math.PI / 2); yield;
       const pos = tpl.attributes.position;
-      for (let i = 0; i < pos.count; i++) { const x = warp(pos.getX(i)), z = warp(pos.getZ(i)); pos.setXYZ(i, x, o.height(x, z), z); }
+      for (let i = 0; i < pos.count; i++) { const x = warp(pos.getX(i)), z = warp(pos.getZ(i)); pos.setXYZ(i, x, o.height(x, z), z); if ((i & 1023) === 1023) yield; }
     }
-    tpl.computeBoundingSphere(); tpl.computeVertexNormals();
+    yield;
+    tpl.computeBoundingSphere(); yield* vertexNormals(tpl);
     GROUNDS.set(gkey, tpl);
   }
+}
+/** BufferGeometry.computeVertexNormals() on an indexed geometry, the same arithmetic in the same order (the same normals, bit for bit),
+ *  with a yield every 8,000 triangles and 16,384 vertices: a ground grid's 150-270k triangles ran 30-60 ms in one go */
+export function* vertexNormals(geo: BufferGeometry): Generator<void, void, void> {
+  const index = geo.index, pos = geo.getAttribute('position');
+  if (!index || !pos) { geo.computeVertexNormals(); return; }
+  let nrm = geo.getAttribute('normal') as BufferAttribute | undefined;
+  if (!nrm || nrm.count !== pos.count) { nrm = new BufferAttribute(new Float32Array(pos.count * 3), 3); geo.setAttribute('normal', nrm); }
+  else for (let i = 0, il = nrm.count; i < il; i++) nrm.setXYZ(i, 0, 0, 0);
+  const pA = new Vector3(), pB = new Vector3(), pC = new Vector3(), nA = new Vector3(), nB = new Vector3(), nC = new Vector3(), cb = new Vector3(), ab = new Vector3();
+  for (let i = 0, il = index.count; i < il; i += 3) {
+    const vA = index.getX(i), vB = index.getX(i + 1), vC = index.getX(i + 2);
+    pA.fromBufferAttribute(pos, vA); pB.fromBufferAttribute(pos, vB); pC.fromBufferAttribute(pos, vC);
+    cb.subVectors(pC, pB); ab.subVectors(pA, pB); cb.cross(ab);
+    nA.fromBufferAttribute(nrm, vA); nB.fromBufferAttribute(nrm, vB); nC.fromBufferAttribute(nrm, vC);
+    nA.add(cb); nB.add(cb); nC.add(cb);
+    nrm.setXYZ(vA, nA.x, nA.y, nA.z); nrm.setXYZ(vB, nB.x, nB.y, nB.z); nrm.setXYZ(vC, nC.x, nC.y, nC.z);
+    if (i % 24000 === 23997) yield;
+  }
+  for (let i = 0, il = nrm.count; i < il; i++) { nA.fromBufferAttribute(nrm, i).normalize(); nrm.setXYZ(i, nA.x, nA.y, nA.z); if ((i & 16383) === 16383) yield; }
+  nrm.needsUpdate = true;
+}
+/** terrain()'s bakes ahead of it, in slices (`slice`: the zone build's yield point) */
+export async function bakeTerrain(w: World, o: TerrainOpts, slice: () => Promise<void>) {
+  const it = terrainBakes(w, o);
+  while (!it.next().done) await slice();
+}
+/** Warped grid (fine in the court, coarse on the hills) shaded from three baked signed-distance masks (metres, +-range). */
+export function terrain(w: World, o: TerrainOpts) {
+  const it = terrainBakes(w, o);
+  while (!it.next().done) { /* straight through (a zone built ahead has baked them already) */ }
+  const SIZE = o.size ?? 260, RES = o.res ?? 512, RANGE = o.range ?? 3, GRID = o.grid ?? (w.ground ? 360 : 200);
+  const key = maskKey(w, SIZE, RES, RANGE), data = MASKS.get(key)!, tpl = GROUNDS.get(`${key}|${GRID}`)!;
+  const mask = new DataTexture(data, RES, RES, RGBAFormat, UnsignedByteType);
+  mask.magFilter = mask.minFilter = LinearFilter; mask.flipY = false; mask.needsUpdate = true;
   const geo = tpl.clone();
   const mat = new MeshStandardNodeMaterial({ roughness: 1, metalness: o.metalness ?? 0 });
   const xz = positionWorld.xz, m = texture(mask, xz.div(SIZE).add(0.5));

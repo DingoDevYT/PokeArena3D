@@ -51,6 +51,12 @@ export const EARLY: Record<string, string[]> = {
   chansey: ['pound', 'disarmingvoice', 'growl', 'defensecurl'],
   ledyba: ['tackle', 'swift', 'supersonic', 'machpunch'],
   butterfree: ['confusion', 'gust', 'poisonpowder', 'stunspore'],
+  // G02's ghosts (05 §2.4, §2.5: the last four level-up moves at Lv 12-16)
+  sandygast: ['absorb', 'astonish', 'sandattack', 'harden'],
+  litwick: ['ember', 'astonish', 'smog', 'confuseray'],
+  drifloon: ['astonish', 'gust', 'payback', 'focusenergy'],
+  drifblim: ['astonish', 'gust', 'payback', 'focusenergy'],
+  haunter: ['lick', 'shadowpunch', 'payback', 'hypnosis'],
 };
 const SAFE_STATUS = new Set(['growl', 'tailwhip', 'leer', 'sandattack', 'poisonpowder', 'stringshot', 'growth', 'defensecurl', 'harden', 'withdraw', 'focusenergy', 'supersonic', 'disable']);
 
@@ -136,7 +142,7 @@ export function throwBall(a: number, rnd: () => number = Math.random) {
 }
 
 // ---------------------------------------------------------------- the bag and money (15) ----------------------------------------------------------------
-export type ItemId = 'potion' | 'revive' | 'pokeball' | 'premierball' | 'k_rubbing' | 'tm_bodyslam' | 'kingsrock';
+export type ItemId = 'potion' | 'revive' | 'pokeball' | 'premierball' | 'k_rubbing' | 'tm_bodyslam' | 'kingsrock' | 'tm_shadowball' | 'k_lamp';
 export interface ItemDef { id: ItemId; name: string; pocket: 'medicine' | 'balls' | 'tm' | 'key'; price: number; heal?: number; revive?: number; glyph: string; desc: string; move?: string }
 export const ITEMS: Record<ItemId, ItemDef> = {
   potion: { id: 'potion', name: 'Potion', pocket: 'medicine', price: 300, heal: 200, glyph: 'ph-fill-heart', desc: 'A spray-type medicine. It restores 200 HP to one Pok\u00E9mon, in a fight or out of one.' },
@@ -147,6 +153,9 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   premierball: { id: 'premierball', name: 'Premier Ball', pocket: 'balls', price: 0, glyph: 'ph-target', desc: 'A rare ball made in honour of an event. It catches as well as a Pok\u00E9 Ball. The Mart adds one for every ten balls bought at once.' },
   // G01's reward (05 §1.5, 11 §3: TM08, reusable): a party member that can learn Body Slam learns it from the Bag
   tm_bodyslam: { id: 'tm_bodyslam', name: 'TM08 Body Slam', pocket: 'tm', price: 0, glyph: 'ph-target', move: 'bodyslam', desc: 'Hob Garrow\u2019s mark-gift. Teaches Body Slam, a Normal dash that may paralyse. Reusable: teach it to as many as can learn it.' },
+  // G02's reward (05 §1.5, 11 §3: Shadow Ball, Ghost 80, a projectile), and 17 F4's Wick Lantern, which Nell gives with the Wick Mark
+  tm_shadowball: { id: 'tm_shadowball', name: 'TM30 Shadow Ball', pocket: 'tm', price: 0, glyph: 'ph-target', move: 'shadowball', desc: 'Nell Wickham\u2019s mark-gift. Teaches Shadow Ball, a Ghost orb that may lower the target\u2019s Sp. Def. Reusable: teach it to as many as can learn it.' },
+  k_lamp: { id: 'k_lamp', name: 'Wick Lantern', pocket: 'key', price: 0, glyph: 'ph-lamp', desc: 'A brass lantern from Nell Wickham\u2019s bench, hooded so it shows no light until you want it. For dark workings, one day.' },
   // 04 S08: the key item from the ninth lintel (15 §1.10: key items never sell)
   // 08 §10.2's bounty for Old Wend, R03's named elder; held items come with Region v1's Bag, so for now it is kept (never sold)
   kingsrock: { id: 'kingsrock', name: 'King\u2019s Rock', pocket: 'key', price: 0, glyph: 'ph-crown-simple', desc: 'Old Wend\u2019s bounty, found where it slept by the Gorge Falls. A Pok\u00E9mon that holds it may make its foe flinch. Holding items comes with the full Bag.' },
@@ -278,6 +287,33 @@ export const KEEPER: TrainerDef = { id: 'g01.hob', cls: 'Keeper', name: 'Hob', w
   team: [['doduo', 14, { moves: ['growl', 'peck', 'quickattack', 'furyattack'], nature: 'Adamant' }], ['meowth', 15, { moves: ['growl', 'fakeout', 'scratch', 'payday'], nature: 'Adamant' }],
     ['tauros', 17, { moves: ['tailwhip', 'workup', 'payback', 'tackle'], ability: 'Intimidate', nature: 'Adamant' }]],
   lines: { say: 'Chaff before grain, walker. Let\u2019s see what\u2019s left of you when the flail\u2019s done.', lose: 'Ha! Sound grain. That\u2019s a keeper\u2019s mark you\u2019ve earned.', after: 'That\u2019s a keeper\u2019s mark. Wear it like you mean it.' } };
+/** G02's four gym trainers (05 §2.4 at 1 badge: CAPS[1] 19, tops at -6, -5, -4, -3, the others 1-2 below; easy, the door warden
+ *  normal, 05 §2.6). Ada, Sol and Iver are the Lantern Walk's lamplighters: not talk-to-start (05 §1.1 step 4), they walk their loops
+ *  and their sight reads lit cells (12 §2.2's sight.lit). Perrin, the float-warden, holds the keeper's door. Their sight is G02's
+ *  own (map.ts G02), so they carry none here */
+export const G02_TRAINERS: TrainerDef[] = [
+  { id: 'g02.lamp.ada', cls: 'Lamplighter', name: 'Ada', who: 'ada', tier: 'easy', team: [['gastly', 12], ['sandygast', 13]], pay: 'skilled',
+    lines: { say: 'There you are. Stand in my light long enough and you\u2019re mine to battle. Hall rules.', lose: 'Blown out. Like a wick in a draught.', after: 'Keep to the dark between the pools. We only see what the lamps show us.' } },
+  { id: 'g02.lamp.sol', cls: 'Lamplighter', name: 'Sol', who: 'sol', tier: 'easy', team: [['litwick', 13], ['gastly', 14]], pay: 'skilled',
+    lines: { say: 'Caught you with a lantern in your hand. Everybody gets caught with a lantern.', lose: 'Fair\u2019s fair. Take it to the culvert.', after: 'The swinging lamps never stop. Count seven, and the pool comes back.' } },
+  { id: 'g02.lamp.iver', cls: 'Lamplighter', name: 'Iver', who: 'iver', tier: 'easy', team: [['drifloon', 14], ['sandygast', 15]], pay: 'skilled',
+    lines: { say: 'Lit, and in my way. That\u2019s a battle where I come from.', lose: 'The Drifloon liked you. That\u2019s rarer than winning.', after: 'Nell makes every lantern in this hall. The float\u2019s ones too.' } },
+  // Perrin: 05's Haunter 14, Mimikyu 15, Drifblim 16 won 2 % for the median persona (Haunter alone 58 %); team size and level are the
+  // levers (27 DB1, as for Bryony): Mimikyu and Drifblim, 4 under -> 96 % at a Lv 17 lead (tools/adv-balance.mjs)
+  { id: 'g02.float.perrin', cls: 'Float-warden', name: 'Perrin', who: 'perrin', tier: 'normal', team: [['mimikyu', 11], ['drifblim', 12]], pay: 'skilled',
+    lines: { say: 'Three shutters, three lanterns. Nobody sees Nell without seeing me first. Float-warden\u2019s privilege.', lose: 'The door\u2019s yours, then. Mind her Haunter; it laughs.', after: 'Nell\u2019s at her door. She\u2019s been trimming wicks all morning.' } },
+];
+/** G02's keeper, Nell Wickham, at 1 badge (05 §2.5: Haunter 19 [Lick, Payback, Shadow Punch, Hypnosis], Mimikyu 17, Litwick 16; the
+ *  last four level-up moves at or below each level; Adamant where base Atk > SpA, else Modest, 05 §1.4; slot 2 leads, the ace last;
+ *  normal tier, K6). 27 §2.3's keeper target: 45-65 % first try, prepared, at the expected lead (05 §2.6: 17). 05's levels won 4 %
+ *  for the median persona (Lv 17 lead, a Gastly and a Psyduck two under, a full bag; Normal and Fighting moves never touch a Ghost, and
+ *  the slice's partners keep their first moves), so the lever is level, as Hob's was, the other way: Mimikyu 14, Litwick 13, Haunter
+ *  16 -> 58 % at a Lv 17 lead (44 % at 16; Eevee and Machop partners 0-17 %; 12 fights a cell, tools/adv-balance.mjs).
+ *  The moves stay 05's 1-badge sets */
+export const NELL: TrainerDef = { id: 'g02.nell', cls: 'Keeper', name: 'Nell', who: 'nell', tier: 'normal', pay: 'keeper',
+  team: [['mimikyu', 14, { moves: ['scratch', 'astonish', 'doubleteam', 'shadowsneak'], nature: 'Adamant' }], ['litwick', 13, { moves: ['ember', 'smog', 'confuseray', 'hex'], nature: 'Modest' }],
+    ['haunter', 16, { moves: ['lick', 'payback', 'shadowpunch', 'hypnosis'], nature: 'Modest' }]],
+  lines: { say: 'Lamps low, walker. My ghosts don\u2019t mind the dark. Let\u2019s see if yours do.', lose: 'There. The wick takes. That\u2019s a keeper\u2019s mark you\u2019ve lit.', after: 'Every lantern on the float came off my bench. Yours will too, one night.' } };
 /** the team a trainer sends out: the sets the sim gets, seeded per member so a rematch is the same team; a keeper's own moves (those the
  *  sim allows), ability and nature over the default set */
 export const teamOf = (t: TrainerDef) => t.team.map(([id, lv, o], k) => {

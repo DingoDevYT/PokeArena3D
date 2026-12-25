@@ -46,7 +46,27 @@ export const PICKUPS = [
   { id: 'pk.d01b.balls', x: 17.6, z: 66.2, item: 'pokeball' as const, n: 2 },
 ];
 
-export async function buildCave(onProgress?: (f: number) => void): Promise<CaveWorld> {
+/** How the build shares the main thread (bug hunt S3: it ran 1.4 s in one go): `budget` ms of work, then it waits for the next
+ *  frame. A build fetched ahead while the walker nears a way in runs a few ms a frame beside the walk; one behind the black
+ *  runs in long slices (index.ts raises the budget when the door is taken with the build still under way). */
+export interface Pace { budget: number }
+function pacer(pace: Pace) {
+  let t = performance.now();
+  return async () => {
+    if (performance.now() - t < pace.budget) return;
+    await new Promise<void>((res) => {
+      // behind the black only the event loop is let through; beside the walk, the next frame (or 0.1 s, in a hidden tab)
+      if (pace.budget >= 40) { setTimeout(res, 0); return; }
+      let done = false;
+      const go = () => { if (!done) { done = true; setTimeout(res, 0); } };
+      requestAnimationFrame(go); setTimeout(go, 100);
+    });
+    t = performance.now();
+  };
+}
+
+export async function buildCave(onProgress?: (f: number) => void, pace: Pace = { budget: 50 }): Promise<CaveWorld> {
+  const slice = pacer(pace);
   const BASE = import.meta.env.BASE_URL;
   const propsP = quiet(loadProps(`${BASE}world/props.glb`));
   const apP = quiet(loadAssets(`${BASE}world/arena-props.glb`, (m, _src, asset) => {
@@ -84,9 +104,11 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
       let tc = 0; for (const [tx, tz] of TORCHES) tc = Math.max(tc, M.smooth(7.5, 0.6, Math.hypot(x - tx, z - tz)));
       at[i] = tc * (1 - M.smooth(1.5, 4, h - fy));
       ar2[i] = h - fy;
+      if (i % 512 === 511) await slice();
     }
     geo.setAttribute('aw', new BufferAttribute(aw, 1)); geo.setAttribute('ab', new BufferAttribute(ab, 1)); geo.setAttribute('al', new BufferAttribute(al, 1));
     geo.setAttribute('at', new BufferAttribute(at, 1)); geo.setAttribute('ar', new BufferAttribute(ar2, 1));
+    await slice();
     geo.computeVertexNormals(); geo.computeBoundingSphere();
     const mat = new MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
     const W = attribute<'float'>('aw', 'float'), Bk = attribute<'float'>('ab', 'float'), Lit = attribute<'float'>('al', 'float'), Tc = attribute<'float'>('at', 'float'), Rel = attribute<'float'>('ar', 'float');
@@ -121,7 +143,8 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
     const S2 = 0.8, nx = Math.round((X1 - X0) / S2), nz = Math.round((Z1 - Z0) / S2);
     const geo = new PlaneGeometry(X1 - X0, Z1 - Z0, nx, nz); geo.rotateX(-Math.PI / 2); geo.translate((X0 + X1) / 2, 0, (Z0 + Z1) / 2);
     const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) pos.setY(i, M.ceilCave(pos.getX(i), pos.getZ(i)));
+    for (let i = 0; i < pos.count; i++) { pos.setY(i, M.ceilCave(pos.getX(i), pos.getZ(i))); if (i % 1024 === 1023) await slice(); }
+    await slice();
     geo.computeVertexNormals(); geo.computeBoundingSphere();
     const m = new MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, side: BackSide });
     const n1 = mx_fractal_noise_float(vec3(positionWorld.mul(0.35)), 3, 2, 0.5).mul(0.5).add(0.5), cr = smoothstep(0.06, 0.0, mx_worley_noise_float(vec3(positionWorld.mul(0.6))));
@@ -170,7 +193,7 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
     const pal = ['#bcb09b', '#c8bca6', '#aea28d', '#d0c4ad', '#b4a893', '#a69a86'];
     /** a run of dry-stone courses along x (z fixed) or along z: [a, b] on the run's axis, the wall's other coordinate, its height;
      *  `gaps` are [from, to, up to y] stretches left open (the niches) */
-    const run = (axis: 'x' | 'z', a0: number, b0: number, at: number, hgt: number, thick: number, gaps: [number, number, number][] = []) => {
+    const run = async (axis: 'x' | 'z', a0: number, b0: number, at: number, hgt: number, thick: number, gaps: [number, number, number][] = []) => {
       const a = Math.min(a0, b0), b = Math.max(a0, b0);
       let y = 0, row = 0;
       while (y < hgt - 0.05) {
@@ -187,6 +210,7 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
             g.rotateZ(R.range(-0.025, 0.025)); g.rotateX(R.range(-0.02, 0.02)); g.rotateY(R.range(-0.03, 0.03));
             g.translate(x + (axis === 'z' ? out : 0), floorY(x, z) + y + rh / 2, z + (axis === 'x' ? out : 0));
             blocks.push(paint(g, toneOf(R.pick(pal), R), floorY(x, z)));
+            await slice();
           }
           s += len;
         }
@@ -194,15 +218,15 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
       }
     };
     // the barrow passage (hw 3.1) from the gallery to the door
-    for (const side of [-1, 1]) run('x', 33, 61.2, side * 3.55, 3.7, 0.8);
+    for (const side of [-1, 1]) await run('x', 33, 61.2, side * 3.55, 3.7, 0.8);
     // the gallery's walls (hz 6.5): a niche under each of the eight lintels, the side chamber's opening on the north, the Offering
     // Niche's way in on the south
     for (const side of [-1, 1]) {
       const gaps: [number, number, number][] = M.CAVE.lintels.filter((l) => l.side === side).map((l) => [l.x - 1.3, l.x + 1.3, 2.55]);
       if (side < 0) gaps.push([13.7, 18.9, 9]); else gaps.push([6.9, 10.3, 9]);
-      run('x', -1.6, 33, side * 6.95, 4.3, 0.9, gaps);
-      run('z', side * 3.5, side * 7.4, 33.4, 4.3, 0.8);                  // the east end, beside the passage
-      run('z', side * 3.95, side * 7.4, -2.0, 4.3, 0.8);                 // the west end, beside the ramp
+      await run('x', -1.6, 33, side * 6.95, 4.3, 0.9, gaps);
+      await run('z', side * 3.5, side * 7.4, 33.4, 4.3, 0.8);            // the east end, beside the passage
+      await run('z', side * 3.95, side * 7.4, -2.0, 4.3, 0.8);           // the west end, beside the ramp
     }
     for (const l of M.CAVE.lintels) {
       const z = l.side * 6.95, y0 = floorY(l.x, l.z);
@@ -234,7 +258,7 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
       }
     }
     // the door's frame at the passage's end, and the grotto mouth's lip
-    for (const e of [-1, 1]) { const g = stoneGeo(0.6, 3.0, 0.7, R, 0.12); g.translate(M.CAVE.door.x + 0.3, 1.5, e * 1.25); blocks.push(paint(g, '#7a7064', 0)); run('z', e * 1.55, e * 3.4, M.CAVE.door.x + 0.4, 3.5, 0.7); }
+    for (const e of [-1, 1]) { const g = stoneGeo(0.6, 3.0, 0.7, R, 0.12); g.translate(M.CAVE.door.x + 0.3, 1.5, e * 1.25); blocks.push(paint(g, '#7a7064', 0)); await run('z', e * 1.55, e * 3.4, M.CAVE.door.x + 0.4, 3.5, 0.7); }
     { const g = stoneGeo(0.8, 0.6, 3.4, R, 0.12); g.translate(M.CAVE.door.x + 0.3, 3.2, 0); blocks.push(paint(g, '#8c8274', 0)); }
     const add = (geos: BufferGeometry[], mat: Material, name: string) => {
       const merged = mergeGeometries(geos, false); for (const g of geos) g.dispose();
@@ -247,8 +271,8 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
     {
       const N = M.NICHE;
       // (the niche is raised, an altar's height, and shallow: the rock behind the wall rises fast)
-      run('x', 2.0, 14.0, 23.45, 4.2, 0.9, [[7.0, 9.0, 2.5]]);
-      for (const s of [-1, 1]) run('z', 6.6, 12.9, 8.6 + s * 2.05, 3.2, 0.7);
+      await run('x', 2.0, 14.0, 23.45, 4.2, 0.9, [[7.0, 9.0, 2.5]]);
+      for (const s of [-1, 1]) await run('z', 6.6, 12.9, 8.6 + s * 2.05, 3.2, 0.7);
       const lg = new RoundedBoxGeometry(2.9, 0.55, 0.95, 2, 0.07); lg.translate(N.niche.x, 2.78, 23.1); lintels.push(lg);
       const back = new BoxGeometry(1.9, 1.3, 0.1); back.translate(N.niche.x, 1.85, 23.5); darks.push(back);
       const sill = stoneGeo(2.0, 1.2, 0.9, R, 0.12); sill.translate(N.niche.x, 0.6, 23.45); blocks.push(paint(sill, '#9a8f7e', 0));
@@ -260,7 +284,7 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
       const rs = stoneGeo(0.6, 1.5, 0.45, R, 0.2); rs.translate(N.reset.x, 0.75, N.reset.z); blocks.push(paint(rs, '#8c8274', 0));
       M.addSolid({ x: N.reset.x, z: N.reset.z, r: 0.35 }, 'cave');
     }
-    add(blocks, stoneM, 'barrow-stone'); add(lintels, lintelM, 'lintels'); add(darks, darkM, 'niches');
+    await slice(); add(blocks, stoneM, 'barrow-stone'); await slice(); add(lintels, lintelM, 'lintels'); add(darks, darkM, 'niches');
     // colliders: the passage beams are overhead; the uprights of the ninth slot, the fallen lintel, the door frame
     for (const e of [-1, 1]) M.addSolid({ x: M.CAVE.ninth.x, z: e * 3.95, r: 0.5 }, 'cave');
     M.addBox({ x: M.CAVE.fallen.x, z: M.CAVE.fallen.z, hx: 1.75, hz: 0.55, rot: -M.CAVE.fallen.yaw + Math.PI / 2 }, 'cave');
@@ -323,6 +347,7 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
   const nearExit = (x: number, z: number) => Math.hypot(x - M.CAVE.door.x, z - M.CAVE.door.z) < 6 || Math.hypot(x - M.CAVE.mouth.x, z - M.CAVE.mouth.z) < 5;
   // boulders along the walls' feet (half in the rock), more in the wet chambers
   for (let i = 0; i < 2600 && place.length < 190; i++) {
+    if (i % 200 === 199) await slice();
     const x = X0 + R() * (X1 - X0), z = Z0 + R() * (Z1 - Z0), d = M.sdCave(x, z);
     if (d < -0.35 || d > 0.45 || nearExit(x, z) || builtAt(x, z) || onStair(x, z)) continue;
     const name = R.pick(['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3']);
@@ -348,6 +373,7 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
     P(nm, x, z, nm === 'Mushroom_Laetiporus_1' ? R.range(0.4, 0.6) : R.range(0.7, 1.1));
   }
   for (let i = 0; i < 1400; i++) {
+    if (i % 200 === 199) await slice();
     const x = X0 + R() * (X1 - X0), z = Z0 + R() * (Z1 - Z0), d = M.sdCave(x, z);
     if (d > 0 || d < -2.5 || builtAt(x, z) || onStair(x, z)) continue;
     P(R.pick(['Pebble_Round_1', 'Pebble_Round_3', 'Pebble_Square_2', 'Pebble_Round_5', 'Mushroom_1']), x, z, R.range(0.7, 1.3));
@@ -356,6 +382,7 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
   // so the downhill side never floats where the walls' feet climb a metre across a boulder's width
   const foot = new Map<string, number>();
   for (const p of place) if (/^(Rock|stack|crystal)/.test(p.name)) { const b = all.get(p.name)?.box; if (b) foot.set(p.x + '|' + p.z, (Math.max(b.max.x - b.min.x, b.max.z - b.min.z) * p.scale) / 2); }
+  await slice();
   root.add(instanceProps(all, place, (x, z) => { const r = foot.get(x + '|' + z); return r ? M.settleY(M.heightCave, x, z, r, 0.12) : M.heightCave(x, z); }));
   // the torches: an iron-banded pole, a flame that flickers (emissive, no light of its own), and the lantern by the fallen lintel
   {
@@ -378,9 +405,10 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
   }
   // the pickups: a Poke Ball on the ground where each find lies (Potions too: the 2D games' item ball)
   const pickups: CaveWorld['pickups'] = {};
+  // (one material for every item ball, the niche's too: one shader build, not three)
+  const ballM = new MeshStandardNodeMaterial({ roughness: 0.35, metalness: 0, vertexColors: true });
   for (const p of PICKUPS) {
     const g = new Group(); g.name = 'pickup';
-    const ballM = new MeshStandardNodeMaterial({ roughness: 0.35, metalness: 0, vertexColors: true });
     const top = paint(new SphereGeometry(0.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), '#e8342c', 0), bot = paint(new SphereGeometry(0.2, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), '#f4f4f4', 0);
     const band = paint(new CylinderGeometry(0.203, 0.203, 0.035, 16, 1, true), '#1b1b22', 0);
     const ball = new Mesh(mergeGeometries([top, bot, band], false)!, ballM); ball.castShadow = true;
@@ -414,7 +442,6 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
     const sm = new MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 }); sm.colorNode = mix(hex('#8f8676'), hex('#b4a993'), mx_noise_float(vec3(positionWorld.mul(2.4))).mul(0.5).add(0.5));
     niche.slab = new Mesh(new BoxGeometry(2.05, 1.32, 0.22), sm); niche.slab.position.set(N.niche.x, 1.86, 22.98); niche.slab.castShadow = true; niche.slab.name = 'niche-slab';
     root.add(niche.slab);
-    const ballM = new MeshStandardNodeMaterial({ roughness: 0.35, metalness: 0, vertexColors: true });
     const top = paint(new SphereGeometry(0.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), '#e8342c', 0), bot = paint(new SphereGeometry(0.2, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), '#f4f4f4', 0);
     const band = paint(new CylinderGeometry(0.203, 0.203, 0.035, 16, 1, true), '#1b1b22', 0);
     niche.ball.add(new Mesh(mergeGeometries([top, bot, band], false)!, ballM)); niche.ball.position.set(N.niche.x, 1.42, 23.3); niche.ball.rotation.set(0.3, 1.2, 0.2); niche.ball.name = 'pickup';

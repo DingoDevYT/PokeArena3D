@@ -37,6 +37,37 @@ function shelfTerrain() {
   TERRAIN = { x0: 160, y0: 160, cell: cell * PX, nx, ny, base: 0, q, h: btoa(s) };
   return TERRAIN;
 }
+/** the sim arena for a G02 ground (05 §2.3, `g02`, the hall theme): flat; 6 lamp posts, 4 stall counters (4 m log chains), 4 crates,
+ *  2 culvert pools, all point-symmetric. 'k' the keeper's (Lamps low: 8 curtains, the sim's tall grass, to vanish behind), 'w' the
+ *  walker's (Lamps up: 3 curtains). The fog and the light are arena-hall.ts's (they are no sim matter) */
+export function hallArena(ground: 'k' | 'w') {
+  const sym = <T,>(f: (x: number, z: number) => T[]) => (x: number, z: number) => (x === 0 && z === 0 ? f(x, z) : [...f(x, z), ...f(-x, -z)]);
+  const fixed = 1e9;
+  const solid = sym((x, z) => [{ kind: 'rock', ...at(x, z), r: 0.35 * PX, hp: fixed, prop: 'lamppost' }]);
+  const crate = sym((x, z) => [{ kind: 'rock', ...at(x, z), r: 0.6 * PX, prop: 'crate' }]);
+  const pool = sym((x, z) => [{ kind: 'puddle', ...at(x, z), r: 2.4 * PX, prop: 'pond' }]);
+  const grass = (r: number) => sym((x, z) => [{ kind: 'grass', ...at(x, z), r: r * PX }]);
+  let n = 0;
+  // a counter: a chain of small unbreakable colliders along a line (tools/make-arena.mjs's log), 4 m long
+  const counter = sym((x, z) => {
+    const len = 4, ang = Math.abs(x) > 12 ? Math.PI / 2 : 0, k = Math.round(len / 0.85), id = `counter${n++}`;
+    return Array.from({ length: k }, (_, i) => { const t = (i / (k - 1) - 0.5) * len; return { kind: 'rock', ...at(x + Math.cos(ang) * t, z + Math.sin(ang) * t), r: 18, hp: fixed, prop: 'counter', log: id, len, ang }; });
+  });
+  const shared = [
+    ...solid(-12, -12), ...solid(-12, 12), ...solid(0, -16),
+    // (the end counters stand off the spawns' lane: across it at z 1-5 they held a fighter that walked straight at its foe)
+    ...counter(-6, -7), ...counter(-17, 9.5),
+    ...crate(-7, 12), ...crate(-19, -7),
+    ...pool(-15, 17.5),
+  ];
+  const low = [...grass(2.6)(-24, -12), ...grass(2.6)(-24, 12), ...grass(2.3)(-8, 0), ...grass(2.2)(-3, -11)];
+  const up = [...grass(2.6)(0, 0), ...grass(2.3)(-24, 12)];
+  return {
+    id: ground === 'k' ? 'g02.k' : 'g02.w', name: 'Market Hall', desc: ground === 'k' ? 'Keeper\u2019s ground: Lamps low' : 'Walker\u2019s ground: Lamps up',
+    w: 2720, h: 2080, wall: 160, spawns: [[480, 1040], [2240, 1040]], weather: '',
+    obstacles: [...shared, ...(ground === 'k' ? low : up)],
+  };
+}
 /** the sim arena for a G01 ground: 'k' the keeper's (Swept), 'w' the walker's (Stacked); both with the shared layout and the shelves */
 export function barnArena(ground: 'k' | 'w') {
   const rock = (x: number, z: number, r: number, prop: string, hp?: number) => ({ kind: 'rock', ...at(x, z), r: r * PX, prop, ...(hp ? { hp } : {}) });

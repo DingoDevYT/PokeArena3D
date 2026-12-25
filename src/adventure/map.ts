@@ -214,6 +214,19 @@ export const SPOTS: Record<string, XZ & { yaw: number; zone?: Zone }> = {
   'player@quay': { x: 0.6, z: -25.2, yaw: Math.PI, zone: 't02' },
   townsfolk1: { x: -6.5, z: 8.5, yaw: 0.6, zone: 't02' },
   townsfolk2: { x: 47, z: -6, yaw: -2.2, zone: 't02' },
+  // ---- G02 the Market Hall (zone 'g02', behind T02's hall door): in by the south door, the Steward in the foyer, the three
+  // lamplighters on their loops (g02.ts moves them), Perrin at the culvert bridge's foot, Nell behind the keeper's door; out onto the
+  // hall's steps in Lanternfair
+  'g02@door': { x: 0, z: 47.2, yaw: Math.PI, zone: 'g02' },
+  'g02@out': { x: 13.4, z: 1, yaw: -Math.PI / 2, zone: 't02' },
+  steward2: { x: 4.6, z: 44.2, yaw: -1.0, zone: 'g02' },
+  ada: { x: -21, z: -38, yaw: Math.PI / 2, zone: 'g02' },
+  sol: { x: 15, z: -33, yaw: -Math.PI / 2, zone: 'g02' },
+  iver: { x: 0, z: -4.25, yaw: Math.PI / 2, zone: 'g02' },
+  perrin: { x: -3.8, z: -43.4, yaw: 0.7, zone: 'g02' },
+  nell: { x: 0, z: -51.4, yaw: 0, zone: 'g02' },
+  'player@nell': { x: 0, z: -48.4, yaw: Math.PI, zone: 'g02' },
+  'g02@stair': { x: 22.6, z: 44.6, yaw: Math.PI, zone: 'g02' },
 };
 /** the partners in the pen, each on its spot */
 export const PARTNERS = ['vulpix', 'psyduck', 'oddish', 'eevee', 'machop', 'gastly'];
@@ -236,7 +249,7 @@ export const SIGNS: Sign[] = [
 /** Which ground the walker is on: the overworld (T01, R01, R02) or the Ringbarrow (D01, behind a dark door: 07's exclusive zones).
  *  The cave is laid out in the overworld's own x / z and is never drawn with it, so every query below (heights, the walk's edge,
  *  the colliders, the place) answers for ZONE.cur. */
-export type Zone = 'over' | 'cave' | 'gym' | 'r03' | 't02';
+export type Zone = 'over' | 'cave' | 'gym' | 'r03' | 't02' | 'g02';
 export const ZONE = { cur: 'over' as Zone };
 /** Kingpost Bridge's bar is off (S13, `gate.g1`): its deck is walkable to the R03 edge (S14) */
 export const GATE = { g1: false };
@@ -414,7 +427,7 @@ export const GYM = {
  *  to the ground; a beam's underside lets people walk beneath it) */
 export interface Plat extends Box { top: number; bot: number }
 /** the raised floors in each zone (only the gym has any) */
-export const PLATS: Record<Zone, Plat[]> = { over: [], cave: [], gym: [], r03: [], t02: [] };
+export const PLATS: Record<Zone, Plat[]> = { over: [], cave: [], gym: [], r03: [], t02: [], g02: [] };
 {
   const R0 = GYM.run, L = GYM.loft, lz = (L.z0 + L.z1) / 2, lhz = (L.z1 - L.z0) / 2;
   PLATS.gym.push(
@@ -683,13 +696,147 @@ function placeT02(x: number, z: number) {
   return { id: 'T02', name: 'Lanternfair' };
 }
 
+// ---------------------------------------------------------------- G02 the Market Hall ----------------------------------------------------------------
+/** 05 §2.2's G02 at slice scale: its own zone behind T02's hall door, laid round the hall's middle (x east, z south). One long hall,
+ *  56 x 100 m inside, its lamps low: the foyer by the south door, the south square, three stall rows across the middle (aisles 6.5 m
+ *  wide, three gaps through each row), the north square, and the 3 m culvert along the north wall with the keeper's door over it.
+ *  - The Lantern Walk: three lamplighters walk 38-41 m loops at 1.4 m/s; 12 lamps swing over the floor (7 s, 2.6 m pools, 8 m arcs:
+ *    <= 3.6 m/s). A lamplighter's sight (14 m, +-18 deg) reaches the walker only on a lit cell: a lamp's pool, within 4 m of a
+ *    lamplighter (their own lantern), or with a lantern in hand. Three float lanterns hang on hooks 32-40 m from the culvert's slip;
+ *    each one set on the water drifts to the keeper's door and lifts one of its three shutters.
+ *  - The Bell Gallery (the hard branch): 40 m along the east wall 4 m up, under three swinging lamps, while the watch lamp on the floor
+ *    sweeps 90 deg every 5 s; seen up there, the walker goes back to the stair's foot (no fight). The hall bell at its north end sets
+ *    g02.set: Nell then lets the walker pick the ground. */
+export const G02 = {
+  hall: { x0: -28, x1: 28, z0: -50, z1: 50 },
+  wallH: 8.0, ridge: 14.5,
+  /** the stall rows (z) and the gaps through each (x, 3 m wide); a row runs x -24 to 24, 2 m deep */
+  rows: [-8.5, 0, 8.5], gaps: [-12, 0, 12], rowX: 24,
+  /** the culvert: its water's south and north edges, its level; the footbridge over it to the keeper's door, and the alcove behind */
+  culvert: { z0: -49.6, z1: -46.4, y: -0.75 },
+  bridge: { hw: 1.6 },
+  alcove: { hx: 2.2, z0: -54 },
+  /** where a lantern is set on the water, and the three hooks the float lanterns hang on */
+  slip: { x: -14, z: -46 },
+  hooks: [{ x: -25.6, z: -12.5 }, { x: 16.5, z: -19.5 }, { x: -6, z: -14 }],
+  /** each lamplighter's loop (corners, walked in order at 1.4 m/s) */
+  loops: {
+    ada: [[-21, -38], [-9, -38], [-9, -31], [-21, -31]],
+    sol: [[15, -33], [3, -33], [3, -40], [15, -40]],
+    iver: [[0, -4.25], [12, -4.25], [12, 4.25], [0, 4.25]],
+  } as Record<string, [number, number][]>,
+  lighterV: 1.4,
+  /** the swinging lamps: where each hangs, its swing along x (1) or z (0), its phase; rope, pivot, period, arc (m), the pool's radius */
+  lamps: [
+    { x: -12, z: -8.5, ax: 1, ph: 0 }, { x: 0, z: -8.5, ax: 1, ph: 2.1 }, { x: 12, z: -8.5, ax: 1, ph: 4.2 },
+    { x: -12, z: 8.5, ax: 1, ph: 1.0 }, { x: 12, z: 8.5, ax: 1, ph: 3.1 }, { x: 6, z: -4.25, ax: 0, ph: 5.0 },
+    { x: -18, z: -25, ax: 1, ph: 0.6 }, { x: -5, z: -34.5, ax: 0, ph: 2.7 }, { x: 9, z: -26, ax: 1, ph: 4.6 },
+    { x: -21, z: -42.5, ax: 1, ph: 1.7 }, { x: -7, z: -42.5, ax: 1, ph: 3.9 }, { x: 0, z: 24, ax: 1, ph: 0.3 },
+  ],
+  swing: { pivotY: 7.9, rope: 5.4, period: 7, arc: 8, pool: 2.6 },
+  /** the Bell Gallery: its deck along the east wall, the stair up to it from the south (13 treads of 0.3 m), its three lamps, the bell */
+  gallery: { x0: 24.6, x1: 28, z0: -6, z1: 34, y: 4 },
+  stair: { z0: 34, z1: 44, n: 13 },
+  glamps: [{ z: 26, ph: 0 }, { z: 14, ph: 2.2 }, { z: 2, ph: 4.4 }],
+  gswing: { pivotY: 7.9, rope: 2.6, arc: 4.6, pool: 2.0 },
+  bell: { x: 26.4, z: -5 },
+  /** crates of lantern frames stacked on the gallery's rail side: behind one (from the watch lamp) the walker is out of its sight */
+  gcover: { x: 25.4, hx: 0.7, hz: 1.1, zs: [27, 18.5, 10, 1.5] },
+  /** the watch lamp on the floor below the gallery: it sweeps 90 deg (SE to NE) every 5 s, its beam 22 m long, +-8 deg */
+  watch: { x: 12, z: 16, yaw: Math.PI / 2, sweep: Math.PI / 4, period: 10, r: 22, beam: (8 * Math.PI) / 180 },
+  /** the keeper's door's shutters are open (all three lanterns floated): the alcove joins the walk */
+  open: false,
+};
+/** the keeper's door's alcove and the culvert's bridge */
+const sdG02Door = (x: number, z: number) => Math.min(
+  sdBox(x, z, 0, (G02.culvert.z0 + G02.culvert.z1) / 2, G02.bridge.hw - 0.3, (G02.culvert.z1 - G02.culvert.z0) / 2 + 0.3),
+  G02.open ? sdBox(x, z, 0, (G02.alcove.z0 + G02.culvert.z0) / 2, G02.alcove.hx - 0.45, (G02.culvert.z0 - G02.alcove.z0) / 2 - 0.4) : 99);
+/** signed distance to the hall's walk: its floor south of the culvert, the bridge, the alcove once the shutters are up */
+export function sdG02(x: number, z: number) {
+  const H = G02.hall, z0 = G02.culvert.z1 + 0.2;
+  return Math.min(sdBox(x, z, 0, (z0 + H.z1 - 0.5) / 2, H.x1 - 0.5, (H.z1 - 0.5 - z0) / 2), sdG02Door(x, z));
+}
+/** the hall's floor: level boards and flags; the culvert's bed under its water */
+export function heightG02(x: number, z: number) {
+  const C = G02.culvert;
+  return z < C.z1 && z > C.z0 && Math.abs(x) > G02.bridge.hw ? C.y - 0.6 : 0;
+}
+/** where feet stand in the hall: the floor, or the gallery and its stair (PLATS) */
+export function ceilG02() { return G02.wallH - 0.4; }
+/** a lamplighter's place on its loop at arc length s (and its heading) */
+export function loopAt(id: string, s: number) {
+  const L = G02.loops[id];
+  const lens = L.map((p, k) => { const q = L[(k + 1) % L.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]); }), tot = lens.reduce((a, b) => a + b, 0);
+  let t = ((s % tot) + tot) % tot;
+  for (let k = 0; k < L.length; k++) {
+    if (t <= lens[k]) { const p = L[k], q = L[(k + 1) % L.length], f = t / lens[k]; return { x: p[0] + (q[0] - p[0]) * f, z: p[1] + (q[1] - p[1]) * f, yaw: Math.atan2(q[0] - p[0], q[1] - p[1]), len: tot }; }
+    t -= lens[k];
+  }
+  return { x: L[0][0], z: L[0][1], yaw: 0, len: tot };
+}
+/** the swinging lamps at time t: each lamp's swing angle, where it hangs, and its pool on the floor (or on the gallery's deck) */
+export function g02Lamps(t: number) {
+  const S = G02.swing, GS = G02.gswing, w = (Math.PI * 2) / S.period;
+  const one = (x: number, z: number, ax: number, ph: number, rope: number, arc: number, pool: number, y0: number) => {
+    const a = (arc / 2 / rope) * Math.sin(w * t + ph), off = rope * Math.sin(a);
+    return { a, ax, x: x + (ax ? off : 0), z: z + (ax ? 0 : off), y: S.pivotY - rope * Math.cos(a), px: x, pz: z, r: pool, y0, rope };
+  };
+  return [...G02.lamps.map((l) => one(l.x, l.z, l.ax, l.ph, S.rope, S.arc, S.pool, 0)),
+    ...G02.glamps.map((l) => one((G02.gallery.x0 + G02.gallery.x1) / 2, l.z, 0, l.ph, GS.rope, GS.arc, GS.pool, G02.gallery.y))];
+}
+/** the watch lamp's beam heading at time t */
+export const g02Watch = (t: number) => G02.watch.yaw - G02.watch.sweep * Math.sin((Math.PI * 2 * t) / G02.watch.period);
+/** the watch lamp sees a point on the gallery: inside its reach, not behind a crate stack, and in its beam (+-8 deg), or on a lit cell
+ *  within +-25 deg of it (`lit`: a gallery lamp's pool, or a lantern in hand) */
+export function g02Watched(x: number, z: number, t: number, lit: boolean) {
+  const W = G02.watch, C = G02.gcover, dx = x - W.x, dz = z - W.z, d = Math.hypot(dx, dz);
+  if (d > W.r) return false;
+  // behind cover: where the sight line crosses the stacks' near and far faces
+  for (const cz of C.zs) for (const fx of [C.x - C.hx, C.x + C.hx]) { if (x <= fx) continue; const zz = W.z + (dz * (fx - W.x)) / dx; if (Math.abs(zz - cz) < C.hz) return false; }
+  let da = Math.atan2(dx, dz) - g02Watch(t); da = Math.abs(Math.atan2(Math.sin(da), Math.cos(da)));
+  return da < W.beam || (lit && da < (25 * Math.PI) / 180);
+}
+{
+  // the Bell Gallery's deck and its stair (raised floors built down to the boards); the rails on the open side are colliders
+  const Gl = G02.gallery, St = G02.stair, cx = (Gl.x0 + Gl.x1) / 2, hx = (Gl.x1 - Gl.x0) / 2, d = (St.z1 - St.z0) / St.n;
+  PLATS.g02.push({ x: cx, z: (Gl.z0 + Gl.z1) / 2, hx, hz: (Gl.z1 - Gl.z0) / 2, rot: 0, top: Gl.y, bot: 0 });
+  for (let k = 1; k <= St.n; k++) PLATS.g02.push({ x: cx, z: St.z1 - (k - 0.5) * d, hx, hz: d / 2, rot: 0, top: Math.min(Gl.y - 0.1, k * 0.3), bot: 0 });
+}
+/** the hall's colliders (SOLIDS is declared below: called once it is) */
+function g02Solids() {
+  const Gl = G02.gallery, St = G02.stair, cx = (Gl.x0 + Gl.x1) / 2, hx = (Gl.x1 - Gl.x0) / 2;
+  SOLIDS.g02.b.push({ x: Gl.x0 - 0.08, z: (Gl.z0 + St.z0) / 2 - 0.5, hx: 0.1, hz: (St.z0 - Gl.z0) / 2 + 0.5, rot: 0 });
+  // the stair's rail stops short of its foot, so the bottom tread is stepped onto from the floor
+  SOLIDS.g02.b.push({ x: Gl.x0 - 0.08, z: (St.z0 + St.z1 - 2.2) / 2, hx: 0.1, hz: (St.z1 - 2.2 - St.z0) / 2, rot: 0 });
+  // the gallery's north end (the bell's post) and the stair's top meet the wall
+  SOLIDS.g02.b.push({ x: cx, z: Gl.z0 - 0.1, hx, hz: 0.12, rot: 0 });
+  // the stall rows (each split by its gaps), the hooks' posts, the watch lamp's post
+  for (const z of G02.rows) {
+    let a = -G02.rowX;
+    for (const g of [...G02.gaps, G02.rowX + 1.5]) { const b = g - 1.5; if (b > a) SOLIDS.g02.b.push({ x: (a + b) / 2, z, hx: (b - a) / 2, hz: 1.0, rot: 0 }); a = g + 1.5; }
+  }
+  for (const h of G02.hooks) SOLIDS.g02.c.push({ x: h.x, z: h.z, r: 0.3 });
+  for (const z of G02.gcover.zs) SOLIDS.g02.b.push({ x: G02.gcover.x, z, hx: G02.gcover.hx, hz: G02.gcover.hz, rot: 0 });
+  SOLIDS.g02.c.push({ x: G02.watch.x, z: G02.watch.z, r: 0.45 });
+  SOLIDS.g02.b.push(G02_SHUT);
+}
+/** the keeper's door's shutters: a collider across the bridge's far end until all three are up */
+export const G02_SHUT: Box = { x: 0, z: G02.culvert.z0 + 0.15, hx: G02.bridge.hw, hz: 0.2, rot: 0 };
+/** the shutters go up (or down again, a New Journey): the collider goes, the alcove joins the walk */
+export function g02Open(on: boolean) { G02.open = on; G02_SHUT.x = on ? 1e4 : 0; }
+function placeG02(x: number, z: number) {
+  if (z < G02.culvert.z0) return { id: 'G02', name: 'The Keeper\u2019s Door' };
+  if (x > G02.gallery.x0 - 0.2 && z < G02.stair.z0 && z > G02.gallery.z0 - 1) return { id: 'G02', name: 'The Bell Gallery' };
+  return z > 14 ? { id: 'G02', name: 'The Market Hall' } : { id: 'G02', name: 'The Lantern Walk' };
+}
+
 /** the lid over the camera in the walker's zone (FollowCam's tight boom) */
-export function ceilAt(x: number, z: number) { return ZONE.cur === 'gym' ? ceilGym(x, z) : ZONE.cur === 'cave' ? ceilCave(x, z) : ZONE.cur === 'over' && GATE.g1 && onBridge(x, z) ? 3.4 : ZONE.cur === 'r03' && z > 137 && x < -1.5 ? 3.4 : 900; }
+export function ceilAt(x: number, z: number) { return ZONE.cur === 'g02' ? ceilG02() : ZONE.cur === 'gym' ? ceilGym(x, z) : ZONE.cur === 'cave' ? ceilCave(x, z) : ZONE.cur === 'over' && GATE.g1 && onBridge(x, z) ? 3.4 : ZONE.cur === 'r03' && z > 137 && x < -1.5 ? 3.4 : 900; }
 
 /** signed distance (m) to the walkable ground of the zone the walker is in: negative inside */
-export function sdWalk(x: number, z: number) { return ZONE.cur === 'cave' ? sdCave(x, z) : ZONE.cur === 'gym' ? sdGym(x, z) : ZONE.cur === 'r03' ? sdR03(x, z) : ZONE.cur === 't02' ? sdT02(x, z) : sdWalkOver(x, z); }
+export function sdWalk(x: number, z: number) { return ZONE.cur === 'g02' ? sdG02(x, z) : ZONE.cur === 'cave' ? sdCave(x, z) : ZONE.cur === 'gym' ? sdGym(x, z) : ZONE.cur === 'r03' ? sdR03(x, z) : ZONE.cur === 't02' ? sdT02(x, z) : sdWalkOver(x, z); }
 /** the ground's height (m) at (x, z), in the walker's zone */
-export function heightAt(x: number, z: number) { return ZONE.cur === 'cave' ? heightCave(x, z) : ZONE.cur === 'gym' ? heightGym(x, z) : ZONE.cur === 'r03' ? heightR03(x, z) : ZONE.cur === 't02' ? heightT02(x, z) : heightOver(x, z); }
+export function heightAt(x: number, z: number) { return ZONE.cur === 'g02' ? heightG02(x, z) : ZONE.cur === 'cave' ? heightCave(x, z) : ZONE.cur === 'gym' ? heightGym(x, z) : ZONE.cur === 'r03' ? heightR03(x, z) : ZONE.cur === 't02' ? heightT02(x, z) : heightOver(x, z); }
 
 // ---------------------------------------------------------------- shapes ----------------------------------------------------------------
 /** signed distance (m) to the overworld's walkable ground: negative inside */
@@ -764,6 +911,7 @@ export function standY(x: number, z: number) {
   if (ZONE.cur === 'gym') return heightGym(x, z);
   if (ZONE.cur === 'r03') return heightR03(x, z);
   if (ZONE.cur === 't02') return standT02(x, z);
+  if (ZONE.cur === 'g02') return heightG02(x, z);
   if (GATE.g1 && onBridge(x, z)) return Math.max(BRIDGE_DECK, heightOver(x, z));
   if (x >= JETTY.x0 - 0.2 && x <= JETTY.x1 && z >= JETTY.z0 - 0.2 && z <= JETTY.z1 + 0.2) return Math.max(DECK_Y, heightAt(x, z));
   return heightAt(x, z);
@@ -772,10 +920,11 @@ export function standY(x: number, z: number) {
 // ---------------------------------------------------------------- colliders ----------------------------------------------------------------
 /** what blocks a walker besides the walk's edge, per zone: building footprints, fences, rocks, trunks, the cave's pillars (people
  *  are added live) */
-export const SOLIDS: Record<Zone, { c: Circle[]; b: Box[] }> = { over: { c: [], b: [] }, cave: { c: [], b: [] }, gym: { c: [], b: [] }, r03: { c: [], b: [] }, t02: { c: [], b: [] } };
+export const SOLIDS: Record<Zone, { c: Circle[]; b: Box[] }> = { over: { c: [], b: [] }, cave: { c: [], b: [] }, gym: { c: [], b: [] }, r03: { c: [], b: [] }, t02: { c: [], b: [] }, g02: { c: [], b: [] } };
 /** world.ts and cave.ts register each footprint once they know the model's size (into the zone they build) */
 export function addSolid(c: Circle, zone: Zone = 'over') { SOLIDS[zone].c.push(c); }
 export function addBox(b: Box, zone: Zone = 'over') { SOLIDS[zone].b.push(b); }
+g02Solids();
 
 function boxPush(p: XZ, r: number, b: Box) {
   const c = Math.cos(b.rot), s = Math.sin(b.rot);
@@ -842,6 +991,7 @@ export function placeAt(x: number, z: number) {
   }
   if (ZONE.cur === 'r03') return placeR03(x, z);
   if (ZONE.cur === 't02') return placeT02(x, z);
+  if (ZONE.cur === 'g02') return placeG02(x, z);
   if (GATE.g1 && onBridge(x, z)) return { id: 'R01', name: 'Kingpost Bridge' };
   if (z > TOWN.z0 - 2) return { id: 'T01', name: 'Brambleford' };
   if (Math.hypot(x - RING.x, z - RING.z) < RING.r + 8) return { id: 'R02', name: 'The Old Ring' };

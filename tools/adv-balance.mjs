@@ -27,10 +27,10 @@ ctx.BODY3D = BODY; ctx.BODYV3D = [];
 const HEIGHT = Object.fromEntries(roster.map((r) => [r.id, r.height]));
 // the adventure's rules, type-stripped (exports dropped: they become the vm's globals)
 const rules = stripTypeScriptTypes(read('src/adventure/rules.ts')).replace(/^export /gm, '');
-vm.runInContext(rules + '\nthis.__R = { TRAINERS, BOSS, GYM_TRAINERS, KEEPER, ELDER, setFor, simSet, teamOf, BAG };', ctx, { filename: 'rules.ts' });
+vm.runInContext(rules + '\nthis.__R = { TRAINERS, BOSS, GYM_TRAINERS, KEEPER, ELDER, G02_TRAINERS, NELL, setFor, simSet, teamOf, BAG };', ctx, { filename: 'rules.ts' });
 const { setFor, simSet, teamOf, BAG } = ctx.__R;
 // the route trainers, the rival and D01's boss (a wild Onix: the same fight, no purse)
-const TRAINERS = [...ctx.__R.TRAINERS, ctx.__R.BOSS, ...ctx.__R.GYM_TRAINERS, ctx.__R.KEEPER, ctx.__R.ELDER];
+const TRAINERS = [...ctx.__R.TRAINERS, ctx.__R.BOSS, ...ctx.__R.GYM_TRAINERS, ctx.__R.KEEPER, ctx.__R.ELDER, ...ctx.__R.G02_TRAINERS, ctx.__R.NELL];
 // a what-if for tuning, on the named trainers only: --team=ponyta:8,geodude:6 --tier=normal
 const opt = (k) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 if (opt('team') || opt('tier')) for (const t of TRAINERS) {
@@ -42,8 +42,13 @@ if (opt('team') || opt('tier')) for (const t of TRAINERS) {
 const arena = { ...JSON.parse(read('src/data/arenas.json')).find((a) => a.id === 'grove') };
 // G01's fights on the game's own barn arena (src/adventure/arena-data.ts: the shared layout, the 1.2 m loft shelves as sim terrain): the
 // gym trainers on the walker's Stacked ground (their practice ring), the keeper on his Swept ground unless --ground=w
-vm.runInContext(stripTypeScriptTypes(read('src/adventure/arena-data.ts')).replace(/^export /gm, '') + '\nthis.__A = { barnArena };', ctx, { filename: 'arena-data.ts' });
-const arenaFor = (t) => (t.cls === 'Keeper' ? ctx.__A.barnArena(opt('ground') === 'w' ? 'w' : 'k') : t.id.startsWith('g01.') ? ctx.__A.barnArena('w') : arena);
+vm.runInContext(stripTypeScriptTypes(read('src/adventure/arena-data.ts')).replace(/^export /gm, '') + '\nthis.__A = { barnArena, hallArena };', ctx, { filename: 'arena-data.ts' });
+// (G02 the same way: its gym trainers on the walker's Lamps up, Nell on her Lamps low)
+const arenaFor = (t) => {
+  const g = opt('ground') === 'w' ? 'w' : 'k';
+  if (t.id.startsWith('g02.')) return ctx.__A.hallArena(t.cls === 'Keeper' ? g : 'w');
+  return t.cls === 'Keeper' ? ctx.__A.barnArena(g) : t.id.startsWith('g01.') ? ctx.__A.barnArena('w') : arena;
+};
 let seed = 7; Math.random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
 const PARTNERS = ['vulpix', 'psyduck', 'oddish', 'eevee', 'machop', 'gastly'];
@@ -57,20 +62,31 @@ const LEVELS = { 'r01.green.ivy': [5, 6, 7], 'r01.green.tam': [5, 6, 7], 'r01.wa
   // R03 (step 1): past Hob, a lead of 14-16, the catches two under (03 §3.2's 11-15 band); Old Wend is R03's named elder (08 §10.2)
   'r03.green.kit': [14, 15, 16], 'r03.green.bea': [14, 15, 16], 'r03.pick.hazel': [14, 15, 16], 'r03.pick.corin': [14, 15, 16], 'elder.oldwend': [14, 15, 16],
   // T02 Lanternfair's claim C02 (04 §2.4): the toll's two Stakers, met straight off R03 with the same party
-  't02.staker.dunn': [14, 15, 16], 't02.staker.breck': [14, 15, 16] };
+  't02.staker.dunn': [14, 15, 16], 't02.staker.breck': [14, 15, 16],
+  // G02 the Market Hall (05 §2.6: the expected lead at the second keeper's door is 17, the others 15): the lamplighters on the way
+  // in a level under it, the float-warden and Nell at it
+  'g02.lamp.ada': [15, 16, 17], 'g02.lamp.sol': [15, 16, 17], 'g02.lamp.iver': [15, 16, 17], 'g02.float.perrin': [16, 17, 18], 'g02.nell': [16, 17, 18] };
 
 const SECOND = { 'r02.drover.ellis': 'psyduck', 'r02.green.pip': 'doduo', 'r02.drover.bryony': 'psyduck', juno_1: 'doduo', 'd01a.delver.hollis': 'doduo', 'd01a.delver.marn': 'doduo', d01_onix: 'doduo',
   'g01.hand.bryn': 'doduo', 'g01.hand.tess': 'doduo', 'g01.head.ewart': 'doduo', 'g01.hob': 'machop',
-  'r03.green.kit': 'doduo', 'r03.green.bea': 'doduo', 'r03.pick.hazel': 'doduo', 'r03.pick.corin': 'doduo', 'elder.oldwend': 'doduo', 't02.staker.dunn': 'doduo', 't02.staker.breck': 'doduo' };
+  'r03.green.kit': 'doduo', 'r03.green.bea': 'doduo', 'r03.pick.hazel': 'doduo', 'r03.pick.corin': 'doduo', 'elder.oldwend': 'doduo', 't02.staker.dunn': 'doduo', 't02.staker.breck': 'doduo',
+  // (G02's ghosts take nothing from Normal and Fighting moves: by the hall a party has R03's catches, Slowpoke its commonest; at
+  // Nell's door 'prepared' is a Ghost of its own, D01's Gastly, as Hob's was a Machop)
+  'g02.lamp.ada': 'slowpoke', 'g02.lamp.sol': 'slowpoke', 'g02.lamp.iver': 'slowpoke', 'g02.float.perrin': 'slowpoke', 'g02.nell': 'gastly' };
 // a third member at the keeper's door (27 §4.3's par party: 13, 11, 11), the Spur's Doduo beside 'prepared' Machop (Fighting: the one 2x type
 // against Normal, 16 §6.3's counters; the R02 table's 15 %)
-const THIRD = { 'g01.head.ewart': 'psyduck', 'g01.hob': 'doduo', 'r03.green.kit': 'psyduck', 'r03.green.bea': 'psyduck', 'r03.pick.hazel': 'psyduck', 'r03.pick.corin': 'psyduck', 'elder.oldwend': 'psyduck', 't02.staker.dunn': 'psyduck', 't02.staker.breck': 'psyduck' };
+const THIRD = { 'g01.head.ewart': 'psyduck', 'g01.hob': 'doduo', 'r03.green.kit': 'psyduck', 'r03.green.bea': 'psyduck', 'r03.pick.hazel': 'psyduck', 'r03.pick.corin': 'psyduck', 'elder.oldwend': 'psyduck', 't02.staker.dunn': 'psyduck', 't02.staker.breck': 'psyduck',
+  'g02.lamp.ada': 'psyduck', 'g02.lamp.sol': 'psyduck', 'g02.lamp.iver': 'psyduck', 'g02.float.perrin': 'psyduck', 'g02.nell': 'psyduck' };
 const SOLO = args.includes('--solo');
 function fight(t, partner, lv, potions) {
   // the partner as the pen makes it (seeded by its pen index), and the catch, if the player would have one by now
   const team = [setFor(partner, lv, PARTNERS.indexOf(partner))], two = !SOLO && SECOND[t.id];
   if (two) team.push(setFor(two === partner ? (two === 'machop' ? 'geodude' : 'doduo') : two, Math.max(3, lv - 2), 3));
   const three = !SOLO && THIRD[t.id]; if (three) team.push(setFor(three === partner || team.some((m) => m.species === three) ? 'psyduck' === three ? 'doduo' : 'psyduck' : three, Math.max(3, lv - 2), 4));
+  // a member none of whose damaging moves can touch the foe's lead (Normal and Fighting into a Ghost) goes to the back, as a player swaps
+  // it out at once (the sim's CPU only swaps on a faint: an Eevee lead against G02 stood the fight out to the time limit)
+  const foeTypes = DEX.species[t.team[0][0]].types, hits = (m) => m.moves.some((id) => { const mv = DEX.moves[id]; return mv && mv.category !== 'Status' && !foeTypes.some((ft) => (DEX.typeChart[mv.type] || {})[ft] === 0); });
+  team.sort((a, b) => Number(hits(b)) - Number(hits(a)));
   ctx.startBattle({ arena: arenaFor(t), player: { name: 'P', cpu: true, tier: PERSONA, team: team.map(simSet) }, cpu: { name: t.name, cpu: true, tier: t.tier, team: teamOf(t).map(simSet) } });
   const B = ctx.getB(), cap = BAG.cap(t.team.length);
   let time = 0, cd = 0, used = 0, pend = -1;

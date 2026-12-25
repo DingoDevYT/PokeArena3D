@@ -1,5 +1,6 @@
 import { Frustum, Group, Matrix4, Scene, Sphere, Vector3, type Mesh } from 'three/webgpu';
-import type { Renderer } from '../engine/renderer';
+import { warmPipelines, type Renderer } from '../engine/renderer';
+import { withTimeout } from '../engine/timeout';
 import type { Battle3D } from '../battle/battle3d';
 import { Input, pollLook } from '../game/input';
 import { LENS } from '../world/lens';
@@ -9,13 +10,14 @@ import { buildWorld, type SliceWorld } from './world';
 import { FollowCam } from './camera';
 import { Follower, Mon, Person, presetLook } from './actors';
 import { BallThrow } from './throw';
-import { buildCave, PICKUPS, type CaveWorld } from './cave';
+import { buildCave, PICKUPS, type CaveWorld, type Pace } from './cave';
 import { SightCones } from './sight';
 import { segDist3 } from '../battle/arenas/kit';
 import { buildGym, type GymWorld } from './gym';
 import { barnArena, registerBarn } from './arena-barn';
 import { buildR03, SIGNS3, TOWN3, type R03World } from './r03';
 import { buildT02, SIGNS2, type T02World } from './t02';
+import { G02Run, G02_CAST, type G02Host } from './g02-run';
 import * as M from './map';
 import * as S from './story';
 import { speciesById } from '../engine/models';
@@ -161,6 +163,10 @@ export class Slice {
   constructor(private R: Renderer, private battle: Battle3D) {
     this.scene.add(this.root);
   }
+  /** script time (frames), for g02-run.ts */
+  readonly sleep = sleep;
+  /** G02 the Market Hall: its zone, the Lantern Walk and Nell (g02-run.ts runs it with this Slice as its host) */
+  readonly g02r = new G02Run(this as unknown as G02Host);
 
   // ------------------------------------------------------------------ loading ------------------------------------------------------------------
   load() {
@@ -176,7 +182,7 @@ export class Slice {
     w.view.show(this.scene);
     this.player = new Person(savedLook(), this.root, 'you');
     // (R03's people come with R03's world, the first time its seam is crossed)
-    for (const id of Object.keys(S.CAST)) if (!R03_CAST.includes(id) && !T02_CAST.includes(id)) this.addPerson(id);
+    for (const id of Object.keys(S.CAST)) if (!R03_CAST.includes(id) && !T02_CAST.includes(id) && !G02_CAST.includes(id)) this.addPerson(id);
     this.pen = M.PARTNERS.map((id, i) => { const s = M.partnerSpot(i); return new Mon(id, this.root).at(s.x, s.z, s.yaw); });
     this.slowbro = new Mon('slowbro', this.root).at(M.SPOTS.slowbro.x, M.SPOTS.slowbro.z, M.SPOTS.slowbro.yaw);
     this.slowbro.pose = 'Sleep';
@@ -343,15 +349,15 @@ export class Slice {
     this.mode = 'world';
     this.place = '';
     this.busy = true;
-    const zone: M.Zone = s.zone === 'cave' || s.zone === 'gym' || s.zone === 'r03' || s.zone === 't02' ? s.zone : 'over';
-    const ready = zone === 'cave' ? this.ensureCave() : zone === 'gym' ? this.ensureGym() : zone === 'r03' ? this.ensureR03() : zone === 't02' ? this.ensureT02() : Promise.resolve();
+    const zone: M.Zone = s.zone === 'cave' || s.zone === 'gym' || s.zone === 'r03' || s.zone === 't02' || s.zone === 'g02' ? s.zone : 'over';
+    const ready = zone === 'cave' ? this.ensureCave() : zone === 'gym' ? this.ensureGym() : zone === 'r03' ? this.ensureR03() : zone === 't02' ? this.ensureT02() : zone === 'g02' ? this.g02r.ensure() : Promise.resolve();
     return ready.then(() => undefined).then(async () => {
       this.setZone(zone);
       this.resetWorld();
       const p = M.moveWalker({ x: s.pos.x, z: s.pos.z }, 0, 0, 0.4);
       this.player.at(p.x, p.z, s.pos.yaw); this.player.zone = zone; this.cam.behind(s.pos.yaw); this.feet();
       this.follower.warp(p.x - Math.sin(s.pos.yaw) * 2, p.z - Math.cos(s.pos.yaw) * 2, zone);
-      if (zone !== 'over') { this.tickActors(0); this.cam.update(0, p.x, M.standY(p.x, p.z), p.z, null); await (zone === 'cave' ? this.warmCave() : zone === 'r03' ? this.warmR03() : zone === 't02' ? this.warmT02() : this.warmGym()); }
+      if (zone !== 'over') { this.tickActors(0); this.cam.update(0, p.x, M.standY(p.x, p.z), p.z, null); await (zone === 'cave' ? this.warmCave() : zone === 'r03' ? this.warmR03() : zone === 't02' ? this.warmT02() : zone === 'g02' ? this.g02r.warm() : this.warmGym()); }
       this.busy = false;
     });
   }
@@ -389,7 +395,7 @@ export class Slice {
   /** the save the title offers to continue (null: none) */
   saveInfo() {
     const s = S.readSave(); if (!s) return null;
-    const was = M.ZONE.cur; M.ZONE.cur = s.zone === 'cave' || s.zone === 'gym' || s.zone === 'r03' || s.zone === 't02' ? s.zone : 'over';
+    const was = M.ZONE.cur; M.ZONE.cur = s.zone === 'cave' || s.zone === 'gym' || s.zone === 'r03' || s.zone === 't02' || s.zone === 'g02' ? s.zone : 'over';
     const place = M.placeAt(s.pos.x, s.pos.z).name; M.ZONE.cur = was;
     return { name: s.name, t: s.t, place, money: s.money ?? S.START_MONEY, party: s.party.map((p) => ({ species: p.species, level: p.level })) };
   }
@@ -493,14 +499,14 @@ export class Slice {
   /** the zone's 3D world: shown in this scene, the other taken out (the shared light rig takes this one's values) */
   private setZone(z: M.Zone) {
     M.ZONE.cur = z; this.zone = z; this.cam.tight = z !== 'over'; this.cam.jump();
-    const views = { over: this.world?.view, cave: this.cave?.view, gym: this.gym?.view, r03: this.r03?.view, t02: this.t02?.view };
-    for (const k of ['over', 'cave', 'gym', 'r03', 't02'] as const) if (k !== z) views[k]?.hide();
+    const views = { over: this.world?.view, cave: this.cave?.view, gym: this.gym?.view, r03: this.r03?.view, t02: this.t02?.view, g02: this.g02r.world?.view };
+    for (const k of ['over', 'cave', 'gym', 'r03', 't02', 'g02'] as const) if (k !== z) views[k]?.hide();
     views[z]?.show(this.scene);
     this.cones?.hideAll(); this.caveAcc = 0; this.grassAcc = 0; this.place = '';
     for (const w of [...this.wilds]) this.despawnWild(w);
     if (z !== 'gym') for (let k = 0; k < 3; k++) this.gym?.dust(k, 0, 0, 0, 0);
   }
-  private get here() { return this.zone === 'cave' && this.cave ? this.cave : this.zone === 'gym' && this.gym ? this.gym : this.zone === 'r03' && this.r03 ? this.r03 : this.zone === 't02' && this.t02 ? this.t02 : this.world; }
+  private get here() { return this.zone === 'cave' && this.cave ? this.cave : this.zone === 'gym' && this.gym ? this.gym : this.zone === 'r03' && this.r03 ? this.r03 : this.zone === 't02' && this.t02 ? this.t02 : this.zone === 'g02' && this.g02r.world ? this.g02r.world : this.world; }
   /** G01's world, built the first time its door is walked through (behind the black), then kept */
   private ensureGym() {
     return (this.gymP ??= buildGym().then((g) => { this.gym = g; return g; }, (e) => { this.gymP = undefined; throw e; }));
@@ -789,7 +795,7 @@ export class Slice {
     await this.walkTo(this.player, s.x, s.z, 3.2);
     this.face('juno');
     await this.say('juno', 'Took you long enough. I\u2019ve been here since the market opened.');
-    await this.say('juno', 'The Market Hall\u2019s keeper, Nell Wickham, isn\u2019t taking challengers. Her hall\u2019s lamps are low, she says, whatever that means.');
+    await this.say('juno', 'The Market Hall\u2019s keeper, Nell Wickham, keeps her lamps low. You cross her hall in the dark, or her lamplighters battle you for it.');
     J.play('yes', true);
     await this.say('juno', 'So I\u2019m going west, over the Saddle Stone. Win another mark, Pell, and I\u2019ll be waiting there. Then we settle one-nil.');
     this.cam.talk(null);
@@ -905,15 +911,21 @@ export class Slice {
     person('townsfolk2', async () => { this.face('townsfolk2'); await this.say('townsfolk2', 'I light every lamp in town at dusk, and the bell tower tells me when. Eighty-one lamps. I counted them twice.'); });
     const T = M.T02, B = T.board, H = T.hall, G = T.grain, Tw = T.tower;
     out.push({ id: 'claimboard', x: B.x + 1.0, z: B.z, r: 2.4, verb: 'Read', label: 'Claim Board', run: () => this.readBoard() });
-    out.push({ id: 'hall-door', x: H.x - H.hx - 1.2, z: H.z, r: 2.6, verb: 'Look', label: 'Market Hall', run: () => this.say(null, 'MARKET HALL. Keeper: N. Wickham, Ghost type. A notice on the door: <k>\u201CLamps low. No challengers until they\u2019re lit.\u201D</k> The hall is dark inside.') });
+    // G02 (g02-run.ts): open to a walker with a keeper's mark
+    if (this.badges.includes('g01')) out.push({ id: 'hall-door', x: H.x - H.hx - 1.2, z: H.z, r: 2.6, verb: 'Enter', label: 'Market Hall', run: () => this.g02r.enter() });
+    else out.push({ id: 'hall-door', x: H.x - H.hx - 1.2, z: H.z, r: 2.6, verb: 'Look', label: 'Market Hall', run: () => this.say(null, 'MARKET HALL. Keeper: N. Wickham, Ghost type. A notice on the door: <k>\u201CLamps low. Walkers with a keeper\u2019s mark only.\u201D</k> The hall is dark inside.') });
     out.push({ id: 'grain', x: G.x + G.hx + 0.8, z: G.z, r: 3, verb: 'Look', label: 'Grain market', run: () => this.say(null, 'The old grain market: an open hall, roped off, sacks stacked under its beams. A board says the Wardens mean to make it a battle hall one day, for Champions only.') });
     out.push({ id: 'tower', x: Tw.x, z: Tw.z + Tw.h / 2 + 1.2, r: 2.6, verb: 'Look', label: 'Bell tower', run: async () => { try { AUDIO.cry('bronzong', 0.35); } catch { /* no sound */ } await this.say(null, 'Lanternfair\u2019s bell tower. It rings the hours for the market, and the lamplighters go out at its last stroke before dark.'); } });
     for (const s of SIGNS2) out.push({ id: 'sign2:' + s.title, x: s.x, z: s.z, r: 2.4, verb: 'Read', label: s.title, run: () => this.say(null, s.text) });
     return out;
   }
-  /** D01's world, built the first time a door is walked through (behind the black), then kept */
-  private ensureCave() {
-    return (this.caveP ??= buildCave().then(async (c) => {
+  /** D01's world, built ahead (`ahead`: a few ms a frame, update() starts it as the walker nears a way in) or the first time a door
+   *  is walked through (behind the black, in long slices: a build still under way is hurried), then kept */
+  private cavePace: Pace = { budget: 50 };
+  private caveAhead = false;
+  private ensureCave(ahead = false) {
+    if (!this.caveP || !ahead) this.cavePace.budget = ahead ? 5 : 50;
+    return (this.caveP ??= buildCave(undefined, this.cavePace).then(async (c) => {
       this.cave = c;
       for (const p of PICKUPS) c.pickups[p.id].visible = !this.flags[p.id];
       // the Offering Niche's blocks get their colliders (they move: index.ts slides them)
@@ -928,11 +940,20 @@ export class Slice {
   private async warmCave() {
     if (this.caveWarm) return;
     this.caveWarm = true;
-    // the wild bodies stand in front of the lens for the compile (a hidden one compiles nothing), then go back to the pool
-    const P = this.player, pool = [...this.wildPool.values()].filter((m) => m.hidden);
-    pool.forEach((m, i) => { m.at(P.x + Math.sin(this.cam.yaw) * (4 + (i % 4)) + ((i % 3) - 1) * 1.5, P.z + Math.cos(this.cam.yaw) * (4 + (i % 4))); m.y = P.y; m.hidden = false; m.root.visible = true; m.update(0); });
-    try { await this.R.renderer.compileAsync(this.scene, this.cam.cam); } catch { /* compiles on first draw */ }
-    for (const m of pool) { m.hidden = true; m.root.visible = false; }
+    // the cave's wild bodies stand in front of the lens for the warm-up frame (a hidden one draws nothing), then go back to the pool
+    const P = this.player, ids = new Set([...S.TABLES.D01A.rows, ...S.TABLES.D01B.rows].map(([id]) => id));
+    const pool = [...this.wildPool.entries()].filter(([id, m]) => ids.has(id) && m.hidden).map(([, m]) => m), was = pool.map((m) => m.zone);
+    pool.forEach((m, i) => { m.at(P.x + Math.sin(this.cam.yaw) * (4 + (i % 4)) + ((i % 3) - 1) * 1.5, P.z + Math.cos(this.cam.yaw) * (4 + (i % 4))); m.y = P.y; m.zone = 'cave'; m.hidden = false; m.root.visible = true; m.update(0); });
+    // one real frame inside warmPipelines (the battle's way): every pipeline the cave's frame asks for, its post chain's passes and
+    // the sun's shadow map too, compiles side by side in the GPU process. compileAsync took 10 s here (bug hunt S3): the frames drawn
+    // while it yielded made ~60 pipelines one by one, which the GPU process then compiled in a row
+    let warm: Promise<void> = Promise.resolve();
+    try {
+      (this.R.renderer as unknown as { _nodes?: { nodeFrame?: { update(): void } } })._nodes?.nodeFrame?.update();
+      warm = warmPipelines(this.R.renderer, () => this.render());
+    } catch (e) { console.warn('[adventure] cave warm', e); }
+    pool.forEach((m, i) => { m.hidden = true; m.root.visible = false; m.zone = was[i]; });
+    try { await withTimeout(warm, 10000, 'cave pipelines'); } catch { /* the first frames draw what is ready */ }
   }
   /** the walker (and the lead at heel) stand at a spot after a door: the camera behind them, everyone where the flags say */
   private arrive(k: string) {
@@ -2057,6 +2078,7 @@ export class Slice {
     if (this.zone === 'r03') return this.r03Talkables(out);
     if (this.zone === 't02') return this.t02Talkables(out);
     if (this.zone === 'gym') return this.gymTalkables(out);
+    if (this.zone === 'g02') return this.g02r.talkables(out);
     person('clerk', () => this.talkClerk(), 'Shop', 3.8);   // across the counter
     person('edda', () => this.talkEdda());
     person('wynn', () => this.talkWynn());
@@ -2163,6 +2185,12 @@ export class Slice {
       this.steps += moved;
     }
     const moved = Math.hypot(P.x - before.x, P.z - before.z);
+    // the Ringbarrow is built ahead, a few ms a frame, once its ways in are open and the walker nears one (bug hunt S3: its first
+    // entry stood 13 s behind the black); a build that fails here is tried again at the door
+    if (!this.caveAhead && this.zone === 'over' && this.mode === 'world' && this.flags.d01open && (Math.hypot(P.x - M.BARROW.x, P.z - M.BARROW.z) < 60 || Math.hypot(P.x - M.GROTTO.x, P.z - M.GROTTO.z) < 60)) {
+      this.caveAhead = true;
+      this.ensureCave(true).catch(() => { /* built again behind the black */ });
+    }
     // ---- the hop and the fall (06 §3.3: Space or LB, v0 7.14 m/s, apex 0.85 m, 0.48 s; coyote 0.1 s, buffer 0.12 s); Space talks instead
     // when there is someone to talk to
     {
@@ -2233,6 +2261,8 @@ export class Slice {
     }
     // ---- T02: back south to R03; B2.0 at the Warden post; Juno on the Market Hall's steps
     if (this.zone === 't02') this.t02Tick(!!roam, !!ready);
+    // ---- G02: the Lantern Walk (g02-run.ts)
+    this.g02r.tick(dt, !!roam, !!ready);
     // ---- 12 §2.1's sight cones: each armed trainer within 30 m, in this zone; none while a script runs
     if (this.cones) {
       const list: { id: string; x: number; z: number; yaw: number; armed: boolean }[] = [];
@@ -2242,6 +2272,7 @@ export class Slice {
         const armed = !this.flags['beat.' + t.id] && !this.busy && this.alive();
         if (armed || this.cones.showing(t.id)) list.push({ id: t.id, x: p.x, z: p.z, yaw: p.yaw, armed });
       }
+      for (const c of this.g02r.cones()) if (c.armed || this.cones.showing(c.id)) list.push(c);
       this.cones.update(dt, list, !!(window.ZA as { calm?: boolean } | undefined)?.calm, this.zone === 'cave' ? 0.75 : 1);
     }
     // ---- what a press would talk to: the nearest in reach, in front of the walker
@@ -2277,7 +2308,7 @@ export class Slice {
     const out: M.Circle[] = [];
     for (const p of Object.values(this.people)) if (!p.hidden && p.zone === this.zone) out.push({ x: p.x, z: p.z, r: 0.45 });
     if (this.zone === 'cave') { const o = this.onix; if (o && !o.hidden) out.push({ x: o.x, z: o.z, r: 1.6 }); return out; }
-    if (this.zone === 'gym') return out;
+    if (this.zone === 'gym' || this.zone === 'g02') return out;
     if (this.zone === 'r03') { const O = this.oldWend; if (O && !O.hidden) out.push({ x: O.x, z: O.z, r: 1.3 }); return out; }
     if (this.zone === 't02') return out;
     for (const m of this.pen) if (m) out.push({ x: m.x, z: m.z, r: Math.max(0.4, m.model?.radius ?? 0.5) });
@@ -2478,6 +2509,7 @@ const SUB: Record<string, string> = {
   'Gap Orchards': 'Route 3 \u00B7 Picked by hand', 'Lanternfair Rise': 'Route 3 \u00B7 The basin below',
   Lanternfair: 'The hub, where the four gap roads meet', 'The Lantern Quay': 'Lanternfair \u00B7 Glassmere\u2019s shore', 'Lanternfair Warden Post': 'Lanternfair \u00B7 The Claim Board',
   'Lanternfair Centre': 'Lanternfair \u00B7 Rest for walkers', 'Mart Lane': 'Lanternfair \u00B7 The east bank', 'Gap Road': 'Lanternfair \u00B7 South to Wardens\u2019 Gap',
+  'The Market Hall': 'G02 \u00B7 Nell Wickham, Ghost-type Keeper', 'The Lantern Walk': 'G02 \u00B7 Keep to the dark', 'The Bell Gallery': 'G02 \u00B7 Mind the watch lamp', 'The Keeper\u2019s Door': 'G02 \u00B7 Nell Wickham',
 };
 /** R03's people: built with its world, the first time the bridge's east end is crossed */
 const R03_CAST = ['ffion', 'abel', 'kit', 'bea', 'hazel', 'corin'];

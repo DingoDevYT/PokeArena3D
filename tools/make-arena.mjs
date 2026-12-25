@@ -64,7 +64,7 @@ function arena(meta, HX, HZ, layout, terrain) {
 
 const out = [];
 
-out.push(arena({ id: 'grove', name: 'Sunlit Grove', desc: 'A late-morning clearing ringed by autumn woods. Trunks and boulders for cover, ponds that soak, tall grass to hide in.', preview: 'assets/arenas/grove.jpg', music: '' }, 30, 22, (a) => {
+out.push(arena({ id: 'grove', name: 'Sunlit Grove', desc: 'A late-morning clearing ringed by autumn woods. Trunks and boulders for cover, ponds that soak, tall grass to hide in.', preview: 'assets/arenas/grove.jpg', music: 'assets/music/sm-rival.mp3' }, 30, 22, (a) => {
   a.tree(-10, -9, 'Tree_2'); a.tree(-15, 9, 'Pine_1'); a.tree(-25, -14, 'Tree_4');
   a.boulder(-5, 6); a.boulder(-21, 4);
   a.rock(-16, -1, 'rock', 0.8); a.rock(-8, -3, 'rock', 0.8); a.rock(-26, 7, 'rock', 0.8); a.rock(-3, -13, 'rock', 0.8);
@@ -144,6 +144,33 @@ out.push(arena({ id: 'tower', name: 'Pokémon Tower', desc: 'The haunted graveya
   a.rock(-15, -2, 'tombB', 0.8); a.rock(-9, 2, 'tombB', 0.8); a.rock(-27, 8, 'tombB', 0.8); a.rock(-3, -13, 'tombB', 0.8);
   a.pond(0, -15, 3.4); a.pond(-13, 15, 2.6);
   a.grass(-25, -16, 4); a.grass(-9, 16, 3); a.grass(-27, -3, 2.6);
+}));
+
+// Terrain: two temple terraces of cut sandstone (1.5 m, cliffs on three sides, a worn stair-ramp down the fourth toward the
+// middle, a column standing on each) and three soft dunes. Oases (the puddles) sit mid-way along the long edges.
+out.push(arena({ id: 'ruins', name: 'Mirage Ruins', desc: 'Sun-scorched desert ruins. Columns and hoodoos for cover, clay urns that shatter, oases that soak, stone terraces to climb.', preview: 'assets/arenas/ruins.jpg', music: 'assets/music/bw2-kanto-gym-leader.mp3' }, 30, 22, (a) => {
+  a.solid(-15.5, -15.6, 'column', 0.75); a.solid(-10, 9, 'column', 0.75); a.solid(-24, -6, 'column', 0.75);
+  a.boulder(-5, 4, 'hoodoo'); a.boulder(-26, 12.5, 'hoodoo');
+  a.rock(-15, -1, 'urn', 0.7); a.rock(-9, -2.5, 'rubble', 0.8); a.rock(-27, -10, 'urn', 0.7); a.rock(-7, 14.5, 'rubble', 0.8);
+  a.log(-17, 5.5, 3.4, 0.3, 'fallen');
+  a.pond(0, -15, 3.2);
+  a.grass(-24, -14.5, 3.4); a.grass(-13.5, 16.5, 2.8); a.grass(-28, 3, 2.4);
+}, terrainOf(
+  shelf(-13, -14.5, 5, 3.2, 1.5, { dx: 0, dz: 1, w: 3.6, len: 4.5 }),
+  dune(-21, 11, 5.5, 3.2, 1.0, 0.35),
+  dune(6, 7.5, 3.2, 2.2, 0.55, 0.9),
+)));
+
+// A cherry-blossom shrine on a spring night: a torii across the lane in front of each spawn, stone lanterns and old cherry
+// trees for cover, sake barrels that break, a koi pond each side, bamboo grass, a bamboo fence. Flat: the raked-gravel court.
+out.push(arena({ id: 'shrine', name: 'Blossom Shrine', desc: 'A hillside shrine on a spring night. Torii, lanterns and cherry trees for cover, sake barrels that break, koi ponds that soak.', preview: 'assets/arenas/shrine.jpg', music: 'assets/music/sm-rival.mp3' }, 30, 22, (a) => {
+  a.solid(-13, -2.1, 'torii', 0.42); a.solid(-13, 2.1, 'torii', 0.42);
+  a.solid(-7, -6.5, 'lantern', 0.55); a.solid(-19.5, 8.5, 'lantern', 0.55); a.solid(-26, -11, 'lantern', 0.55);
+  a.tree(-17, -9, 'sakura'); a.tree(-4, 8, 'sakura');
+  a.rock(-17, 3.2, 'taru', 0.75); a.rock(-27, 6.5, 'taru', 0.75); a.rock(-10, -15, 'taru', 0.75); a.rock(-6.5, 1.5, 'taru', 0.75);
+  a.log(-21, 15.6, 3.4, 0.2, 'takegaki');
+  a.pond(-3, -14, 3.4);
+  a.grass(-25, -16.5, 3.6); a.grass(-12, 15.5, 3); a.grass(-28.2, -3, 2.3);
 }));
 
 // ground height: baked from the built map (Let's Go rips) or sampled from the layout's shapes; TERRAIN_ASCII=1 prints each

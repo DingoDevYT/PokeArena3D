@@ -18,6 +18,8 @@ const THEMES: Record<string, () => Promise<(ar: any) => Promise<ArenaView>>> = {
   victory: () => import('./arenas/victory').then((m) => m.buildVictory),
   plant: () => import('./arenas/plant').then((m) => m.buildPlant),
   tower: () => import('./arenas/tower').then((m) => m.buildTower),
+  ruins: () => import('./arenas/ruins').then((m) => m.buildRuins),
+  shrine: () => import('./arenas/shrine').then((m) => m.buildShrine),
 };
 
 /** a theme built outside the battle (the adventure's gym grounds, src/adventure/arena-barn.ts), registered by id at run time */

@@ -6,6 +6,8 @@ import { OV } from './orbs';
 import { LS, LaserRig } from './beams';
 import { WHITE, rgb, type RGB } from './style';
 import type { MonView } from '../mon';
+import { motionScale } from '../juice';
+import { rockNear, rocksBlock } from '../camera';
 
 /* Mega Evolution, staged like the games (X / Y, Omega Ruby / Alpha Sapphire): the fight freezes and the arena sinks to a
    dark violet; the camera cuts to a slow orbit on the Pokemon; its Mega Stone glints; rainbow strands spiral in from
@@ -90,6 +92,8 @@ export class MegaCine {
   private broke = false;
   private glint = false;
   private cue = 0;   // which sound cues have played this Mega
+  /** which way round the orbit sweeps (+1 the usual, -1 mirrored), picked once per Mega: 0 = not yet */
+  private azSide = 0;
   private t = 0;
   private mon?: MonView;
   readonly camPos = new Vector3();
@@ -149,7 +153,7 @@ export class MegaCine {
     if (!g) { this.stop(); this.tickShards(dt, K); return; }
     const mon = mons.find((v) => v.side.idx === g.side.idx);
     if (!mon) return;
-    if (g !== this.cur) { this.cur = g; this.broke = false; this.glint = false; this.mon = mon; this.cue = 0; }
+    if (g !== this.cur) { this.cur = g; this.broke = false; this.glint = false; this.mon = mon; this.cue = 0; this.azSide = 0; }
     // sound: one designed sound, its hit landing as the shell breaks (the reveal cry is the sim's, forwarded to a guest)
     if (this.cue === 0) { this.cue = 1; sfx(MEGA_SFX, 1); }
     if (this.cue === 1 && (g.done || g.t >= MEGA_CHARGE)) this.cue = 3;
@@ -159,7 +163,21 @@ export class MegaCine {
     // ---- camera + dim
     this.w = sstep(0, 0.3, t) * (1 - sstep(MEGA_END - 0.45, MEGA_END, t));
     this.dim = sstep(0.04, 0.45, t) * (t < MEGA_CHARGE ? 0.85 : 0.85 * (1 - sstep(MEGA_CHARGE, MEGA_CHARGE + 0.4, t)));
-    const az = yaw + 0.6 + t * 0.24, D = (H * 1.5 + 2.3) * (1.32 - 0.2 * sstep(0, MEGA_CHARGE, t)) * (1 + 0.28 * sstep(MEGA_CHARGE, MEGA_CHARGE + 0.25, t));
+    // (stood back for the shell, not just the height: a wide body's shell (Kyogre's fins: R 4.3 m round a 1.6 m body) filled
+    // the frame edge to edge from a height-sized orbit, and Primal Kyogre broke out of it off screen)
+    const Hc = Math.max(H, R / 0.75);
+    const dAt = (tt: number) => (Hc * 1.5 + 2.3) * (1.32 - 0.2 * sstep(0, MEGA_CHARGE, tt)) * (1 + 0.28 * sstep(MEGA_CHARGE, MEGA_CHARGE + 0.25, tt));
+    // the sweep goes the way round with fewer rocks of the cover between the lens and the shell (a shore boulder filled Primal
+    // Kyogre's whole charge from the usual side)
+    if (!this.azSide) {
+      let best = Infinity;
+      for (const s of [1, -1]) {
+        let cost = 0;
+        for (const tt of [0.8, 1.8, 2.8, 3.7, 4.4]) { const a = yaw + s * (0.6 + tt * 0.24), d = dAt(tt); this.tv.set(F.x + Math.sin(a) * d, F.y, F.z + Math.cos(a) * d); cost += (rocksBlock(F, this.tv) > 0.3 ? 1 : 0) + 0.3 * rockNear(this.tv); }
+        if (cost < best - 0.05) { best = cost; this.azSide = s; }
+      }
+    }
+    const az = yaw + this.azSide * (0.6 + t * 0.24), D = dAt(t);
     this.camLook.set(F.x, F.y + H * 0.06, F.z);
     this.camPos.set(F.x + Math.sin(az) * D, F.y + H * 0.1 + 0.3 + D * 0.1, F.z + Math.cos(az) * D);
     this.fov = undefined;
@@ -180,7 +198,8 @@ export class MegaCine {
         P.bill(1, this.wrist.x, this.wrist.y, this.wrist.z, 0.22, 0.22, t * 3, SH.flare, 0, 0, WHITE, 2.2, 1, RAINBOW[(t * 9 | 0) % 6], 2, 0.7);
       }
     }
-    const shake = t > MEGA_CHARGE ? 0.14 * (1 - sstep(MEGA_CHARGE, MEGA_CHARGE + 0.55, t)) : T > 1.3 ? 0.02 * sstep(1.3, DESIGN, T) : 0;
+    // (by the Screen shake setting, none under reduced motion: juice.ts motionScale)
+    const shake = (t > MEGA_CHARGE ? 0.14 * (1 - sstep(MEGA_CHARGE, MEGA_CHARGE + 0.55, t)) : T > 1.3 ? 0.02 * sstep(1.3, DESIGN, T) : 0) * motionScale();
     if (shake) this.camPos.add(this.tv.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(shake));
 
     if (t < MEGA_CHARGE && !g.done) this.charge(T, dt, mon, F, H, R, fx, fz, P, K);

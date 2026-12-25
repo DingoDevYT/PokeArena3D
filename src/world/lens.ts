@@ -32,13 +32,19 @@ export const LENS = {
   /** 1 while the lens is past one of the arena's wall lines (ArenaView.lensShell), so the wall between it and the court
    *  opens; 0 inside them, where the walls beside the lens are only backdrop (the court is convex: they can't hide the mon) */
   shell: uniform(0),
+  /** where along the lens-to-focus segment the tube stops cutting (0.85: the last 15% keeps its cover), and the share of the
+   *  tube's radius cut whole before its stippled rim (0.45). A cinematic that keeps the line to a subject clear (the foe's
+   *  trainer behind tall grass in the intro) sets 0.97 / 0.8: the tube reaches the subject and its rim is a thin edge, not a
+   *  0.6 m band of dither over the trainer's legs */
+  tail: uniform(0.85),
+  core: uniform(0.45),
 };
 
 const P = positionWorld, C = LENS.cam, F = LENS.focus, seg = F.sub(C);
 const t = P.sub(C).dot(seg).div(max(seg.dot(seg), float(1e-4))).clamp(0, 1);
 const nearCut = float(1).sub(smoothstep(LENS.near.mul(0.45), LENS.near, P.distance(C)));
 const rr = LENS.r.add(LENS.rFocus.sub(LENS.r).max(0).mul(t));
-const segCut = float(1).sub(smoothstep(rr.mul(0.45), rr, P.sub(C.add(seg.mul(t))).length())).mul(float(1).sub(smoothstep(0.85, 0.98, t)));
+const segCut = float(1).sub(smoothstep(rr.mul(LENS.core), rr, P.sub(C.add(seg.mul(t))).length())).mul(float(1).sub(smoothstep(LENS.tail, LENS.tail.add(0.13).min(1.001), t)));
 const ign = fract(float(52.9829189).mul(fract(screenCoordinate.x.mul(0.06711056).add(screenCoordinate.y.mul(0.00583715)))));
 /** maskNode: true where the fragment stays */
 export const LENS_KEEP = ign.greaterThanEqual(max(nearCut, segCut).mul(LENS.on));

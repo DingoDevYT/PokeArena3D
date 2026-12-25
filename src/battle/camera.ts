@@ -307,7 +307,10 @@ export class TPSCamera {
 
   private place(me: MonView, dt: number, zoom: number, box?: { x: number; z: number; xIn: number; zIn: number }) {
     const H = Math.max(0.8, me.height);
-    const want = (3.1 + H * 1.25) * zoom;
+    // the boom clears a wide or long body too, not just a tall one: Kyogre's fins (3.5 m each side of a 1.6 m body) and the
+    // reach behind the root (a tail, trailing wings) filled the lower half of the view from a height-sized boom
+    const Hb = Math.max(H, me.vis.side * 1.1, me.vis.back * 0.9);
+    const want = (3.1 + Hb * 1.25) * zoom;
     this.dist += (want - this.dist) * (1 - Math.exp(-dt * 4));
     const f = this.sF.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     const right = this.sR.set(-f.z, 0, f.x);
@@ -328,6 +331,12 @@ export class TPSCamera {
       clampBoom(tgt, desired, hx, hz, Math.max(this.dist * 0.35, me.radius + 0.6));
     }
     keepClear(tgt, desired);
+    // a cliff right behind (keepClear) can pull the lens into the body itself: Victory Road's rock face put it inside Charizard's
+    // wings. Never nearer the pivot than the body reaches: the lens rises over it instead, as clampBoom does at the court's edge
+    {
+      const minR = Math.max(me.radius + 0.6, Hb * 0.75), fl = Math.hypot(desired.x - tgt.x, desired.z - tgt.z), dy = desired.y - tgt.y;
+      if (fl * fl + Math.max(0, dy) ** 2 < minR * minR) desired.y = tgt.y + Math.sqrt(Math.max(0, minR * minR - fl * fl));
+    }
     // what is left of the boom (the court clamp, a cliff behind): 1 = the full boom
     const kb = clamp(Math.hypot(desired.x - tgt.x, desired.z - tgt.z) / Math.max(1e-3, flat0), 0, 1);
     const k = dt >= 1 ? 1 : 1 - Math.exp(-dt * 14);

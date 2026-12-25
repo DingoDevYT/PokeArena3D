@@ -25,8 +25,10 @@ const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const easeOut = (t: number) => 1 - (1 - clamp(t, 0, 1)) ** 3;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
-/** the side colours (VISUAL-PLAN §1.2: you, foe) */
-const YOU: RGB = rgb('#4faecc'), FOE: RGB = rgb('#dc5f6f'), WHITE: RGB = [1, 1, 1];
+/** the side colours (VISUAL-PLAN §1.2: you, foe), live from the HUD's tokens: Colour assist (za-theme.js zaApplyCvd) swaps the
+ *  foe's red for orange, and the confetti follows */
+const WHITE: RGB = [1, 1, 1];
+const sideCol = (foe: boolean): RGB => { const z = (window as { ZA?: { you?: string; foe?: string } }).ZA; return rgb((foe ? z?.foe : z?.you) ?? (foe ? '#dc5f6f' : '#4faecc')); };
 /** a body's half-width for framing: its trunk radius, or 45% of its height for the wide ones (coils, wings, leaves) */
 const bodyExt = (m: MonView) => Math.max(m.radius, m.span * 0.45);
 /** The orbit's distance from the body's centre: game-feel 4.7's D = H x 1.5 + 2.4, never less than what holds the whole body with
@@ -96,7 +98,7 @@ export class KoCine {
     // ---- the winner
     if (!this.celebrated) {
       this.celebrated = true;
-      this.yaw0 = winner.root.rotation.y;
+      this.yaw0 = this.winAngle(x, winner);
       winner.celebrate();
       const sp = activeMon(winner.side)?.sp as { id: string; isMega?: boolean; baseSpecies?: string } | undefined;
       if (sp) try { aud()?.cry?.(sp.isMega && sp.baseSpecies ? toId(sp.baseSpecies) : sp.id, 0.75, winner.side.ent.x); } catch { /* no audio */ }
@@ -120,7 +122,9 @@ export class KoCine {
     x.dir.clear(chest, W.pos, true, Math.max(minDist(Hw, bodyExt(winner)), winner.vis.fwd + 2.4));
     W.fov = clamp(fitFov(winner, W.pos, Hw), 52, 62);
     if (this.frameK > 1e-3 && fw) cam.offsetLook(W.pos, chest, fw.nx * this.frameK, fw.ny * this.frameK, W.fov, W.look);
-    x.dir.shot('ko', 'winner', W, 1, { bars: b.over ? 0 : 1, hideHud: true, blend: 'ease', dur: 0.2 });
+    // (the line to the winner stays clear of tall grass and props: with the results asking for it off-centre, the look point is
+    // beside the winner, and the dissolve's line to the look left a wall of grass blades over it: bug-hunt V10)
+    x.dir.shot('ko', 'winner', W, 1, { bars: b.over ? 0 : 1, hideHud: true, blend: 'ease', dur: 0.2, see: chest });
     this.outro(dt, x, b);
   }
 
@@ -131,7 +135,7 @@ export class KoCine {
     if (!m) return;
     this.confetti += dt;
     const n = this.confetti >= 0.45 ? 2 : this.confetti >= 0 ? 1 : 0;
-    if (n > this.lastBurst) { this.lastBurst = n; this.burst(x, m, b.winner === x.me || (x.me < 0 && b.winner === 0) ? YOU : FOE); }
+    if (n > this.lastBurst) { this.lastBurst = n; this.burst(x, m, sideCol(!(b.winner === x.me || (x.me < 0 && b.winner === 0)))); }
   }
   private lastBurst = 0;
   private burst(x: CineCtx, m: MonView, col: RGB) {
@@ -142,6 +146,25 @@ export class KoCine {
       const a = rnd(0, Math.PI * 2), s = rnd(1.2, 3);
       p.vx = Math.cos(a) * s; p.vz = Math.sin(a) * s; p.vy = rnd(2.5, 4.5); p.grav = 4.5; p.drag = 1.6; p.spin = rnd(-9, 9); p.rot = rnd(0, 6.28);
     }
+  }
+
+  /* The winner shot's bearing: its front, or up to 75 degrees round it when that keeps the lens back where the shot wants it.
+     Straight in front, a rock of the cover or the court's edge pulled the lens in to the body's front: Wailord's chin filled
+     the results (bug-hunt V10). Scored like begin()'s orbit: how much of the distance survives clear(), less a rock beside the
+     lens or across the line, less a little for every degree off the front. */
+  private winAngle(x: CineCtx, m: MonView) {
+    const yaw = m.root.rotation.y, Hw = m.span, wc = m.centre, ahead = Math.max(0, m.vis.fwd - Hw * 0.5);
+    const d = Math.max(Hw * 1.3 + 2.8 + ahead, clamp((Hw * 1.15) / (2 * Math.tan(26 * DEG) * 0.55) + ahead, 2.5, 16));
+    const chest = this.w.set(wc.x, wc.y + Hw * 0.18, wc.z), p = this.v, mn = Math.max(minDist(Hw, bodyExt(m)), m.vis.fwd + 2.4);
+    let best = -Infinity, pick = yaw;
+    for (const o of [0, 25, -25, 50, -50, 75, -75]) {
+      const a = yaw + o * DEG, fx = Math.sin(a), fz = Math.cos(a);
+      p.set(wc.x + fx * d - fz * 0.8, wc.y + 0.2, wc.z + fz * d + fx * 0.8);
+      x.dir.clear(chest, p, true, mn);
+      const score = Math.min(1, Math.hypot(p.x - chest.x, p.z - chest.z) / d) - 0.15 * rockNear(p) - (rocksBlock(chest, p) > 0.3 ? 0.5 : 0) - Math.abs(o) / 300;
+      if (score > best + 0.02) { best = score; pick = a; }
+    }
+    return pick;
   }
 
   private begin(x: CineCtx, ko: { side: number }) {

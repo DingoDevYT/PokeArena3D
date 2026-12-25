@@ -39,7 +39,8 @@ export class Pokeballs {
   constructor(parent: Object3D, private K: Kit) {
     this.root.name = 'pokeballs';
     parent.add(this.root);
-    const toon = (hex: string, side = false) => new MeshToonNodeMaterial({ color: new Color(hex), gradientMap: toonRamp(), side: side ? DoubleSide : undefined });
+    // (no `side` key on the one-sided ones: three warns about a parameter set to undefined, bug-hunt P1)
+    const toon = (hex: string, side = false) => new MeshToonNodeMaterial({ color: new Color(hex), gradientMap: toonRamp(), ...(side ? { side: DoubleSide } : {}) });
     const red = toon('#e8342c', true), white = toon('#f4f4f4', true), black = toon('#1b1b22'), button = toon('#ffffff');
     const inner = toon('#dfe8f0');
     inner.emissiveNode = vec3(1, 0.95, 0.85).mul(float(this.glow));

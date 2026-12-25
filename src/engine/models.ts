@@ -15,6 +15,7 @@ import { EyeController } from './anim/EyeController';
 import { disposeShared, materials, releaseDraws, toonifyCharacter, type ToonFx } from './toon';
 import roster from '../data/roster.json';
 import megas from '../data/megas.json';
+import megaFit from '../data/mega-fit.json';
 import megaAnim from '../data/mega-anim.json';
 
 /* Species manifest for the 12-mon roster. Models are the official HOME rigs (below) except Pikachu, which is Ultimate
@@ -53,11 +54,12 @@ export const SPECIES: Species[] = (roster as { id: string; dex: string; height: 
 // tools/vtf2png.mjs) with hand-keyed clips from tools/flowery-anims.py
 SPECIES.push({ id: 'flowery', dex: 'flowery', height: 1.8, arch: 'biped' });
 // Mega Evolutions with a Pokemon HOME model (tools/mega-map.mjs, baked by tools/fetch-home.mjs <dex>:<form>): their own files
-// public/models/006-51_home.*, drawn at the base's height x the official Mega / base height ratio
+// public/models/006-51_home.*, drawn at the base's height x the official Mega / base height ratio, or at the height
+// tools/build-roster.mjs's length rule gives a long or wide one (mega-fit.json: Primal Kyogre, Mega Salamence)
 const MEGA_BASE: Record<string, string> = {};
 for (const [id, [dex, ratio]] of Object.entries(megas as unknown as Record<string, [string, number]>)) {
   const base = SPECIES.find((s) => s.dex === dex.slice(0, 3));
-  if (base) { SPECIES.push({ ...base, id, dex, height: +(base.height * ratio).toFixed(2), home: true, textures: undefined, hide: undefined }); MEGA_BASE[id] = base.id; }
+  if (base) { SPECIES.push({ ...base, id, dex, height: +((megaFit as Record<string, number>)[id] ?? base.height * ratio).toFixed(2), home: true, textures: undefined, hide: undefined }); MEGA_BASE[id] = base.id; }
 }
 export const speciesById = (id: string) => SPECIES.find((s) => s.id === id);
 

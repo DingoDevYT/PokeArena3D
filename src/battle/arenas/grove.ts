@@ -1,3 +1,4 @@
+import { AdditiveBlending, DoubleSide, MeshBasicNodeMaterial } from 'three/webgpu';
 import { atan, clamp, float, positionLocal, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, smoothstep, texture, time, vec2, vec3 } from 'three/tsl';
 import { tex } from '../../engine/tex';
 import { instanceProps, loadProps, type Placement } from '../../world/props';
@@ -19,8 +20,14 @@ export async function buildGrove(ar: any): Promise<ArenaView> {
   // the log's bark a little warmer and lighter: a tint on the pack's own brown (it has no texture: setRGB here made the logs a
   // glowing white, over 1 in red, that bloomed)
   const apP = quiet(loadAssets(`${BASE}world/arena-props.glb`, (m, _src, asset) => { if (asset === 'log') m.color.setRGB(m.color.r * 1.25, m.color.g * 1.1, m.color.b * 0.95); }));
-  const campP = quiet(loadAssets(`${BASE}world/camp.glb`, (m, _src, asset) => {
-    if (asset === 'den') { m.color.setRGB(0.75, 0.5, 0.55); m.emissiveNode = vec3(1.0, 0.18, 0.25).mul(smoothstep(0.0, 3.2, positionLocal.y).mul(0.22).add(0.04)); }
+  // the den's beam: light, not stone. Lit and opaque it read as a pink pillar standing behind the foe's spawn in every Grove
+  // fight; a glow added over the scene, brightest at its foot and gone by its top, the way the Wild Area's dens shine
+  const campP = quiet(loadAssets(`${BASE}world/camp.glb`, (_m, _src, asset) => {
+    if (asset !== 'den') return;
+    const beam = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide, fog: true });
+    beam.colorNode = vec3(1.0, 0.2, 0.3).mul(float(1).sub(smoothstep(0.1, 3.2, positionLocal.y)).mul(0.75).add(0.05));
+    beam.name = 'den-beam';
+    return beam;
   }));
   const w = world(ar, 2026);
   const { HX, HZ, ponds, grassP, solid, root, R } = w;
@@ -167,7 +174,9 @@ export async function buildGrove(ar: any): Promise<ArenaView> {
   {
     const camp = await campP;
     const dx = HX + 7, dz = -10;
-    root.add(instanceProps(camp, [{ name: 'den', x: dx, z: dz, rot: 0.6, scale: 1.4 }], heightAt));
+    const den = instanceProps(camp, [{ name: 'den', x: dx, z: dz, rot: 0.6, scale: 1.4 }], heightAt);
+    den.traverse((o) => { o.castShadow = false; });   // a beam of light casts none
+    root.add(den);
   }
   tallGrass(w);
   return done(w, sun, { react: REACT.leaves, hudSeat: 0.4 });   // the bright sky behind the match panel and clock (E1 sweep)

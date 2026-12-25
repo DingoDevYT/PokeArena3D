@@ -1,8 +1,8 @@
 import {
-  AdditiveBlending, Euler, Group, InstancedMesh, Matrix4, PlaneGeometry, Quaternion, SpriteNodeMaterial, Vector3,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Euler, Group, Matrix4, Mesh, Quaternion, SpriteNodeMaterial, Vector3,
 } from 'three/webgpu';
 import {
-  abs, atan, dot, float, floor, fract, mix, mod, mx_fractal_noise_float, mx_noise_float, luminance, positionGeometry, positionLocal, positionWorld, sin, smoothstep,
+  abs, atan, attribute, dot, float, floor, fract, mix, mod, mx_fractal_noise_float, mx_noise_float, luminance, positionGeometry, positionLocal, positionWorld, sin, smoothstep,
   step, texture, time, vec2, vec3, vec4,
 } from 'three/tsl';
 import { instanceProps, loadProps, propObject, type Placement } from '../../world/props';
@@ -187,13 +187,22 @@ export async function buildPlaza(ar: any): Promise<ArenaView> {
   {
     const mats = lamps.map((p) => { const ry = Math.atan2(-p.x, -p.z); return new Matrix4().compose(p, new Quaternion().setFromEuler(new Euler(0, ry, 0)), one); });
     root.add(instanceMatrices(city.get('lamp')!, mats, { shadow: true }));
-    // soft halo at each lantern
+    // soft halo at each lantern: one quad per lamp, its centre a vertex attribute (as kit.ts particles() and the shrine's halos). A
+    // sprite material places its quad by positionNode and reads no instance matrix: as an InstancedMesh all 16 halos drew at
+    // the plaza's centre, inside the fountain
+    const n = lamps.length, pos = new Float32Array(n * 12), ctr = new Float32Array(n * 12), idx: number[] = [];
+    lamps.forEach((p, i) => {
+      const ry = Math.atan2(-p.x, -p.z), cx = p.x + Math.sin(ry) * 1.1, cz = p.z + Math.cos(ry) * 1.1;
+      [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].forEach(([qx, qy], k) => { pos.set([qx, qy, 0], (i * 4 + k) * 3); ctr.set([cx, 2.9, cz], (i * 4 + k) * 3); });
+      idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
+    });
+    const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('centre', new BufferAttribute(ctr, 3)); g.setIndex(idx);
     const halo = new SpriteNodeMaterial({ transparent: true, depthWrite: false, fog: true, blending: AdditiveBlending });
+    halo.positionNode = attribute<'vec3'>('centre', 'vec3');
     halo.colorNode = vec3(1.0, 0.72, 0.38); halo.scaleNode = vec2(1.6, 1.6);
     halo.opacityNode = smoothstep(1, 0.1, positionGeometry.xy.mul(2).length()).mul(0.55);
-    const hm = new InstancedMesh(new PlaneGeometry(1, 1), halo, lamps.length);
-    lamps.forEach((p, i) => { const ry = Math.atan2(-p.x, -p.z); hm.setMatrixAt(i, new Matrix4().makeTranslation(p.x + Math.sin(ry) * 1.1, 2.9, p.z + Math.cos(ry) * 1.1)); });
-    hm.frustumCulled = false; hm.renderOrder = 4; root.add(hm);
+    const hm = new Mesh(g, halo);
+    hm.frustumCulled = false; hm.renderOrder = 4; hm.name = 'particles'; root.add(hm);   // (the lens leaves particles alone)
   }
   { // railing on the wall line: iron fence panels with a bollard at every corner and mid-span
     const fence: Matrix4[] = [], bol: Matrix4[] = [];

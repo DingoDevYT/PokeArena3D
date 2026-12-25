@@ -1442,6 +1442,11 @@ export class Vfx {
         K.orbs.push(c.x, c.y, c.z, Math.max(H * 0.62, rad * 1.25) * (1 + Math.sin(b.time * 20) * 0.015), 1, 0, 0, 0, OV.shield, 0, 0, 0, pc, 1.5, 1, WHITE, 1, 1);
       }
       if (e.hidden > 0) { this.dodging[i] = false; this.dodgeAfter[i] = 0; continue; }
+      // a body off the ground (fliers, floaters, a dodge's jump) gets a soft dark disc right under it: the sun's shadow falls a body
+      // length off to the side (or, for thin wings and spines, hardly at all), so nothing on the floor said where a flier was.
+      // Fainter the higher it hovers; a quad in the ground-decal batch, no draw of its own
+      const hov = mv.bot - mv.gy;
+      if (hov > 0.12) { const r = clamp(Math.max(rad * 0.55, H * 0.3), 0.3, 1.8); P.flat(0, rx, mv.gy + 0.03, rz, r, r, 0, SH.glow, 0, 0, BLACK, 1, 0, BLACK, 1, 0.3 * clamp(1.2 - hov / 4, 0.35, 1) * clamp((hov - 0.12) / 0.2, 0, 1)); }
       // dodge (game-feel 4.13): an afterimage ribbon along the jump, a white core to an accent edge at 30%, and a dust ring
       // where it lands (r 0.3 -> 1 m over 0.25 s; a trunk wider than 0.7 m, its hitbox radius plus 0.3 m, so the ring shows
       // past it). On landing the ribbon draws back into the body and fades within 0.1 s. A near miss on your own Pokemon rings
@@ -1478,7 +1483,8 @@ export class Vfx {
         K.crystals.push(rx + Math.cos(a) * rad * 0.65, mv.gy + H * (0.2 + hh * 0.6), rz + Math.sin(a) * rad * 0.65, rad * 0.32, 1.9, Math.cos(a) * 0.5, 1, Math.sin(a) * 0.5, OV.crystal, 0, k / 6, 0, ICE_SHELL, 1.1, 0.25, ICE_EDGE, 1, 0.85);
       }
       // confusion: stars circling the head
-      if (m.vol.confused > 0) for (let k = 0; k < 3; k++) { const a = b.time * 4 + k * 2.09; P.bill(1, rx + Math.cos(a) * rad * 0.7, mv.head.y + 0.1 + Math.sin(a * 2) * 0.04, rz + Math.sin(a) * rad * 0.7, 0.14, 0.14, b.time * 6, SH.spark, 0, 0, WHITE, 2, 1, rgb('#ffe56b'), 1.8, 1); }
+      // (a head-sized circle, not the footprint's: Kyogre's and Wailord's stars wheeled 2.5 m out, past their fins and tail)
+      if (m.vol.confused > 0) { const cr = Math.min(rad, H * 0.5) * 0.7; for (let k = 0; k < 3; k++) { const a = b.time * 4 + k * 2.09; P.bill(1, rx + Math.cos(a) * cr, mv.head.y + 0.1 + Math.sin(a * 2) * 0.04, rz + Math.sin(a) * cr, 0.14, 0.14, b.time * 6, SH.spark, 0, 0, WHITE, 2, 1, rgb('#ffe56b'), 1.8, 1); } }
       // dash moves: a type aura sheath round the body and speed streaks behind it
       if (e.dash) {
         const d = e.dash, T = d.move.type as string, S = palOf(T);

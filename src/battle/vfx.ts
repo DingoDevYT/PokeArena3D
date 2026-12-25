@@ -1251,7 +1251,15 @@ export class Vfx {
       else if (v.rig instanceof SweepRig) v.rig.release();
       v.rig.busy = null;
     }
-    if (k.move && k.vx !== undefined) { K.pop(v.type, v.x, v.y, v.z, Math.max(0.7, v.r * 4)); return; }
+    if (k.move && k.vx !== undefined) {
+      // sized by the shot, but no bigger than the body it bursts on: Confuse Ray's wide ray (move-behaviour r 1.4) popped a
+      // 2.4 m Ghost vortex over a Joltik a fifth of that
+      let sc = Math.max(0.7, v.r * 4);
+      const m = this.monOf(1 - k.side);
+      if (m && this.alive(m) && Math.hypot(m.side.ent.x - k.x, m.side.ent.y - k.y) < (k.r || 0) + 60) sc = Math.min(sc, Math.max(0.7, 1.5 * m.height));
+      K.pop(v.type, v.x, v.y, v.z, sc);
+      return;
+    }
     if (k.delay !== undefined && k.kind) { this.landed(k, v); return; }
     if (k.kind === 'stealthrock' && b) { K.rockBurst(wx(k.x), groundY(wx(k.x), wz(k.y)) + 0.5, wz(k.y), 4, 3, 0.1); K.puff(wx(k.x), groundY(wx(k.x), wz(k.y)) + 0.4, wz(k.y), 2, DUST, DUST_DARK, 0.3, 1, 0.5, 0.4); return; }
     if (k.every !== undefined && k.move) { const c = cssRGB(k.col); K.puff(wx(k.x), groundY(wx(k.x), wz(k.y)) + 0.2, wz(k.y), 4, c, palOf(nearestType(k.col)).edge, 0.6, 1.6, 0.6, 0.4); }

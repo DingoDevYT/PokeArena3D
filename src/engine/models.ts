@@ -140,6 +140,27 @@ export function p3dClips(g: GLTF, sp?: Pick<Species, 'arch' | 'float' | 'heavy'>
   return (g.userData.clips = clips);
 }
 
+/* Parts Game Freak parks in a row under the body in the bind pose and shows only through a visibility track: Minior's eight
+   shell fragments (bones FeelerA..H), which break off in its Shields Down change. The Pokemon-3D-api file ships no clips, so
+   the generated ones left them lying in a line on the floor beside it. Removed (not hidden: the height fit counts hidden
+   meshes): a skinned mesh goes when every bone it leans on matches. Keyed by p3d file. */
+const P3D_PARKED: Record<string, RegExp> = { '774': /^Feeler[A-H]_\d+$/ };
+function dropParked(scene: Object3D, file: string) {
+  const re = P3D_PARKED[file];
+  if (!re) return;
+  const drop: Object3D[] = [];
+  scene.traverse((o) => {
+    const sm = o as SkinnedMesh;
+    if (!sm.isSkinnedMesh) return;
+    const si = sm.geometry.attributes.skinIndex, sw = sm.geometry.attributes.skinWeight;
+    if (!si || !sw) return;
+    let all = true;
+    for (let i = 0; i < si.count && all; i++) for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > 0.01 && !re.test(sm.skeleton.bones[si.getComponent(i, k)]?.name ?? '')) { all = false; break; }
+    if (all) drop.push(sm);
+  });
+  for (const o of drop) o.removeFromParent();
+}
+
 export function gameClips(clips: AnimationClip[]): AnimationClip[] {
   const sorted = [...clips].sort((a, b) => +/_2\d{4}_/.test(b.name) - +/_2\d{4}_/.test(a.name));
   const out: AnimationClip[] = [];
@@ -247,6 +268,7 @@ export function loadSpecies(id: string): Promise<SpeciesAsset> {
     }
     if (sp.p3d) {
       const g = await loadGltf(`${BASE}models/p3d/${sp.p3d}.glb`);
+      if (!g.userData.parked) { g.userData.parked = true; dropParked(g.scene, sp.p3d); }
       const clips = p3dClips(g, sp);
       pinLoops(clips); liftLoops(g.scene, clips);
       return { sp, gltf: g, clips };
@@ -510,6 +532,20 @@ function isBlack(img: CanvasImageSource) {
   blackCache.set(img as object, black);
   return black;
 }
+const glassCache = new WeakMap<object, boolean>();
+/** Is a sheet's alpha a see-through level rather than a cutout mask? (nearly every texel between 0.15 and 0.85, sampled once
+ *  per image at 32x32). HOME flags some gel and wing sheets alpha-tested (blend 1) whose alpha is a flat 0.35 / 0.66: cut at
+ *  0.5 the whole of Reuniclus' gel went (only its grey core drew), and Beedrill's, Yanma's and Ribombee's wings with it. */
+function seeThrough(img: CanvasImageSource) {
+  const hit = glassCache.get(img as object); if (hit !== undefined) return hit;
+  const c = document.createElement('canvas'); c.width = c.height = 32;
+  const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(img, 0, 0, 32, 32);
+  const d = x.getImageData(0, 0, 32, 32).data; let mid = 0;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 38 && d[i] < 217) mid++;
+  const glass = mid / 1024 >= 0.9;
+  glassCache.set(img as object, glass);
+  return glass;
+}
 
 // glow colour for HOME light parts by the species' type (Magcargo's lava orange, Chinchou's lures yellow, ghosts violet)
 // in priority order (Chinchou is Water / Electric: its lures glow electric); kept near 1 so the bloom tints instead of whitening
@@ -552,7 +588,8 @@ async function applyHomeBinding(root: Object3D, bind: Record<string, HomeBind>, 
         });
         m.map = t; m.color.set(1, 1, 1); m.metalness = 0; m.roughness = 0.85;
         m.side = b.cull === 0 ? DoubleSide : b.cull === 1 ? BackSide : FrontSide;
-        if (b.blend === 1) { m.alphaTest = b.cutoff ?? 0.5; m.transparent = false; }
+        if (b.blend === 1 && seeThrough(src.image as CanvasImageSource)) { m.transparent = true; m.alphaTest = 0; }
+        else if (b.blend === 1) { m.alphaTest = b.cutoff ?? 0.5; m.transparent = false; }
         else if (b.blend >= 2) { m.transparent = true; m.alphaTest = 0; }
         else { m.transparent = false; m.alphaTest = 0; }
         if (b.layer1) {

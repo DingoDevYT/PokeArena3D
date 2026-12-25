@@ -36,7 +36,19 @@ const OTHER_SIDE = new Set(['skarmory']);
 /** A body's head (measured once per model) and which side the head-cam takes. */
 // bodies with no head of their own to frame (a star, a clutch of eggs): the whole body, like the head-less rigs
 const WHOLE_BODY = new Set(['staryu', 'starmie', 'exeggcute']);
-const headOf = (mod: Model): Head => (mod.root.userData.head as Head | undefined) ?? (mod.root.userData.head = Object.assign(findHead(mod.root, mod.spin, mod.height, WHOLE_BODY.has(mod.sp?.id)), { side: OTHER_SIDE.has(mod.sp?.id) ? -1 : 1 }));
+// bodies that lie flat with their eyes on top (Stunfisk: 0.35 m tall, 2.8 x 3 m across): the frame's 1.25 x height cap made a
+// 0.4 m close-up of one eye from near level, and the tile filled with a wall of hide. el: the camera's angle above level
+// (radians); fh: the frame's least size in body heights (the cap rises with it)
+const FRAMING: Record<string, { el: number; fh: number }> = { stunfisk: { el: 0.62, fh: 3.4 } };
+type Framed = Head & { side?: number; el?: number; fh?: number };
+// mon.ts measures a battle body's head ahead (faceSetup) without these: a head with no `side` yet takes them here (and a
+// WHOLE_BODY species is measured again whole), or the battle's head-cam never saw the per-species framing
+const headOf = (mod: Model): Framed => {
+  const h = mod.root.userData.head as Framed | undefined, id = mod.sp?.id ?? '';
+  if (h && h.side !== undefined) return h;
+  const base = h && !WHOLE_BODY.has(id) ? h : findHead(mod.root, mod.spin, mod.height, WHOLE_BODY.has(id));
+  return (mod.root.userData.head = Object.assign(base, { side: OTHER_SIDE.has(id) ? -1 : 1, el: FRAMING[id]?.el ?? EL, fh: FRAMING[id]?.fh ?? 0 }));
+};
 
 export class Portrait {
   private cam = new PerspectiveCamera(FOV, 1, 0.02, 80);
@@ -215,10 +227,11 @@ export class Portrait {
      middle a little above the tile's, whatever the species - a big crest, a long neck or a head near the ground frame
      alike. Then the floor: the shot never reaches below the feet, so nothing floats in an empty tile (the head sits lower
      instead). A Pokemon that is all head (no head bone) is framed whole. */
-  private aim(head: Head, H: number, rootW: Vector3, rect: Rect) {
-    const side = (head as Head & { side?: number }).side ?? 1;   // the other front 3/4 for bodies that hide their face (OTHER_SIDE)
-    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), lx = side * Math.sin(AZ) * Math.cos(EL), lz = Math.cos(AZ) * Math.cos(EL);
-    this.dir.set(lx * cy + lz * sy, Math.sin(EL), -lx * sy + lz * cy);                 // toward the camera
+  private aim(head: Framed, H: number, rootW: Vector3, rect: Rect) {
+    const side = head.side ?? 1;   // the other front 3/4 for bodies that hide their face (OTHER_SIDE)
+    const el = head.el ?? EL;      // a higher camera for the flat bodies (HEAD_EL)
+    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), lx = side * Math.sin(AZ) * Math.cos(el), lz = Math.cos(AZ) * Math.cos(el);
+    this.dir.set(lx * cy + lz * sy, Math.sin(el), -lx * sy + lz * cy);                 // toward the camera
     const right = this.tmpA2.crossVectors(this.tmpB2.copy(this.dir).negate(), UP).normalize(), up = this.tmpB2.crossVectors(right, this.tmpC2.copy(this.dir).negate());
     // the head's extent across and up the view, about its anchor
     const node = head.node, M = node.matrixWorld, anchor = this.tmpC2.copy(head.off).applyMatrix4(M), n = head.cloud.length;
@@ -226,11 +239,12 @@ export class Portrait {
     for (let i = 0; i < n; i++) { const p = this.tmpD.copy(head.cloud[i]).applyMatrix4(M).sub(anchor); X[i] = p.dot(right); Y[i] = p.dot(up); }
     const x0 = this.pct(X, n, 0.1), x1 = this.pct(X, n, 0.9), y0 = this.pct(Y, n, 0.1), y1 = this.pct(Y, n, 0.9);
     const share = head.kind === 'body' ? 0.8 : 0.46, asp = rect.w / Math.max(1, rect.h);
-    let F = clamp(Math.max((y1 - y0) / share, ((x1 - x0) / share) / asp * 0.85, 0.05), 0.2 * H, 1.25 * H);
+    const fh = head.fh ?? 0, cap = Math.max(1.25, fh) * H;   // a flat body's frame: at least fh heights (FRAMING)
+    let F = clamp(Math.max((y1 - y0) / share, ((x1 - x0) / share) / asp * 0.85, 0.05, fh * H), 0.2 * H, cap);
     // the crown (ears, horns, crests, left out of the box so they can't pull the face off centre) still fits under the
     // tile's top edge: Noivern's ears made a tight close-up of half a face, Garchomp's fin and Goodra's horns were cut.
     // Widened at most 1.7x, so a giant crest can't shrink the face to nothing.
-    if (head.kind !== 'body' && head.top > 0) F = Math.min(Math.max(F, (head.top + 0.04 * H - (y0 + y1) / 2) / 0.43), F * 1.7, 1.25 * H);
+    if (head.kind !== 'body' && head.top > 0) F = Math.min(Math.max(F, (head.top + 0.04 * H - (y0 + y1) / 2) / 0.43), F * 1.7, cap);
     // the head box's middle 7% of the frame above the tile's middle (eye level reads naturally there), centred across
     this.look.copy(this.rel).add(rootW).addScaledVector(right, (x0 + x1) / 2).addScaledVector(up, (y0 + y1) / 2 - (head.kind === 'body' ? 0 : 0.07 * F));
     // never below the feet: lift the shot until the tile's bottom edge meets the ground under it

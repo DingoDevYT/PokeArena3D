@@ -101,6 +101,9 @@ export function toonifyCharacter(root: Object3D, fxOf?: (matName: string) => FxS
         transparent: s.transparent, opacity: s.opacity ?? 1, alphaTest: s.alphaTest ?? 0, side: s.side,
       });
       t.name = s.name;
+      // both faces in the shadow map: three's shadow draw keeps the back faces of a one-sided material, so a thin one-sided
+      // wing (Butterfree's, any membrane) facing the sun cast nothing. Bodies take no shadows, so no acne comes with it
+      t.shadowSide = DoubleSide;
       t.userData.baseTransparent = s.transparent;
       if (s.transparent) { t.depthWrite = false; mesh.renderOrder = 1; }
       t.emissiveNode = emissive;

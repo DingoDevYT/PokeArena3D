@@ -266,7 +266,9 @@ export class InkPassNode extends ToonOutlinePassNode {
     const renderer = this.inkRenderer!;
     if (object === this.inkMark) { this.flushInk(renderer, sc, camera); return; }
     const m = material as Mat;
-    if (isToon(m) && m.wireframe === false) {
+    // no ink under a see-through body part (Reuniclus' gel, glass, wing films): its opaque hull showed through it and blacked
+    // the part out. The head-cam (portrait.ts) skips them the same way
+    if (isToon(m) && m.wireframe === false && !m.userData.baseTransparent) {
       const pass = this as unknown as Pass, ink = pass._getOutlineMaterial(material);
       const body = ink === pass._outlineMaterial && !m.transparent && group == null && sc === this.scene ? this.bodyOf(object as SkinnedMesh) : null;
       if (body) { this.pend(this.inkPending, object as SkinnedMesh, body, material, 0); this.inkLights = lightsNode; this.inkClip = clippingContext; }

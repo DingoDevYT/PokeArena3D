@@ -1,4 +1,4 @@
-import type { Renderer } from './engine/renderer';
+import { warmPipelines, type Renderer } from './engine/renderer';
 import { perf } from './engine/perf';
 import { opts } from './game/input';
 import { Battle3D } from './battle/battle3d';
@@ -37,6 +37,13 @@ export function createR3D(R: Renderer) {
     /** Battle Setup's chosen arena (za-theme zaSetupPrefetch): load(cfg) ahead of FIGHT!, whose own load() makes it stale;
      *  what it finished stays warm. No intro armed, no cries held, the menus' studio left be */
     prefetch: (cfg: unknown) => battle.load(cfg, undefined, true),
+    /** a warm-up draw behind an opaque screen (za-theme zaProfileAhead: the Profile's trainer while the main menu is up): `draw`
+     *  runs now, on a fresh node frame, and every pipeline it asks for compiles side by side in the GPU process (renderer.ts
+     *  warmPipelines) instead of one by one on the first visit's frame. Settles when they are ready */
+    warm: (draw: () => void) => {
+      (R.renderer as unknown as { _nodes?: { nodeFrame?: { update(): void } } })._nodes?.nodeFrame?.update();
+      return warmPipelines(R.renderer, draw);
+    },
     /** right after startBattle */
     attach: () => battle.attach(),
     /** drawBattle(dt) */
@@ -74,6 +81,9 @@ export function createR3D(R: Renderer) {
       key: (look: Look) => lookKey(look),
       thumb: (id: string) => thumbURL(id),
       show: (look: Look, x: number, y: number, w: number, h: number, clip = '', yaw = 0) => st().avatar(look, x, y, w, h, clip, yaw),
+      /** your trainer's portrait (stage.ts bust): a promise of a square canvas once the turntable body wears look, else null.
+       *  Call it before the frame's show() */
+      bust: (look: Look, px?: number) => stage?.bust(look, px) ?? null,
     },
   };
   // the graphics preset the player chose (OPTS.gfx), now and whenever it changes

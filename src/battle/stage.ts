@@ -1,4 +1,4 @@
-import { CircleGeometry, Color, DirectionalLight, Group, HemisphereLight, Mesh, MeshToonNodeMaterial, PerspectiveCamera, Scene, ShadowNodeMaterial, Vector3, Vector4, type Node } from 'three/webgpu';
+import { CircleGeometry, Color, DirectionalLight, Group, HemisphereLight, Mesh, MeshToonNodeMaterial, PerspectiveCamera, RenderTarget, Scene, ShadowNodeMaterial, Vector2, Vector3, Vector4, type Node } from 'three/webgpu';
 import { mix, screenUV, uniform, vec3 } from 'three/tsl';
 import type { View } from '../engine/renderer';
 import { disposeModel, spawnModel, type Model } from '../engine/models';
@@ -304,6 +304,55 @@ export class Stage {
     this.personShot(m.height, w, h, dt);
     this.render(false);
     return true;
+  }
+
+  /** Your own trainer's portrait (the Profile's "Match my trainer"): the turntable body's head and shoulders, turned three-quarter
+   *  like the Let's Go busts, on a clear backdrop, as a square canvas of up to px; null until the body wears `look` (or while it
+   *  plays a reaction). It renders through the battle's chain twice, off screen (the backdrop black, then white), reads both back
+   *  and pulls the alpha out of their difference. The renders go in this task; call it before the frame's own studio render. */
+  bust(look: Look, px = 512): Promise<HTMLCanvasElement | null> | null {
+    const s = this.ashow, m = s?.m;
+    if (!s || !m || this.reacting || s.key !== lookKey(look) || s.worn !== s.key) return null;
+    const R = this.view.pipeline.renderer, size = R.getDrawingBufferSize(new Vector2());
+    if (!size.x || !size.y) return null;
+    this.only('avatar');
+    // the shot sits in the window's top-left S² (the stage's own rect convention: frame()), read back at D² device pixels
+    const W = innerWidth, Hh = innerHeight, k = size.x / W, S = Math.min(px / k, Math.floor(Math.min(W, Hh) * 0.9)), D = Math.round(S * k);
+    const H = m.height, fit = H * 0.44, dist = fit / (2 * Math.tan((this.cam.fov * Math.PI) / 360));
+    const keepBg = this.bg.map((u) => u.value.clone()), keepYaw = m.root.rotation.y, keepRT = R.getRenderTarget();
+    const rts = [0, 1].map(() => new RenderTarget(size.x, size.y));
+    const reads: Promise<ArrayLike<number>>[] = [];
+    m.root.visible = true; m.root.rotation.y = 0.5; this.floor.visible = false;
+    this.cam.aspect = 1; this.cam.setViewOffset(S, S, 0, 0, W, Hh); this.cam.updateProjectionMatrix();
+    this.place(new Vector3(0, H * 0.775, 0), dist, H * 0.81);   // the cap's crown at the top edge, the chest at the bottom (red.png's crop)
+    // the chain's scene pass renders once per node frame: each shot, and the frame's own render after them, gets a frame of its own
+    const nf = () => (R as unknown as { _nodes?: { nodeFrame?: { update(): void } } })._nodes?.nodeFrame?.update();
+    try {
+      rts.forEach((rt, i) => {
+        for (const u of this.bg) u.value.setRGB(i, i, i);
+        R.setRenderTarget(rt);
+        nf(); this.render(false);
+        reads.push(R.readRenderTargetPixelsAsync(rt, 0, 0, D, D) as Promise<ArrayLike<number>>);
+      });
+    } finally {
+      R.setRenderTarget(keepRT); nf();
+      this.bg.forEach((u, i) => u.value.copy(keepBg[i])); m.root.rotation.y = keepYaw; this.floor.visible = true;
+    }
+    return Promise.all(reads).then(([a, b]) => {
+      // a pixel is al*C + (1 - al)*K over backdrop K: K's two outputs (a corner) give al from the pair's difference, then C
+      const kb = [a[0], a[1], a[2]], kw = [b[0], b[1], b[2]], den = kw[0] - kb[0] + kw[1] - kb[1] + kw[2] - kb[2];
+      if (den < 60) return null;   // the backdrop didn't change: nothing to key on
+      const img = new ImageData(D, D), o = img.data;
+      for (let i = 0; i < o.length; i += 4) {
+        const al = Math.min(1, Math.max(0, 1 - (b[i] - a[i] + b[i + 1] - a[i + 1] + b[i + 2] - a[i + 2]) / den));
+        if (al < 0.02) continue;
+        for (let j = 0; j < 3; j++) o[i + j] = Math.min(255, Math.max(0, (a[i + j] - (1 - al) * kb[j]) / al));
+        o[i + 3] = Math.round(al * 255);
+      }
+      const out = document.createElement('canvas'); out.width = out.height = D;
+      out.getContext('2d')!.putImageData(img, 0, 0);
+      return out;
+    }).finally(() => rts.forEach((rt) => rt.dispose()));
   }
 
   /** A ready-made trainer on the turntable (the Profile's trainer picker: a Masters model, or a Let's Go character

@@ -1180,6 +1180,46 @@ const ZA_FACE = {};
 const ZA_BUST = { steven: 'assets/hd/trainer/steven.webp', wallace: 'assets/hd/trainer/wallace.webp', zinnia: 'assets/hd/trainer/zinnia.webp', 'silver-hgss': 'assets/hd/trainer/silver.webp' };
 const zaBustSrc = (avatarId, sprite, trainerId) => (trainerId && trainerId in ZA_BUST) ? ZA_BUST[trainerId]
   : (avatarById(avatarId === 'me' ? profileAvatar() : avatarId || '')?.file || sprite || null);
+// ---- your own 3D trainer's portrait ("Match my trainer" while your trainer is your own look): R3D.avatar.bust renders its head and
+// shoulders on a clear backdrop, kept as STORE 'avatarBust' { key, url } and listed in TRAINER_AVATARS as 'me3d-<the look's hash>',
+// so everything that draws a portrait by id (HUD, cards, busts, lobbies) draws it. Another game knows that id only if it holds the
+// same look (then it is the same face); else it falls back as for any unknown id. A look that changes is shot again once it settles
+const ZA_ME = { id: '', key: '', want: '', since: 0, busy: false };
+function zaMeId(key) { let h = 0; for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0; return 'me3d-' + (h >>> 0).toString(36); }
+function zaMeRegister(rec) {
+  const A = window.TRAINER_AVATARS || (window.TRAINER_AVATARS = []);
+  for (let i = A.length - 1; i >= 0; i--) if (A[i].me) A.splice(i, 1);
+  ZA_ME.id = ZA_ME.key = '';
+  if (rec && typeof rec.url === 'string' && rec.url.startsWith('data:image/') && typeof rec.key === 'string' && rec.key) {
+    ZA_ME.id = zaMeId(rec.key); ZA_ME.key = rec.key;
+    A.push({ id: ZA_ME.id, name: 'Your 3D trainer', file: rec.url, crop: [0, 0, rec.px | 0 || 512], me: true });
+  }
+  AVATAR_MAP = null;   // render.js's lookup rebuilds with it
+}
+zaMeRegister(STORE.get('avatarBust', null));
+// your portrait becomes the bust (when one is shot for the look you wear)
+function zaMeUse() {
+  if (!ZA_ME.id || ProfileScene.cur === ZA_ME.id) return;
+  STORE.set('playerAvatar', ZA_ME.id); ProfileScene.cur = ZA_ME.id;
+}
+// called just before a frame's R3D.avatar.show(L) while "Match my trainer" follows your own look: shoots the bust once the look
+// has held still for 0.4 s and the body wears it (the shot renders off screen, then reads back; show() draws the frame as ever)
+function zaMeTick(L) {
+  if (!L || ZA_ME.busy || !window.R3D || !R3D.avatar || !R3D.avatar.bust) return;
+  const key = R3D.avatar.key(L);
+  if (key === ZA_ME.key) return zaMeUse();
+  const now = zaUiNow();
+  if (ZA_ME.want !== key) { ZA_ME.want = key; ZA_ME.since = now; return; }
+  if (now - ZA_ME.since < 400) return;
+  let p = null; try { p = R3D.avatar.bust(L, 512); } catch (e) { console.warn('[UI] portrait', e); ZA_ME.since = now + 5000; return; }
+  if (!p) return;
+  ZA_ME.busy = true;
+  p.then(c => {
+    if (!c) { ZA_ME.since = zaUiNow() + 2000; return; }
+    const rec = { key, url: c.toDataURL('image/webp', 0.9), px: c.width };
+    STORE.set('avatarBust', rec); zaMeRegister(rec); if (STORE.get('avatarMatch', false) && STORE.get('trainer3d', '') === 'custom') zaMeUse();
+  }, e => { console.warn('[UI] portrait', e); ZA_ME.since = zaUiNow() + 5000; }).finally(() => { ZA_ME.busy = false; });
+}
 // a bust with its bottom-centre at (cx, by), h tall, turned to look toward 'l' | 'r'; false while it loads
 function zaBust(src, cx, by, h, toward = 'l', a = 1) {
   const im = src && img(src); if (!im || !im.naturalWidth) return false;
@@ -6612,6 +6652,7 @@ const TrainerScene = {
   enter() {
     AUDIO.playMusic(MUSIC.menu);
     const mine = this.mine = STORE.get('trainer3d', '');   // read once per visit (M.P0: no storage read per frame); choose() keeps it current
+    this._match = !!STORE.get('avatarMatch', false);       // "Match my trainer": the portrait follows what is chosen here
     this.you = zaYouName();
     Object.assign(this, { look: null, undo: [], msg: '', msgT: -1e9, pose: 0, yaw: 0, zone: 'grid', scroll: 0, okC: null, kp: {}, drag: null });
     // a ready-made pick opens on Presets, at it; otherwise the creator, on the body
@@ -6677,6 +6718,8 @@ const TrainerScene = {
   choose(id) {
     if (id === 'custom') { const L = this.ensure(); if (!L) return; STORE.set('avatar3d', L); }
     STORE.set('trainer3d', id); this.mine = id; zaSfx('primary');
+    // "Match my trainer": a ready-made pick's portrait at once; your own look's bust once it is shot (zaMeTick, in draw())
+    if (this._match && id !== 'custom') zaPickAvatar(ProfileScene, id);
     if (window.R3D && typeof R3D.trainerReact === 'function') R3D.trainerReact('yes');   // the trainer on the turntable nods to the pick
     const t = this.presets().find(x => x.id === id);
     this.say(id === 'custom' ? 'Your own trainer will stand at your side of the arena.' : `${t ? t.name : id} will stand at your side of the arena.`);
@@ -6813,6 +6856,7 @@ const TrainerScene = {
     // M.P0 (visual-menus §5d.1): the 3D hole is clipped to the stage's rounded rect (Stage.frame's clearRect honours the clip), so the
     // corners show the ground, not squares of sky and grass; no frame stroke. While the model streams in: a slab and the spinner, no text
     ctx.save(); zaRR(S.x, S.y, S.w, S.h, sr); ctx.clip();
+    if (!this._flat && L && id === 'custom' && mine === 'custom' && this._match && this.pose === 0 && !this.drag) zaMeTick(L);
     const ok = !this._flat && !!window.R3D && (id === 'custom' ? !!L && R3D.avatar.show(L, S.x, S.y, S.w, S.h, clip, this.yaw) : R3D.trainer(id, S.x, S.y, S.w, S.h, clip));
     ctx.restore();
     // the studio's pastel in 2D while the model loads (with the ring) or while the screen fades or slides (this._flat: 3D can't fade)
@@ -7767,7 +7811,7 @@ function zaBindClear2(dev, id) { const L = zaActIns(id, dev), a = zaActDef(id, d
 // The 3D trainer tab is the creator (TrainerScene), with the same tab bar; Q on its Presets chip (LB on a pad) comes back to Profile.
 // Back leaves the pair for where Profile was opened from. Phones keep their own layouts and the button to the creator
 ProfileScene.zaFramed = true;
-const zaProfileTiles = () => [{ match: true }, ...(window.TRAINER_AVATARS || []).map(a => ({ a }))];
+const zaProfileTiles = () => [{ match: true }, ...(window.TRAINER_AVATARS || []).filter(a => !a.me).map(a => ({ a }))];
 // the 3D trainer shown: your pick in the creator, else the one your portrait names (as the fight picks it), else Red
 function zaProfile3D(sc) {
   if (sc._mine) return sc._mine;
@@ -7815,16 +7859,20 @@ function zaNameEnd(sc, ok) {
   };
   ProfileScene.rename = function () { if (zaC()) return r0.call(this); zaNameEdit(this); };
 }
-// choose grid tile i: a portrait, or "Match my trainer" (your 3D trainer's own portrait, while it has one)
+const zaPickAvatar = (sc, id) => { const i = (window.TRAINER_AVATARS || []).findIndex(a => a.id === id); if (i >= 0) sc.choose(i); };
+// choose grid tile i: a portrait, or "Match my trainer" (your 3D trainer's own portrait: a ready-made one's, or your own look's bust)
 function zaProfilePick(sc, i) {
   const tiles = zaProfileTiles(), t = tiles[i]; if (!t) return;
   sc.st._pickI = i; sc.st._pickT = zaUiNow();
   if (t.match) {
-    const id = zaProfile3D(sc), j = tiles.findIndex(x => x.a && x.a.id === id);
-    if (j < 0) { zaToast('Your 3D trainer has no portrait yet. Pick one here instead.'); zaSfx('deny'); return; }
-    sc.choose(j - 1); STORE.set('avatarMatch', true); sc._match = true; return;
+    const id = zaProfile3D(sc);
+    // your own look: its bust (zaMeTick shoots it on the card's next frames if this look has none yet)
+    if (id === 'custom') { STORE.set('avatarMatch', true); sc._match = true; zaSfx('confirm'); const L = zaProfileLook(sc); if (L && R3D.avatar.key(L) === ZA_ME.key) zaMeUse(); return; }
+    const j = tiles.findIndex(x => x.a && x.a.id === id);
+    if (j < 0) { zaToast('This 3D trainer has no portrait yet. Pick one here instead.'); zaSfx('deny'); return; }
+    zaPickAvatar(sc, tiles[j].a.id); STORE.set('avatarMatch', true); sc._match = true; return;
   }
-  sc.choose(i - 1); STORE.set('avatarMatch', false); sc._match = false;
+  zaPickAvatar(sc, t.a.id); STORE.set('avatarMatch', false); sc._match = false;
 }
 function zaProfileUpdate(sc) {
   const st = sc.st;
@@ -7863,7 +7911,7 @@ function zaProfileDraw(sc) {
   let ok = false;
   if (!flat && window.R3D) {
     ctx.save(); zaRR(cx, cy, cw, ch, r); ctx.clip();
-    try { if (id3 === 'custom') { const L = zaProfileLook(sc); ok = !!L && !!R3D.avatar.show(L, cx, cy, cw, ch, '', 0); } else ok = !!R3D.trainer(id3, cx, cy, cw, ch, ''); }
+    try { if (id3 === 'custom') { const L = zaProfileLook(sc); if (L && sc._match) zaMeTick(L); ok = !!L && !!R3D.avatar.show(L, cx, cy, cw, ch, '', 0); } else ok = !!R3D.trainer(id3, cx, cy, cw, ch, ''); }
     catch (e) { ok = false; if (!sc._3dErr) { sc._3dErr = true; console.warn('[UI] Profile 3D trainer', e); } }
     ctx.restore();
   }
@@ -7924,7 +7972,7 @@ function zaProfileDraw(sc) {
   let ds = sc.editing ? 'Your trainer name. Up to 12 letters. Others see it online.' : `Your trainer name. Others see it online. ${INPUT.usingPad ? 'X' : 'Enter or F2'} edits it.`;
   if (!sc.editing && st.focus === 'grid') {
     const tile = tiles[st.g], a3 = avatarById(zaProfile3D(sc));
-    ds = !tile ? '' : tile.match ? (a3 ? `Use your 3D trainer\u2019s own portrait: ${a3.name}.` : 'Your 3D trainer has no portrait yet.') : `${tile.a.name}. Your portrait in battle, in online lobbies and on team cards.`;
+    ds = !tile ? '' : tile.match ? (zaProfile3D(sc) === 'custom' ? 'Use a portrait of your own 3D trainer. It updates when you change your look.' : a3 ? `Use your 3D trainer\u2019s own portrait: ${a3.name}.` : 'This 3D trainer has no portrait yet.') : `${tile.a.name}. Your portrait in battle, in online lobbies and on team cards.`;
   }
   zaDesc(ds, X(768), Y(754), X(96), X(1440), u, E(0.3, 0.2), E(0.3, 0.26)); ZA.descNow = '';
   // while typing, a click anywhere but the name, Cancel or Done ends the edit (a catcher over the grid and the tabs)
@@ -9890,3 +9938,34 @@ function zaHudFade() {
   addEventListener('unhandledrejection', e => console.warn('[async] unhandled rejection:', e.reason));
 }
 zaSfxInit(); zaPadsWrap();
+
+// ---- Profile's 3D trainer, ready before Profile opens (bug hunt P5: its card stood empty ~1-3 s on the first visit, the studio's
+// first pipelines compiling one by one in the GPU process, then the body). While the main menu is up, its opaque screen hides the
+// 3D canvas: the trainer Profile will show (zaProfile3D, or your own look) is loaded on the studio's turntable, and its frame is
+// drawn once inside R3D.warm so every pipeline compiles side by side meanwhile. Again after a fight (the studio lets its models go)
+// or once the trainer worn changes. Before the menu's own draw, which paints over the studio's hole in the overlay
+const ZA_AHEAD = { key: '', busy: false, t: 0, n: -1 };
+function zaProfileAhead() {
+  const R = window.R3D, now = performance.now();
+  if (!R || !R.warm || !R.trainer || !R.avatar || ZA_AHEAD.busy || zaC()) return;
+  // (not while the menu makes its entrance: from 0.7 s into each visit, then at most every 0.25 s while the body loads)
+  if (ZA_AHEAD.n !== ZA.sceneN) { ZA_AHEAD.n = ZA.sceneN; ZA_AHEAD.t = now + 700; return; }
+  if (now < ZA_AHEAD.t) return;
+  const id = zaProfile3D(ProfileScene);
+  let look = null;
+  if (id === 'custom') { const ix = R.avatar.index(); if (!ix) return; look = R.avatar.resolve(STORE.get('avatar3d', null) || ix.defaultLook); }
+  // what the studio holds for it: a fight's load() lets it go, and then it is fetched again
+  const keyOf = () => id + '|' + (look ? R.avatar.key(look) : '') + '|' + !!(R.stage && (look ? R.stage.ashow : R.stage.tshow));
+  const k = keyOf();
+  if (k === ZA_AHEAD.key) return;
+  if (k !== ZA_AHEAD.want) { ZA_AHEAD.want = k; ZA_AHEAD.tries = 0; }
+  if (++ZA_AHEAD.tries > 40) return;   // (a body that never loads: Profile shows its own fallback)
+  ZA_AHEAD.t = now + 250;
+  let ok = false;
+  try { ZA_AHEAD.busy = true; R.warm(() => { ok = look ? !!R.avatar.show(look, 0, 0, 440, 600, '', 0) : !!R.trainer(id, 0, 0, 440, 600, ''); }).then(() => { if (ok) ZA_AHEAD.key = keyOf(); }, () => {}).finally(() => { ZA_AHEAD.busy = false; }); }
+  catch (e) { ZA_AHEAD.busy = false; ZA_AHEAD.key = keyOf(); console.warn('[UI] profile ahead', e); }
+}
+{
+  const draw0 = MenuScene.draw;
+  MenuScene.draw = function () { if (!this.st.leave) zaProfileAhead(); return draw0.apply(this, arguments); };
+}

@@ -1,6 +1,6 @@
 import {
-  BoxGeometry, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry, Quaternion, Vector3,
-  type BufferGeometry, type Material, type Object3D,
+  BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry, Quaternion, Vector3,
+  type Material, type Object3D,
 } from 'three/webgpu';
 import {
   atan, clamp, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalWorld, positionWorld, sin, smoothstep, texture, time, uv, vec2, vec3,
@@ -107,6 +107,35 @@ export async function buildT02(onProgress?: (f: number) => void): Promise<T02Wor
     root.add(lake);
     const armM = waterM(0.14);
     for (const a of T.arms) { const m = new Mesh(new PlaneGeometry(a.hw * 2 + 0.8, 160).rotateX(-Math.PI / 2), armM); m.position.set(a.x, T.water, T.lakeZ + 79.6); m.receiveShadow = true; m.name = 'sea'; root.add(m); }
+  }
+  {
+    // Glassmere's far shore and the Ringwall behind it (one draw, no shadows): a ring of hills round the lake's north half, its
+    // waterline 190-280 m off the quay (nearest at the sides, past the terrain's edge), wooded slopes rising to a ridge ~450 m out
+    // that the haze turns blue. The lake reads as a lake, not open sea.
+    const NA = 120, NR = 16, A0 = -1.95, A1 = 1.95, cx = 0, cz = T.lakeZ;
+    const pos: number[] = [], idx: number[] = [];
+    const nz = (a: number, s: number) => Math.sin(a * 3.1 + s) * 0.5 + Math.sin(a * 7.3 + s * 2.1) * 0.3 + Math.sin(a * 17.9 + s * 0.7) * 0.2;
+    for (let i = 0; i <= NA; i++) {
+      const a = A0 + ((A1 - A0) * i) / NA, ca = Math.cos(a);
+      const rIn = 192 + 88 * Math.max(0, ca) ** 1.5 + 14 * nz(a, 1);
+      const hill = 22 + 14 * nz(a, 4), ridge = 70 + 40 * nz(a * 0.7, 9);
+      for (let k = 0; k <= NR; k++) {
+        const u = k / NR, r = rIn + u ** 1.25 * 290;
+        const s = (e0: number, e1: number) => { const t = Math.min(1, Math.max(0, (u - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+        const y = T.water - 2.5 + s(0, 0.06) * 3.6 + s(0.04, 0.4) * hill * (0.8 + 0.2 * Math.sin(a * 41 + k)) + s(0.42, 0.95) * ridge;
+        pos.push(cx + Math.sin(a) * r, y, cz - ca * r);
+      }
+    }
+    for (let i = 0; i < NA; i++) for (let k = 0; k < NR; k++) { const p = i * (NR + 1) + k, q = p + NR + 1; idx.push(p, q, p + 1, q, q + 1, p + 1); }
+    const g = new BufferGeometry(); g.setIndex(idx); g.setAttribute('position', new Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+    const farM = new MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, side: DoubleSide });
+    const py = positionWorld.y, wd = mx_fractal_noise_float(vec3(positionWorld.xz.mul(0.045), 3), 3, 2, 0.5).mul(0.5).add(0.5);
+    let col = mix(hex('#3f6e34'), hex('#2c5530'), smoothstep(0.35, 0.65, wd));
+    col = mix(hex('#c9bfa4'), col, smoothstep(-0.6, 1.4, py));   // a pale strand at the waterline
+    col = mix(col, mix(hex('#5f7a4c'), hex('#7d8a6e'), wd), smoothstep(40, 95, py));   // bare tops on the ridge
+    farM.colorNode = col;
+    const shore = new Mesh(g, farM); shore.name = 'far-shore'; shore.castShadow = shore.receiveShadow = false; shore.frustumCulled = false;
+    root.add(shore);
   }
   onProgress?.(0.32);
 

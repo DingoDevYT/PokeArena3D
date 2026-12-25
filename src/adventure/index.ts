@@ -793,8 +793,10 @@ export class Slice {
     J.play('yes', true);
     await this.say('juno', 'So I\u2019m going west, over the Saddle Stone. Win another mark, Pell, and I\u2019ll be waiting there. Then we settle one-nil.');
     this.cam.talk(null);
+    // (south of the grain market, clear of Maud and the stalls: a straight line west cuts through the grain market's posts)
     await this.walkTo(J, 6, 6, 4.2);
-    await this.walkTo(J, -24, 8, 5.5);
+    await this.walkTo(J, -2, 10.5, 4.2);
+    await this.walkTo(J, -24, 10.5, 5.5);
     await this.fadeOut(J, 0.5);
     J.hidden = true;
     this.save();
@@ -807,14 +809,9 @@ export class Slice {
     if (this.flags['beat.' + t.id]) { await this.say(t.who, t.lines.after); return; }
     if (id === 'breck' && !this.flags['beat.t02.staker.dunn']) { await this.say('breck', 'Dunn holds the first stake. Answer that and then we\u2019ll talk.'); return; }
     if (!this.alive()) { await this.say(t.who, 'Your partner can\u2019t stand. Claims keep. Go to the Centre.'); return; }
-    await this.say(t.who, t.lines.say);
-    const r = await this.fight('trainer', { name: `${t.cls} ${t.name}`, who: t.who, team: S.teamOf(t), tier: t.tier, music: MUSIC.trainer, trainer: t });
-    if (r !== 'win') return;
-    this.flags['beat.' + t.id] = true;
-    this.face(t.who);
-    await this.say(t.who, t.lines.lose);
-    if (id === 'breck') await this.claimAnswered();
-    this.save();
+    // (the shared trainer battle: its purse, the beat flag, the save; the Stakers' own fight used to skip the purse)
+    if ((await this.trainerBattle(t)) !== 'win') return;
+    if (id === 'breck') { await this.claimAnswered(); this.save(); }
   }
   /** C02 answered: the stake comes down, and that evening the lanterns float (04 §2.4's reward: the lantern-float scene) */
   private async claimAnswered() {
@@ -834,7 +831,8 @@ export class Slice {
     if (sun) sun.intensity = i0 * 0.35;
     tw?.float(true);
     const s = M.SPOTS['player@quay']; P.at(s.x, s.z, s.yaw); this.feet();
-    this.cam.frame(new Vector3(M.T02.arms[1].x - 9, 6.5, M.T02.lakeZ + 30), new Vector3(M.T02.arms[1].x, -0.6, M.T02.lakeZ + 8));
+    // (over the east arm itself, south of the quay bridge: 9 m west of it the lens sat inside the Market Hall's roof)
+    this.cam.frame(new Vector3(M.T02.arms[1].x, 6.5, M.T02.lakeZ + 40), new Vector3(M.T02.arms[1].x - 1, -0.6, M.T02.lakeZ + 8));
     await sleep(0.4);
     await ui().fade(0, 1.2);
     ui().banner('The Lantern Float', 'Lanternfair \u00B7 Every night, again');

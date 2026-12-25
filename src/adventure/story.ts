@@ -87,7 +87,8 @@ export const CAST: Record<string, CastDef> = {
   corin: { name: 'Picker Corin', short: 'CORIN', preset: 'camper', dye: { hairColour: '#4a3424', top: 'top.chase.05', hat: 'hat.chase.05', bottom: 'bottom.chase.09' } },
   // T02 Lanternfair: Imogen Leat, Warden naturalist (26 Q6), in Warden green; the Centre's keeper and the Mart's clerk; the toll's
   // second Staker (04 §2.4: two a claim) in Breck's orange; two townsfolk at the market
-  imogen: { name: 'Warden Imogen Leat', short: 'IMOGEN', preset: 'juvf', dye: { hairColour: '#c88a3a', top: 'top.chase.16', hat: 'hat.chase.16', bottom: 'bottom.chase.16', bag: null } },
+  // (chase.16 is the kit's ice-blue polo and sky camo: Warden green is the leaf-green polo, its leaf cap and khaki cargo shorts)
+  imogen: { name: 'Warden Imogen Leat', short: 'IMOGEN', preset: 'juvf', dye: { hairColour: '#c88a3a', top: 'top.chase.12', hat: 'hat.chase.12', bottom: 'bottom.chase.12', bag: null } },
   keeper2: { name: 'Centre Keeper', short: 'KEEPER', preset: 'psychic', dye: { hairColour: '#8a5ac8' } },
   clerk2: { name: 'Mart Clerk', short: 'CLERK', preset: 'juvf', dye: { hairColour: '#2a2a30', top: 'top.chase.13', hat: 'hat.chase.13', bottom: 'bottom.chase.06' } },
   dunn: { name: 'Staker Dunn', short: 'DUNN', preset: 'camper', dye: { hairColour: '#2f2a26', top: 'top.elaine.10', bottom: 'bottom.elaine.04' }, plate: 'foeD' },

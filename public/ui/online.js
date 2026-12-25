@@ -1,4 +1,4 @@
-// PokeArena src/online.js, copied by tools/import-ui.mjs with patches: own lobby + peer ids, team picker hint. Edit the original or the patch list, not this file.
+// PokeArena src/online.js, copied by tools/import-ui.mjs with patches: own lobby + peer ids, team picker hint, leave once, leave from the pause. Edit the original or the patch list, not this file.
 // Online play. Matches run peer to peer over WebRTC (PeerJS cloud brokers the handshake; the join code is the peer id).
 // The lobby browser is a retained-message topic on a public MQTT broker. No accounts, no servers of ours. See docs/ONLINE.md.
 // Two data channels per match: 'ctl' (reliable, ordered) for presses, team data, effects and match flow; 'fast' (unordered)
@@ -57,7 +57,8 @@ const joinLink = code => location.origin + location.pathname + '?join=' + code;
 // ---------- connection lifecycle ----------
 function netLeave(msg = '') {
   NETSYNC.end();
-  for (const k of ['conn', 'fast', 'peer']) { try { NET[k] && (k === 'peer' ? NET[k].destroy() : NET[k].close()); } catch {} NET[k] = null; }
+  // each link is let go of before it is closed: a conn fires its 'close' handler at once, and that must not see it as ours and leave again
+  for (const k of ['conn', 'fast', 'peer']) { const o = NET[k]; NET[k] = null; try { o && (k === 'peer' ? o.destroy() : o.close()); } catch {} }
   lobbyStop(true);
   NET.role = ''; NET.cfg = null; NET.guestReady = false; NET.peerLoad = 0; OnlineScene.msg = msg;
   B = null;
@@ -434,6 +435,7 @@ function onlineBattleUpdate(sc, dt) {
   if (INPUT.hit('START') && !B.over && !(sc.guard > 0)) { sc.guard = 0.5; if (!B.paused) netPause(); else if (B.pausedBy === mi) netResume(); }
   if (B.paused) {
     const items = sc.pauseItems(); sc.pause.sel = clamp(sc.pause.sel, 0, items.length - 1); runMenu(sc.pause, items, dt);
+    if (!NET.role || !B) return; // Leave match: netLeave already ended the match and opened the Online screen
     if (backHit() && B.pausedBy === mi && !(sc.guard > 0)) { sc.guard = 0.5; netResume(); }
   }
   if (guest) {

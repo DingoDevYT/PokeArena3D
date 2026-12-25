@@ -698,7 +698,7 @@ function zaRow(x, y, w, h, it, on, u) {
   const geo = {}, kind = zaRowKind(it);
   { const P = ZA.px, x1 = P(x + w), y1 = P(y + h); x = P(x); y = P(y); w = x1 - x; h = y1 - y; }   // crisp at rest (premium C1)
   if (kind === 'armed') {
-    const ag = zaUiNow() - (it.armT || -1e9), sh =ZA.calm || ag > 160 ? 0 : Math.sin(ag / 160 * 4 * Math.PI) * 3 * u;
+    const ag = zaUiNow() - (it.armT || -1e9), sh = ZA.calm || ag > 160 ? 0 : Math.sin(ag / 160 * 4 * Math.PI) * 3 * u * zaShakeK();
     ctx.save(); ctx.translate(sh, 0); zaSlabPath(x, y, w, h, u); ctx.fillStyle = ZA.foe; ctx.fill();
     const cy = y + h / 2, fs = Math.min(24 * u, h * 0.5), gl = INPUT.usingPad ? 'xbox_a' : 'key_enter', gh = 28 * u;
     ctx.font = ZA.fB(fs); ctx.letterSpacing = '0px'; ctx.textBaseline = 'middle'; ctx.textAlign = 'right'; ctx.fillStyle = '#fff';
@@ -747,7 +747,7 @@ function zaPrimaryBar(x, y, w, h, label, o = {}) {
   { const P = ZA.px, x1 = P(x + w), y1 = P(y + h); x = P(x); y = P(y); w = x1 - x; h = y1 - y; }   // crisp at rest (premium C1)
   const u = o.u || zaFrame().u, gl = o.glyph || (INPUT.usingPad ? 'xbox_a' : 'key_enter'), cy = y + h / 2, gh = Math.min(34 * u, h * 0.56);
   zaRR(x, y, w, h, 4 * u); ctx.fillStyle = ZA.accent; ctx.fill();
-  if (o.flash > 0) { ctx.save(); ctx.globalAlpha *= 0.9 * o.flash; ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
+  if (o.flash > 0 && zaFlashK()) { ctx.save(); ctx.globalAlpha *= 0.9 * o.flash * zaFlashK(); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }   // Screen flashes: Off drops it
   // the confirm glyph presses like a key cap for the 110 ms between the press and the act (premium D2): the flash's first 110 of 160 ms
   icon(gl, x + 24 * u, cy, gh, 'left', o.pressed ?? o.flash > 0.31);
   const dx = x + 24 * u + iconW(gl, gh) + 18 * u; ctx.fillStyle = 'rgba(6,32,57,0.3)'; ctx.fillRect(dx, y + h * 0.22, 1.5 * u, h * 0.56);
@@ -1809,7 +1809,7 @@ MenuScene.draw = function () {
 // in the body face 18u ink with its sub-line after it at 70%, ellipsized to the bar. flash: the press flash 0..1
 function zaNewsBar(x, y, w, h, gl, label, sub, flash, u) {
   zaRR(x, y, w, h, 4 * u); ctx.fillStyle = ZA.accent; ctx.fill();
-  if (flash > 0) { ctx.save(); ctx.globalAlpha *= 0.9 * flash; ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
+  if (flash > 0 && zaFlashK()) { ctx.save(); ctx.globalAlpha *= 0.9 * flash * zaFlashK(); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
   const cy = y + h / 2, gh = 26 * u, gx = x + 10 * u, gw = iconW(gl, gh); icon(gl, gx, cy, gh, 'left');
   const dx = gx + gw + 10 * u; ctx.fillStyle = 'rgba(6,32,57,0.3)'; ctx.fillRect(dx, y + h * 0.22, 1.5 * u, h * 0.56);
   ctx.save(); ctx.font = ZA.fB(18 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = ZA.ink;
@@ -2598,7 +2598,7 @@ function zaMatchup(cfg, sc, S0) {
     if (c && vk > 0) {
       const s = calm ? 1 : 1.5 - 0.5 * ZA.eBack(land, 1.4), dx = -c.w / 2 + 2.4 * u, dy = 0.36 * 120 * u - c.base;
       ctx.save(); ctx.globalAlpha *= vk; ctx.translate(X(768), Y(300)); ctx.scale(s, s); ctx.drawImage(c, dx, dy, c.w, c.h);
-      const fl = calm || vt < 0.22 ? 0 : 0.6 * (1 - ZA.c01((vt - 0.22) / 0.3)), gl = calm ? 0 : 0.25 * ZA.breathe(T, 1.8), ga = Math.max(fl, gl);
+      const fl = calm || vt < 0.22 ? 0 : 0.6 * zaFlashK() * (1 - ZA.c01((vt - 0.22) / 0.3)), gl = calm ? 0 : 0.25 * ZA.breathe(T, 1.8), ga = Math.max(fl, gl);
       if (ga > 0.01) { ctx.globalAlpha *= ga; ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(c, dx, dy, c.w, c.h); }
       ctx.restore();
     }
@@ -2608,7 +2608,7 @@ function zaMatchup(cfg, sc, S0) {
     const aa = E(0.45, 0.2), rise = calm ? 0 : (1 - E(0.45, 0.3)) * 8 * u, pw = 76 * u, px = X(768) - pw / 2, py = Y(381);
     ctx.save(); ctx.beginPath(); ctx.rect(px - 2, py - 2, (pw + 4) * aa, 22 * u + 4); ctx.clip();
     zaPennant(px, py, pw, 22 * u, ZA.mint, 'ARENA', { u, fs: 12 * u, track: 0.125 });
-    const fl = S0.landT != null && !calm ? 1 - ZA.c01((now - S0.landT) / 160) : 0;
+    const fl = S0.landT != null && !calm ? (1 - ZA.c01((now - S0.landT) / 160)) * zaFlashK() : 0;
     if (fl > 0) { ctx.save(); ctx.globalAlpha *= fl; zaPennant(px, py, pw, 22 * u, '#fff', ''); ctx.restore(); }
     ctx.restore();
     ctx.save(); ctx.globalAlpha *= E(0.45, 0.3); ctx.translate(0, rise); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
@@ -2795,7 +2795,7 @@ drawHUD = function () {
   let myBar = null;
   if (ZH.chK > 0.004) {
     ctx.save(); ctx.globalAlpha *= ZH.chK;
-    const Hc = touch ? { u: 0.62 * kT, L: x => x * 0.62 * kT, B: y => VH - y * 0.62 * kT } : H;
+    const kc = 0.62 * kT * (ZA.hudK || 1), Hc = touch ? { u: kc, L: x => x * kc, B: y => VH - y * kc } : H;   // HUD size scales the phone card too (touch.js's DOM buttons keep theirs)
     myBar = zaHudCard(me, m, Hc, now, dt, touch, tE);
     zaParty(me, Hc, now, pad, touch, tE);
     if (!touch) { zaMoves(me, m, H, pad, now, tE, cdN); zaUtility(me, m, H, pad, now, tE); }
@@ -2807,7 +2807,7 @@ drawHUD = function () {
   window.ZA_MOVES = touch && chW ? { t: pnow, me: mi0, list: m.moves.map((mv, i) => ({ name: mv.name, type: zaTypeKey(mv.type) || 'normal', col: TYPE_COLOR[mv.type] || '#888', cd: m.cds[i], max: cooldownFor(mv, m), ready: canUse(me, i), locked: me.choice >= 0 && me.choice !== i })) } : null;
   zaBannerDraw(Y);
   // the numbers you take, at your card's bar: 0.85x the foe's (§4c.8)
-  if (myBar) { ctx.save(); ctx.globalAlpha *= ZH.chK; zaNumDraw(zaNumPlan(mi0, myBar.r, null, myBar.cy, touch ? 0.6 * kT : Math.max(0.55, 0.85 * u), myBar.low)); ctx.restore(); }
+  if (myBar) { ctx.save(); ctx.globalAlpha *= ZH.chK; zaNumDraw(zaNumPlan(mi0, myBar.r, null, myBar.cy, touch ? 0.6 * kT * (ZA.hudK || 1) : Math.max(0.55, 0.85 * u), myBar.low)); ctx.restore(); }
   // ---- the first fights' two chips, and the controls card while H / F1 / View is held (flow R4) ----
   if (!touch) { zaFightChips(H, pad, cdN, now, Pr); zaCtlHold(now); }
   if (perf) { performance.mark('zaHUD1'); performance.measure('drawHUD', 'zaHUD0', 'zaHUD1'); }
@@ -2906,6 +2906,10 @@ function zaClashMeter(H, mi, now) {
   ctx.lineWidth = Math.max(1, u); ctx.strokeStyle = 'rgba(1,14,34,0.55)'; ctx.strokeRect(x0, cy - bh / 2, w, bh);
   zaDiamond(sx, cy, 11 * u); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 1.5 * u; ctx.strokeStyle = 'rgba(1,14,34,0.6)'; ctx.stroke();
   zaTypeBadge(ZH.clT[0], x0 - 26 * u, cy, 30 * u); zaTypeBadge(ZH.clT[1], x0 + w + 26 * u, cy, 30 * u);
+  if (ZA.cvd) {   // Colour assist: the halves say whose they are, not only by colour (28 §7)
+    ctx.save(); ctx.font = ZA.fD(11 * u); ctx.letterSpacing = 2.2 * u + 'px'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.textAlign = 'left'; ctx.fillText('YOU', x0 + 2 * u, H.T(50)); ctx.textAlign = 'right'; ctx.fillText('FOE', x0 + w, H.T(50)); ctx.restore(); ctx.letterSpacing = '0px';
+  }
   ctx.restore(); zaQA(x0, cy - bh / 2, w, bh, 'clash');
 }
 // ---- the first fights' two chips (flow R4; PLAN UI-13 item 7). For the player's first 3 fights (STORE 'fights', counted by Loading),
@@ -2923,7 +2927,8 @@ function zaFightChips(H, pad, cdN, now, Pr) {
     icon(gl, x0 + 10 * u, y, gh, 'left'); zaHudText(verb, x0 + 18 * u + gw, y, 17 * u); zaQA(x0, y - h / 2, w, h, verb);
   };
   ctx.save(); ctx.globalAlpha *= a;
-  if (!ZH.lockSeen && !window.ZA_LOCK && !Pr) chip(pad ? 'xbox_r3' : 'key_tab', 'Lock on', VW / 2, VH / 2 + 64 * u, 'center');
+  const lg = zaActGlyphs('lock', pad ? 'pad' : 'kb')[0];   // the lock-on input as bound (Controls)
+  if (!ZH.lockSeen && !window.ZA_LOCK && !Pr && lg) chip(lg, 'Lock on', VW / 2, VH / 2 + 64 * u, 'center');
   const tw = zaClockStrip(zaClockStr(B.time), 30 * u); chip(pad ? 'xbox_start' : 'key_esc', 'Pause', H.R(48) - (tw.w - 2 * tw.pad) - 48 * u, H.T(52), 'right');
   ctx.restore();
 }
@@ -2934,7 +2939,7 @@ function zaFightChips(H, pad, cdN, now, Pr) {
 ZA.ctlHold = true;
 addEventListener('keydown', e => { if (e.code === 'F1' && typeof SCENE !== 'undefined' && SCENE && SCENE.battle) e.preventDefault(); });
 function zaCtlHold(now) {
-  const held = !B.paused && !B.over && !B.choose && !!(KEYS.KeyH || KEYS.F1 || (INPUT.cur && INPUT.cur.BACK));
+  const held = !B.paused && !B.over && !B.choose && !!(KEYS.F1 || zaActHeld('help'));   // F1 always; H and View as bound (Controls)
   const dt = Math.min(0.1, zaDt()); ZH.ctlK = held ? Math.min(1, ZH.ctlK + dt / 0.12) : Math.max(0, ZH.ctlK - dt / 0.12);
   if (ZH.ctlK <= 0) return;
   const F = zaFrame(), u = F.u, pad = INPUT.usingPad, rows = zaControlRows(pad ? 'pad' : 'kb'), w = 860 * u, x = VW / 2 - w / 2, y = F.Y(128) + (ZA.calm ? 0 : (1 - ZA.ease(ZH.ctlK)) * 12 * u);
@@ -2947,7 +2952,7 @@ function zaCtlHold(now) {
   ctx.save(); ctx.letterSpacing = '0px'; ctx.textBaseline = 'middle';
   ZI.draw(ctx, 'ph-keyboard', x + 30 * u, y + sh / 2, 24 * u, ZA.inkL);
   ctx.font = ZA.fB(22 * u); ctx.textAlign = 'left'; ctx.fillStyle = ZA.inkL; ctx.fillText('Controls', x + 52 * u, y + sh / 2 + u);
-  ctx.font = ZA.fBR(16 * u); ctx.textAlign = 'right'; ctx.globalAlpha *= 0.65; ctx.fillText(pad ? 'Let go of View to close. The fight keeps going.' : 'Let go of H to close. The fight keeps going.', x + w - 24 * u, y + sh / 2 + u);
+  ctx.font = ZA.fBR(16 * u); ctx.textAlign = 'right'; ctx.globalAlpha *= 0.65; ctx.fillText(`Let go of ${zaActName('help', pad ? 'pad' : 'kb') || (pad ? 'View' : 'F1')} to close. The fight keeps going.`, x + w - 24 * u, y + sh / 2 + u);
   ctx.restore();
   cols.forEach((L, ci) => {
     const cx = x + pd + ci * (cw + pd); let yy = y + sh + 18 * u, s = '';
@@ -3078,7 +3083,9 @@ function zaHpBar(x, y, w, h, hp, fw, fh, u) {
   if (hp.chunk > fr) { ctx.fillStyle = ZA.chunk; ctx.fillRect(x + P(w * fr), y, P(w * (hp.chunk - fr)) + 1, h + fh); }
   if (hp.up < fr) { ctx.fillStyle = ZA.heal; ctx.fillRect(x + P(w * hp.up), y, P(w * (fr - hp.up)), h + fh); }
   ctx.fillStyle = zaHpCol(fr); ctx.fillRect(x, y, P(w * lo), h + fh);
-  if (hp.flash > 0) { ctx.globalAlpha *= hp.flash; ctx.fillStyle = '#fff'; ctx.fillRect(x, y, P(w * fr), h + fh); }
+  // Colour assist (cvd): notches at 50% and 20%, where the bar's colour changes, so the band reads by length too (28 §7)
+  if (ZA.cvd && w > 24) { ctx.fillStyle = 'rgba(1,14,34,0.8)'; for (const f of [0.5, 0.2]) ctx.fillRect(x + P(w * f) - Math.max(1, u), y, Math.max(1.5, 2 * u), h + fh); }
+  if (hp.flash > 0 && zaFlashK()) { ctx.globalAlpha *= hp.flash * zaFlashK(); ctx.fillStyle = '#fff'; ctx.fillRect(x, y, P(w * fr), h + fh); }
   ctx.restore();
   zaHpPath(x, y, w, h, fw, fh); ctx.lineWidth = Math.max(1, u); ctx.strokeStyle = 'rgba(1,14,34,0.55)'; ctx.stroke();
 }
@@ -3139,7 +3146,7 @@ function zaHudCard(me, m, H, now, dt, touch, tE) {
   const fr = clamp(m.hp / m.maxHp, 0, 1), hp = me._zaHp = zaHpFollow(me._zaHp && me._zaHp.mon === m ? me._zaHp : { mon: m }, fr, dt, now, me.idx);
   // entrance: x −24u → 0 with alpha over 320 ms; a hit of 8% or more shakes the card ±4u (18 Hz, damped over 60 ms) for 180 ms
   const e = ZA.calm ? ZA.c01(tE / 0.12) : ZA.ease(tE / 0.32), ht = (now - hp.hitT) / 1000;
-  const shake = !ZA.calm && ht >= 0 && ht < 0.18 ? 4 * u * Math.sin(ht * 18 * 2 * Math.PI) * Math.exp(-ht / 0.06) : 0;
+  const shake = !ZA.calm && ht >= 0 && ht < 0.18 ? 4 * u * zaShakeK() * Math.sin(ht * 18 * 2 * Math.PI) * Math.exp(-ht / 0.06) : 0;   // Screen shake scales it (0: still)
   const dx = (ZA.calm ? 0 : (1 - e) * -24 * u) + shake;
   ctx.save(); ctx.globalAlpha = A0 * e; ctx.translate(dx, 0);
   // one label scrim under the name, the bar and its numbers (y 671-735), x 158 to past the longer of name and bar; its feather stops
@@ -3234,7 +3241,7 @@ function zaParty(me, H, now, pad, touch, tE) {
       ctx.fillStyle = ZA.hpTrack; ctx.fillRect(x, ly, q, lh);
       if (tm.fainted) { ctx.fillStyle = ZA.stDn; ctx.fillRect(x, ly, Math.max(1, u), lh); }
       else { ctx.fillStyle = zaHpCol(hk); ctx.fillRect(x, ly, ZA.px(q * hk), lh); }
-      if (!pad && !touch) { ctx.save(); ctx.globalAlpha *= 0.85; zaHudText(String(i + 1), x + 6 * u, y + 9 * u, 13 * u, '#fff', 'left'); ctx.restore(); }
+      if (!pad && !touch) { const kl = zaActLabel('s' + (i + 1)); if (kl) { ctx.save(); ctx.globalAlpha *= 0.85; zaHudText(kl, x + 6 * u, y + 9 * u, 13 * u, '#fff', 'left'); ctx.restore(); } }   // its swap key as bound
     }
     ctx.restore();
     // touch (touch.js): tap a party tile to swap to it, as the 1-6 keys do (a finger-sized target round the small tile)
@@ -3249,14 +3256,14 @@ function zaParty(me, H, now, pad, touch, tE) {
   }
   if (pad && !touch) {   // the carets mean "hold RB to swap" on a pad
     const cy = H.B(74); ZI.draw(ctx, 'ph-caret-left', H.L(30), cy, 16 * u, ZA.caret); ZI.draw(ctx, 'ph-caret-right', H.L(48) + (n - 1) * step + q + 18 * u, cy, 16 * u, ZA.caret);
-    icon('xbox_rb', H.L(48) + (n - 1) * step + q + 30 * u, cy, 20 * u, 'left');
+    const wg = zaActGlyphs('wheel', 'pad')[0]; if (wg) icon(wg, H.L(48) + (n - 1) * step + q + 30 * u, cy, 20 * u, 'left');
   }
   // §4c.3 free swap (U-turn, Volt Switch): a strip slab on the 596-626 band holding the key and "Switch out", a mint line draining with it
   if (fs && !touch) {
-    const h = 30 * u, x = H.L(48), yy = H.B(268), gl = pad ? 'xbox_rb' : null, ka = ZA.calm ? 1 : 0.8 + 0.2 * ZA.breathe(now / 1000, 1.6);
-    const kw = gl ? iconW(gl, 22 * u) : Math.max(22 * u * 1.2, zaTW('1-6', 22 * u * 0.4) + 11 * u), tw = zaTW('Switch out', 18 * u), w = 10 * u + kw + 8 * u + tw + 12 * u;
+    const h = 30 * u, x = H.L(48), yy = H.B(268), gl = pad ? zaActGlyphs('wheel', 'pad')[0] || null : null, ka = ZA.calm ? 1 : 0.8 + 0.2 * ZA.breathe(now / 1000, 1.6), sw = zaSwapWord();
+    const kw = gl ? iconW(gl, 22 * u) : Math.max(22 * u * 1.2, zaTW(sw, 22 * u * 0.4) + 11 * u), tw = zaTW('Switch out', 18 * u), w = 10 * u + kw + 8 * u + tw + 12 * u;
     ctx.save(); ctx.globalAlpha *= ka; zaRR(x, yy, w, h, 4 * u); ctx.fillStyle = ZA.strip; ctx.fill();
-    if (gl) icon(gl, x + 10 * u, yy + h / 2, 22 * u, 'left'); else zaWordCap('1-6', x + 10 * u + kw / 2, yy + h / 2, 22 * u);
+    if (gl) icon(gl, x + 10 * u, yy + h / 2, 22 * u, 'left'); else zaWordCap(sw, x + 10 * u + kw / 2, yy + h / 2, 22 * u);
     zaHudText('Switch out', x + 18 * u + kw, yy + h / 2, 18 * u);
     ctx.fillStyle = ZA.mint; ctx.fillRect(x, yy + h - 2 * u, w * clamp(me.freeSwap / 2.5, 0, 1), 2 * u);
     ctx.restore(); zaQA(x, yy, w, h, 'Switch out');
@@ -3366,9 +3373,9 @@ function zaUtility(me, m, H, pad, now, tE) {
   const e = ZA.calm ? ZA.c01((tE - 0.24) / 0.12) : ZA.ease((tE - 0.24) / 0.22), cyK = H.B(48);   // 24u caps (readable letters), bottoms on 828
   ctx.save(); ctx.globalAlpha = A0 * e;
   zaRingG(H.R(74), H.B(92), 26 * u, dOk ? 1 : 1 - clamp(me.dodgeCd / mx.dodge, 0, 1), dOk, 'gi-dodging', now - st.dT, e, u);
-  zaRingCap(pad ? 'xbox_lb' : 'key_space', null, H.R(74), cyK, u);
+  zaRingCap(zaActGlyphs('dodge', pad ? 'pad' : 'kb')[0], null, H.R(74), cyK, u);   // the caps as bound (Controls)
   zaRingG(H.R(138), H.B(88), 22 * u, me.freeSwap > 0 ? 1 : 1 - clamp(me.swapCd / mx.swap, 0, 1), swOk, 'gi-cycle', now - st.sT, e, u);
-  zaRingCap(pad ? 'xbox_rb' : null, '1-6', H.R(138), cyK, u);
+  zaRingCap(pad ? zaActGlyphs('wheel', 'pad')[0] : null, zaSwapWord(), H.R(138), cyK, u);
   // H.P3's MEGA ring (§4c.5, VISUAL-PLAN §1.5): the real Mega symbol over four pink segments whose 8u glow breathes 0.7 ↔ 1 over 1.4 s
   // (the glow only: the segments stay solid; the ring waits for input, so it may idle). It scales in with the other rings and, when it
   // turns up mid-fight (a send-out that holds its stone), pops in 0.8 → 1 with a white flash like a ring coming ready
@@ -3384,9 +3391,9 @@ function zaUtility(me, m, H, pad, now, tE) {
     for (let k = 0; k < 4; k++) { const a0 = -Math.PI / 2 + k * Math.PI / 2 + Math.PI / 60, rr = r - 4 * u; ctx.moveTo(rr * Math.cos(a0), rr * Math.sin(a0)); ctx.arc(0, 0, rr, a0, a0 + Math.PI / 2 - Math.PI / 30); }
     ctx.stroke(); ctx.restore();
     const im = img(_zaMegaIm); if (im && im.naturalWidth) { const h = 30 * u, w = h * im.naturalWidth / im.naturalHeight; ctx.drawImage(im, -w / 2, -h / 2, w, h); }
-    if (!ZA.calm && since >= 0 && since < 250) { ctx.globalAlpha *= 0.7 * (1 - since / 250); ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.283); ctx.fillStyle = '#fff'; ctx.fill(); }
+    if (!ZA.calm && since >= 0 && since < 250 && zaFlashK()) { ctx.globalAlpha *= 0.7 * zaFlashK() * (1 - since / 250); ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.283); ctx.fillStyle = '#fff'; ctx.fill(); }
     ctx.restore();
-    ctx.save(); ctx.globalAlpha *= ap; zaRingCap(pad ? 'xbox_lt' : 'key_f', null, x, cyK, u); ctx.restore();
+    ctx.save(); ctx.globalAlpha *= ap; zaRingCap(zaActGlyphs('mega', pad ? 'pad' : 'kb')[0], null, x, cyK, u); ctx.restore();
   }
   ctx.restore();
 }
@@ -3397,7 +3404,7 @@ function zaRingG(x, y, r, frac, ok, glyph, since, e, u) {
   ctx.lineWidth = 4 * u; ctx.beginPath(); ctx.arc(0, 0, r - 4 * u, 0, 6.283); ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.stroke();
   if (frac > 0) { ctx.beginPath(); ctx.arc(0, 0, r - 4 * u, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(frac, 0, 1)); ctx.strokeStyle = ok ? '#fff' : ZA.accent; ctx.stroke(); }
   ZI.draw(ctx, glyph, 0, 0, r * 1.1, '#fff', ok ? 1 : 0.55);
-  if (!ZA.calm && since >= 0 && since < 250) { ctx.globalAlpha *= 0.7 * (1 - since / 250); ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.283); ctx.fillStyle = '#fff'; ctx.fill(); }
+  if (!ZA.calm && since >= 0 && since < 250 && zaFlashK()) { ctx.globalAlpha *= 0.7 * zaFlashK() * (1 - since / 250); ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.283); ctx.fillStyle = '#fff'; ctx.fill(); }
   ctx.restore();
 }
 function zaRingCap(gl, word, x, cy, u) { const h = 24 * u; if (gl) icon(gl, x, cy, h); else if (word) zaWordCap(word, x, cy, h, !!INPUT.cur.S1 || !!INPUT.cur.S2 || !!INPUT.cur.S3 || !!INPUT.cur.S4 || !!INPUT.cur.S5 || !!INPUT.cur.S6); }
@@ -3670,8 +3677,18 @@ function zaNumDraw(P) {
     zaHudText(o.st.txt, 0, 0, px, col, al);
     const tc = kind === 'superEff' && zaHudDeep(ZLOG.se[P.si]);   // a super-effective hit is underlined in its move's type colour
     if (tc) { ctx.fillStyle = tc; ctx.fillRect(P.flip ? -o.w : 0, px * 0.5, o.w, Math.max(1.5, 2 * P.u)); }
+    if (ZA.cvd && (kind === 'superEff' || kind === 'crit' || kind === 'weak')) zaNumMark(kind, P.flip ? -o.w - px * 0.45 : o.w + px * 0.45, px, col);
     ctx.restore();
   }
+}
+// Colour assist (28 §7): a number's kind by shape as well as colour, just past it: ▲▲ super effective, ✦ a critical hit, ▼ not very effective
+function zaNumMark(kind, x, px, col) {
+  const s = px * 0.3; ctx.save(); ctx.fillStyle = col; ctx.strokeStyle = ZA.shade; ctx.lineWidth = Math.max(1, px * 0.06); ctx.lineJoin = 'round';
+  const tri = (cx, cy, up) => { ctx.beginPath(); ctx.moveTo(cx - s, cy + (up ? s * 0.6 : -s * 0.6)); ctx.lineTo(cx + s, cy + (up ? s * 0.6 : -s * 0.6)); ctx.lineTo(cx, cy + (up ? -s * 0.8 : s * 0.8)); ctx.closePath(); ctx.stroke(); ctx.fill(); };
+  if (kind === 'superEff') { tri(x, -s * 0.75, true); tri(x, s * 0.75, true); }
+  else if (kind === 'weak') tri(x, 0, false);
+  else { ctx.beginPath(); for (let k = 0; k < 8; k++) { const r = k % 2 ? s * 0.42 : s * 1.15, a = k * Math.PI / 4 - Math.PI / 2; ctx.lineTo(x + Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.stroke(); ctx.fill(); }
+  ctx.restore();
 }
 // the title's demo bout (no HUD): numbers only, small, at the heads; no words over the attract (VISUAL-PLAN §4.2 Title)
 function zaDemoFloats() {
@@ -3856,7 +3873,9 @@ function zaLogDraw(now, A, Bx, Cx) {
   // where the stack goes
   const sh = rh + Math.max(0, n - 1) * pitch, x0 = VW - w, g = C ? 6 : 8 * u, X = _zaLogX;
   X.length = 0; if (A && A.x + A.w > x0 - g) X.push(A); if (Bx && Bx.x + Bx.w > x0 - g) X.push(Bx); if (Cx && Cx.x + Cx.w > x0 - g) X.push(Cx);
-  const lo = C ? Math.max(70, (ZH.fieldB || 0) + 8) : H.T(140), hi = C ? VH - 132 * clamp(VH / 360, 1, 1.4) : H.T(590), home = C ? lo + rh + pitch : H.T(456);
+  // home and the lowest foot also hold from the bottom (408u, 274u: the palette's labels are bottom-anchored), so a larger HUD size
+  // lifts the stack with the palette instead of sliding it onto it; at 100% the two agree on every 16:9-or-wider window
+  const lo = C ? Math.max(70, (ZH.fieldB || 0) + 8) : H.T(140), hi = C ? VH - 132 * clamp(VH / 360, 1, 1.4) : Math.min(H.T(590), H.B(274)), home = C ? lo + rh + pitch : Math.min(H.T(456), H.B(408));
   let yb = ZLOG.yb ?? home, stuck = false;
   const homeOk = zaLogFits(home, sh, lo, hi, g, X);
   if (!homeOk) ZLOG.blockT = now;
@@ -4086,7 +4105,7 @@ function zaCnDraw(sd, sel, now, xt, left) {
     ctx.fillStyle = m.fainted ? 'rgba(255,255,255,0.45)' : '#fff'; ctx.fillText(zaFit(zaPk(zaName(m.sp)), cw - 16 * U), cw / 2, 141 * U); ctx.restore();
     const ty = typesOf(m), dd = 20 * U; ty.forEach((t, k) => zaTypeBadge(t, cw / 2 + (k - (ty.length - 1) / 2) * (dd + 4 * U), 166 * U, dd));
     const fr = m.fainted ? 0 : clamp(m.hp / m.maxHp, 0, 1); zaHpBar(cw / 2 - 56 * U, 181 * U, 112 * U, 8 * U, { fr, chunk: fr, up: fr, flash: 0 }, 0, 0, U);
-    if (chosen && xs < 0.08) { ctx.save(); ctx.globalAlpha *= 0.85 * (1 - xs / 0.08); zaRR(0, 0, cw, ch, 14 * U); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
+    if (chosen && xs < 0.08 && zaFlashK()) { ctx.save(); ctx.globalAlpha *= 0.85 * zaFlashK() * (1 - xs / 0.08); zaRR(0, 0, cw, ch, 14 * U); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
     ctx.restore();
   }
   // ---- the cursor, travelling between cards
@@ -4113,7 +4132,7 @@ function zaCnDraw(sd, sel, now, xt, left) {
     const E2 = zaEdges(), u = E2.u, pad = INPUT.usingPad, bl = ZA.backL; ZA.backL = null;
     ctx.save(); ctx.globalAlpha *= E(0.3, 0.2);
     zaPrompts(pad ? [[['xbox_dpad'], 'Choose'], [['xbox_a'], 'Send out']]
-      : [[['key_left', 'key_right'], 'Choose'], [['key_enter'], 'Send out'], [['key_1', 'key_2', 'key_3', 'key_4', 'key_5', 'key_6'], 'Quick pick']], E2.R - 48 * u, E2.B - 34 * u, u);
+      : [[['key_left', 'key_right'], 'Choose'], [['key_enter'], 'Send out'], [[1, 2, 3, 4, 5, 6].map(k => zaActGlyphs('s' + k, 'kb')[0]).filter(Boolean), 'Quick pick']], E2.R - 48 * u, E2.B - 34 * u, u);
     ctx.restore(); ZA.backL = bl;
   }
 }
@@ -4183,7 +4202,7 @@ function zaFoeTitle() {
   const tr = zaFoeTrainer(f.name, f.trainerSprite); return zaPk(tr ? `${tr.title} ${tr.name}` : f.name);
 }
 // flow R1's gate: nothing held over from the fight may act on a menu (the move buttons are menu buttons in core.js)
-const zaFightInputsUp = () => !(KEYS.KeyW || KEYS.KeyA || KEYS.KeyS || KEYS.KeyD || KEYS.Space || KEYS.ShiftLeft || KEYS.Enter || MOUSE.down || MOUSE.downR ||
+const zaFightInputsUp = () => !(KEYS.KeyW || KEYS.KeyA || KEYS.KeyS || KEYS.KeyD || KEYS.Space || KEYS.ShiftLeft || KEYS.Enter || MOUSE.down || MOUSE.downR || zaFightBoundHeld() ||
   ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT'].some(k => INPUT.held(k)) || Math.hypot(INPUT.mx || 0, INPUT.my || 0) > 0.3);
 // navy scrims over the fight (§2.2.5). pause: even + left-weighted + bottom; results: left, right and bottom only, so the winner stays clear
 function zaScrim(kind, a) {
@@ -4258,13 +4277,16 @@ const ZP_Y = [120, 200, 264, 344, 408, 472];   // three groups: play on · optio
 // the offline list (flow R6) with its own arm logic; online keeps ui.js's (Resume for whoever paused, Leave match). Items carry their own
 // desc (§5 O12), so the menu's and Settings' lines for "Settings" and "Controls" stay theirs
 function zaPauseItems(sc, pi0, cfg) {
-  if (NET.role) return pi0.call(sc).map(it => Object.assign(it, { desc: it.label === 'Resume' ? 'Back to the battle.' : 'Leave the match. Your opponent goes back to the lobby.' }));
   const p = sc.pause, ask = (i, label, q, verb, desc, fn) => ({ label, ask: q, verb, desc, warn: true, kind: p.arm === i && p.sel === i ? 'armed' : undefined, armT: p.armT,
     act: () => { if (p.arm === i) { p.arm = -1; fn(); } else { p.arm = i; p.armT = zaUiNow(); zaSfx('deny'); zaHaptic('arm'); } } });
+  // online: Leave match arms first, as Restart and the quits do ("Press Enter again to leave. Esc cancels."; zaBattleUpdate disarms)
+  if (NET.role) return pi0.call(sc).map((it, i) => it.label === 'Leave match'
+    ? ask(i, 'Leave match', 'Leave this match?', 'leave', 'Leave the match. Your opponent goes back to the lobby.', () => it.act())
+    : Object.assign(it, { desc: 'Back to the battle.' }));
   return [
     { label: 'Resume', desc: 'Back to the battle.', act: () => { B.paused = false; } },
     { label: 'Settings', open: true, desc: 'Camera and sound, without leaving the fight.', act: () => zaPauseSub(sc, true) },
-    { label: 'Controls', open: true, desc: 'Every button and key, and a place to try them.', act: () => zaMenuGo(sc, () => { ControlsScene.back = sc; setScene(ControlsScene); }, -1) },
+    { label: 'Controls', open: true, desc: 'Every button and key: change any of them, and try them out.', act: () => zaMenuGo(sc, () => { ControlsScene.back = sc; setScene(ControlsScene); }, -1) },
     ask(3, 'Restart', 'Restart this fight?', 'restart', 'Start this fight again from 3, 2, 1. Same teams, opponent and arena.', () => zaShutGo(sc, () => startBattleA(cfg))),
     ask(4, 'Quit to setup', 'Leave for battle setup?', 'leave', 'Leave this fight for battle setup. It isn\u2019t recorded.', () => zaMenuGo(sc, () => setScene(SetupScene), 1)),
     ask(5, 'Quit to main menu', 'Leave for the main menu?', 'leave', 'Leave this fight for the main menu. It isn\u2019t recorded.', () => zaMenuGo(sc, () => setScene(MenuScene), 1)),
@@ -4272,7 +4294,7 @@ function zaPauseItems(sc, pi0, cfg) {
 }
 function zaPause(sc) {
   const now = zaUiNow(), p = sc.pause, on = !!(B.paused && !B.over);
-  if (on && (!sc._pz || sc._pz.out)) { sc._pz = { t0: now, out: 0, n: ZA.sceneN, back: false }; _zaMenuT.delete(p); p.sel = clamp(p.sel | 0, 0, 5); p.sub = null; zaSfx('tab'); }   // every pause replays the entrance
+  if (on && (!sc._pz || sc._pz.out)) { sc._pz = { t0: now, out: 0, n: ZA.sceneN, back: false }; _zaMenuT.delete(p); p.sel = clamp(p.sel | 0, 0, 5); p.sub = null; p.arm = -1; zaSfx('tab'); }   // every pause replays the entrance (unarmed: online's Leave match arms too)
   if (!on && sc._pz && !sc._pz.out) { sc._pz.out = now; p.sub = null; }                                                                                 // Resume: 140 ms out
   const z = sc._pz; if (!z) return;
   if (z.n !== ZA.sceneN) { z.n = ZA.sceneN; z.t0 = now; z.back = true; z._st = null; }   // back from Settings / Controls: the short Back entrance
@@ -4710,6 +4732,11 @@ function zaBattleUpdate(sc, dt, up0, cfg) {
     if (p.arm >= 0 && (backHit() || INPUT.hit('START'))) { p.arm = -1; INPUT.prev.START = INPUT.cur.START; INPUT.prev.BACKK = INPUT.cur.BACKK; return; }
     return up0.call(sc, dt);
   }
+  // online's armed Leave match: a step off it disarms; Esc, B or Start disarm instead of resuming (the link keeps ticking: no return)
+  if (B.paused && NET.role && p.arm >= 0) {
+    if (p.arm !== p.sel) p.arm = -1;
+    else if (backHit() || INPUT.hit('START')) { p.arm = -1; INPUT.prev.START = INPUT.cur.START; INPUT.prev.BACKK = INPUT.cur.BACKK; }
+  }
   if (B.over && !NET.role) return zaResultsUpdate(sc, dt, cfg);
   if (B.over && NET.role) { zaResultsNet(sc); zaSwallowMenu(); }
   zaChooseGate(sc);
@@ -4748,6 +4775,13 @@ ControlsScene.draw = function () {
     ['Move 1', ['xbox_a'], ['mouse_left']], ['Move 2', ['xbox_b'], ['mouse_right']], ['Move 3', ['xbox_x'], ['key_q']], ['Move 4', ['xbox_y'], ['key_e']],
     ['Dodge jump', ['xbox_lb'], ['key_space', ' or ', 'key_shift']], ['Swap', ['xbox_rb', ' hold + stick'], ['key_1', 'key_2', 'key_3', 'key_4', 'key_5', 'key_6']],
     ['Mega Evolve', ['xbox_lt', ' + ', 'xbox_rt'], ['key_f']], ['Pause', ['xbox_start'], ['key_esc', ' or P']]];
+  // the glyphs as bound (PLAYER OPTIONS), with each row's alternatives joined as above (the controller's notes kept)
+  if (!touch) {
+    const bd = d => Object.fromEntries(zaControlRows(d).map(r => [r.label, r.glyphs])), K = bd('kb'), P = bd('pad');
+    const sep = (g, s) => g.flatMap((x, i) => i ? [s, x] : [x]);
+    rows = rows.map(([a, p, k]) => !ZA_CTL_ACT[a] ? [a, p, k] : [a, a === 'Swap' ? [...(P.Swap || []).slice(0, -1), ' hold + stick'] : a === 'Mega Evolve' ? sep(P[a] || [], ' + ') : P[a] || p,
+      K[a] ? (/^(Lock-on|Dodge jump|Pause)$/.test(a) ? sep(K[a], ' or ') : K[a]) : k]);
+  }
   ZA.track = 2;
   text('ACTION', cA, top - (C ? 12 : RH * 0.7), fs * 0.9, 'rgba(255,255,255,0.7)', 'left', null); if (!touch) { text('CONTROLLER', cP, top - (C ? 12 : RH * 0.7), fs * 0.9, ZA.val, 'left', null); text('KEYBOARD + MOUSE', cK, top - (C ? 12 : RH * 0.7), fs * 0.9, ZA.val, 'left', null); } else text('TOUCH', cP, top - (C ? 12 : RH * 0.7), fs * 0.9, ZA.val, 'left', null);   // the column heads in one tone (stage-up green is no side or heading colour: §1.2)
   ZA.track = 0;
@@ -5393,7 +5427,7 @@ function zaEditDrawC(scene, st, team) {
     text(s2.name, tx, y + sh * (C ? 0.34 : 0.3), C ? 12 : Math.round(17 * u), '#fff', 'left', null);
     text(armed ? 'Remove?' : 'Lv ' + mn.level, tx, y + sh * (C ? 0.72 : 0.56), C ? 10 : Math.round(13 * u), armed ? '#fff' : ZA.val, 'left', null);   // armed: the question (VISUAL-PLAN §2.4)
     if (!C) {
-      (mn.moves || []).forEach((id, k) => { const mv = DEX.moves[id]; if (mv) { ctx.fillStyle = TYPE_COLOR[mv.type]; zaRR(tx + k * 34 * u, y + sh * 0.76, 30 * u, 6 * u, 3); ctx.fill(); } });
+      (mn.moves || []).forEach((id, k) => { const mv = DEX.moves[id]; if (!mv) return; if (ZA.cvd) { zaTypeBadge(mv.type, tx + k * 34 * u + 15 * u, y + sh * 0.76 + 3 * u, 16 * u, false); return; } ctx.fillStyle = TYPE_COLOR[mv.type]; zaRR(tx + k * 34 * u, y + sh * 0.76, 30 * u, 6 * u, 3); ctx.fill(); });   // Colour assist: the type's glyph, not a bare colour bar
       if (mn.item) itemIcon(mn.item, m + pw - 34 * u - (on || hov ? 44 * u : 0), y + sh * 0.4, 24 * u);   // clear of the ▲▼ beside it (E5; B.P1 fixes it in place)
     }
     if (i === 0 && team.mons.length > 1 && !armed) { const lx = tx + (C ? 46 : 62 * u), lw = C ? 30 : 46 * u, lh = C ? 12 : 16 * u, ly = y + sh * (C ? 0.72 : 0.56) - lh / 2; zaRR(lx, ly, lw, lh, 6); ctx.fillStyle = ZA.gold; ctx.fill(); text('LEAD', lx + lw / 2, ly + lh / 2 + 0.5, C ? 8 : 10 * u, '#04304a', 'center', null, 'Silkscreen'); }
@@ -5785,10 +5819,22 @@ function zaEditDraw(scene, st, team) {
     if (!st._ch || st._ch.k !== ck) st._ch = { k: ck, t: st._ch ? now : -1e9, d: st._ch && st._ch.n > cn ? -1 : 1, n: cn };
     const age = now - st._ch.t, sdx = ZA.calm ? 0 : (1 - ZA.ease(age / 120)) * 10 * u * st._ch.d;
     ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px';
-    const types = mv ? [mv.type] : sp ? sp.types : []; let rx = sx + sw - 20 * u;
+    const types = mv ? [mv.type] : sp ? sp.types : [];
+    // the species line's layout (bug-hunt V5: two full chips left a dual type's name 3-4 letters): the name whole first, then the chips'
+    // labels, then the dex number. Tried in order: chips + No., chips alone, compact chips (the coloured square and glyph) + No., compact
+    // chips alone; only past all four is the name fitted
+    const chipW = (t, c) => c ? 26 * u : zaTypeChipW(t, 26 * u, u), chipsW = c => types.reduce((a, t) => a + chipW(t, c) + 6 * u, 0);
+    const noS = set && sp && mk < 0 ? 'No. ' + String(sp.num).padStart(3, '0') : '', noW = noS ? zaW(noS, ZA.fB(17 * u)) + 10 * u : 0;
+    const nmW = set && sp && mk < 0 ? zaW(zaName(sp), ZA.fB(28 * u)) : 0, room = c => sw - 40 * u - chipsW(c) - 4 * u;
+    const lay = !nmW ? [false, true] : [[false, true], [false, false], [true, true], [true, false]].find(([c, n]) => nmW <= room(c) - (n ? noW : 0)) || [true, false];
+    const compact = lay[0], showNo = lay[1];
+    let rx = sx + sw - 20 * u;
     for (let k = types.length - 1; k >= 0; k--) {   // right-aligned to 836; they pop 0.8 → 1 (easeOutBack 160 ms, 40 ms apart)
-      const w2 = zaTypeChipW(types[k], 26 * u, u), p = ZA.calm || st._ch.t < 0 ? 1 : ZA.eBack(ZA.c01((age - 40 * k) / 160), 1.4), s = 0.8 + 0.2 * p; rx -= w2;
-      ctx.save(); ctx.translate(rx + w2 / 2, cyS); ctx.scale(s, s); ctx.translate(-(rx + w2 / 2), -cyS); zaTypeChip(types[k], rx, cyS - 13 * u, 26 * u, u); ctx.restore(); rx -= 6 * u;
+      const w2 = chipW(types[k], compact), p = ZA.calm || st._ch.t < 0 ? 1 : ZA.eBack(ZA.c01((age - 40 * k) / 160), 1.4), s = 0.8 + 0.2 * p; rx -= w2;
+      ctx.save(); ctx.translate(rx + w2 / 2, cyS); ctx.scale(s, s); ctx.translate(-(rx + w2 / 2), -cyS);
+      if (compact) { const tk = zaTypeKey(types[k]); zaRR(rx, cyS - 13 * u, w2, 26 * u, 4 * u); ctx.fillStyle = tk ? TYPE_COLOR[tk[0].toUpperCase() + tk.slice(1)] : ZA.chip; ctx.fill(); if (tk) ZI.draw(ctx, 'type-' + tk, rx + w2 / 2, cyS, 26 * u * 0.66); }
+      else zaTypeChip(types[k], rx, cyS - 13 * u, 26 * u, u);
+      ctx.restore(); rx -= 6 * u;
     }
     let tx = sx + 20 * u + sdx;
     if (!set) { ctx.font = ZA.fB(28 * u); ctx.fillStyle = ZA.inkL; ctx.fillText('Add a Pok\u00E9mon', tx, cyS + u); }
@@ -5796,7 +5842,7 @@ function zaEditDraw(scene, st, team) {
       tx += icon((pad || touch) ? PAD_ICONS[mk] : PC_ICONS[mk], tx, cyS, 24 * u, 'left') + 10 * u;
       ctx.font = ZA.fB(28 * u); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = ZA.inkL; ctx.fillText(zaFit(mv ? mv.name : 'Add a move', rx - 4 * u - tx), tx, cyS + u);
     } else {
-      ctx.font = ZA.fB(17 * u); ctx.fillStyle = 'rgba(46,45,50,0.6)'; const no = 'No. ' + String(sp.num).padStart(3, '0'); ctx.fillText(no, tx, cyS + u); tx += zaW(no, ctx.font) + 10 * u;
+      if (showNo) { ctx.font = ZA.fB(17 * u); ctx.fillStyle = 'rgba(46,45,50,0.6)'; ctx.fillText(noS, tx, cyS + u); tx += noW; }
       ctx.font = ZA.fB(28 * u); ctx.fillStyle = ZA.inkL; ctx.fillText(zaFit(zaName(sp), rx - 4 * u - tx), tx, cyS + u);
     }
     ctx.restore();
@@ -5898,7 +5944,13 @@ function zaSearchBox(x, y, w, h, q, placeholder) {
 // teambuilder.js's searchKeys, with an extra hook first (X: no copy of its typing rules): extra(e) true eats the key
 function zaPickKeys(st, refilter, extra) {
   const type = searchKeys(st, refilter);
-  return e => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (extra && extra(e)) return; type(e); };
+  // bug-hunt P2: Backspace that just emptied the search (or is still held or tapped within 600 ms of it) is eaten, so clearing a query
+  // never overshoots into Back; a fresh Backspace on an empty search still goes Back
+  return e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return; if (extra && extra(e)) return;
+    if (e.key === 'Backspace') { const t = performance.now(); if (!st.q && (e.repeat || t - (st._bsT || -1e9) < 600)) { st._bsT = t; st.ate = true; return; } if (st.q) st._bsT = t; }
+    type(e);
+  };
 }
 function zaScrollRail(x, y, h, off, vis, total, onJump) {
   if (total <= vis) return;
@@ -6510,7 +6562,7 @@ ProfileScene.draw = function () {
 // the 1536x864 frame like lab.html?avatar: the turntable at x 96-856, y 120-720, the Z-A list ground on the right. Mouse (hover
 // focuses, click wears, wheel scrolls, drag turns), keys (arrows, Enter, Q / E tab, R randomise, Z undo, P pose) and pad (d-pad, A,
 // LB / RB, Y, X, LT / RT pose, right stick turns) reach everything. Phones get a compact pixel layout of the same parts.
-const TRAINER_POSES = [['', 'Idle'], ['throw', 'Throw'], ['command', 'Command'], ['cheer', 'Cheer'], ['yes', 'Thumbs up'], ['flinch', 'Flinch'], ['sad', 'Defeat'], ['idle_fold', 'Arms folded']];
+const TRAINER_POSES = [['', 'Idle'], ['throw', 'Throw'], ['command', 'Command'], ['cheer', 'Cheer'], ['yes', 'Thumbs up'], ['flinch', 'Flinch'], ['sad', 'Defeat'], ['idle_fold', 'Arms folded'], ['walk', 'Walk'], ['run', 'Run']];   // Walk / Run: creator and Let's Go trainers (a Masters model idles)
 const ZA_CR_TABS = [['presets', 'Presets'], ['body', 'Body'], ['face', 'Face'], ['hair', 'Hair'], ['hat', 'Hat'], ['top', 'Top'], ['bottom', 'Bottom'], ['shoes', 'Shoes'], ['bag', 'Bag']];
 const ZA_CR_DYES = [['skin', 'Skin', 'skin'], ['hairColour', 'Hair', 'hair'], ['iris', 'Eyes', 'iris']];
 const _zaThumbs = new Map();
@@ -6659,7 +6711,11 @@ const TrainerScene = {
   update(dt) {
     this.ensure();
     const d = INPUT.menu;
-    if (d) { this.move(d === 'left' ? -1 : d === 'right' ? 1 : 0, d === 'up' ? -1 : d === 'down' ? 1 : 0); zaSfx('move'); }
+    if (d) {   // bug-hunt P3: the tick only when the focus moved (else the refusal at an edge), and a moved focus drops the last say()
+      const sig = () => [this.zone, this.focus, this.dyeRow, this.dyeCol, this.act].join(), s0 = sig();
+      this.move(d === 'left' ? -1 : d === 'right' ? 1 : 0, d === 'up' ? -1 : d === 'down' ? 1 : 0);
+      if (sig() !== s0) { zaSfx('move'); this.msg = ''; } else if (INPUT.menuFresh) zaSfx('deny');
+    }
     if (INPUT.hit('TABL')) this.setTab(this.tab - 1);
     if (INPUT.hit('TABR')) this.setTab(this.tab + 1);
     const kR = this.key('KeyR'), kZ = this.key('KeyZ'), kP = this.key('KeyP');
@@ -7050,6 +7106,7 @@ function zaPromptsW(pairs, u) {
 }
 // centred lines (at most max) of s in font, w wide, the first centred on (cx, y)
 function zaWrapC(s, cx, y, w, font, lead, max = 2, color = '#fff') {
+  lead = Math.max(lead, (parseFloat(font) || 0) * 1.2);   // Text size grows the face, not the caller's lead: keep 1.2 em at least
   ctx.save(); ctx.font = font; ctx.letterSpacing = '0px'; const f = ctx.font, lines = []; let line = '';
   for (const wd of zaPk(String(s || '')).split(' ')) { const t = line ? line + ' ' + wd : wd; if (zaW(t, f) > w && line) { lines.push(line); line = wd; } else line = t; }
   if (line) lines.push(line);
@@ -7164,7 +7221,7 @@ SettingsScene.items = function () {
     desc: 'How far behind your Pok\u00E9mon the camera sits. The mouse wheel zooms in a fight too.', cols: [['Default', 'Default'], ['Zoom in a fight', INPUT.usingPad ? 'D-pad' : 'Mouse wheel']] }));
   rows.push(pick({ sec: 'CAMERA', label: 'Lock-on', glyph: 'ph-target', get: () => zaOpt('lockMode'), set: v => zaSetOpt('lockMode', v),
     choices: [['toggle', 'Toggle', 'Press once to lock on, again to let go.'], ['hold', 'Hold', 'Locked on while you hold the button.']],
-    desc: 'How the lock-on button works.', cols: [['Default', 'Toggle'], ['Button', INPUT.usingPad ? 'Right stick in' : 'Tab \u00B7 Middle click']] }));
+    desc: 'How the lock-on button works.', cols: [['Default', 'Toggle'], ['Button', zaActNames('lock', INPUT.usingPad ? 'pad' : 'kb') || 'Not set']] }));
   rows.push(num({ sec: 'CAMERA', label: 'Screen shake', glyph: 'ph-star-four', get: () => clamp(zaOpt('shake'), 0, 1), set: v => zaSetOpt('shake', v), min: 0, max: 1, step: 0.25, def: 1,
     fmt: pc, lo: 'Off', hi: 'Full', desc: 'How much the camera shakes on big hits.' }));
   // ---- AUDIO
@@ -7198,11 +7255,9 @@ SettingsScene.items = function () {
     desc: 'Trade sharpness for smoothness.', cols: [['Default', 'Auto']] }));
   if (window.R3D && 'fps' in R3D) rows.push(tog({ sec: 'DISPLAY', label: 'Show FPS', glyph: 'ph-timer', get: () => zaOpt('fps'), set: v => zaSetOpt('fps', !!v),
     panels: [['ph-x', 'Hidden', 'No counter.'], ['ph-timer', 'Shown', 'Frames a second, top left.']], desc: 'Show how many frames a second the game draws.', cols: [['Default', 'Off']] }));
-  rows.push(pick({ sec: 'DISPLAY', label: 'Screen flashes', glyph: 'ph-sun', get: () => zaOpt('flash'), set: v => zaSetOpt('flash', v),
-    choices: [['full', 'Full', 'Every flash, as the game shows it.'], ['reduced', 'Reduced', 'Softer and shorter.'], ['off', 'Off', 'No flashes at all.']],
-    desc: 'How strong the flashes on big hits are.', cols: [['Default', ZA.calm ? 'Reduced' : 'Full'], ['Reduced motion', ZA.calm ? 'On' : 'Off']] }));
   if (ZA.hudScaleOn) rows.push(num({ sec: 'DISPLAY', label: 'HUD size', glyph: 'ph-squares-four', get: () => zaOpt('hudScale'), set: v => zaSetOpt('hudScale', v), min: 0.8, max: 1.3, step: 0.1, def: 1,
-    fmt: pc, lo: 'Smaller', hi: 'Larger', desc: 'How big the battle HUD is.' }));
+    fmt: pc, lo: 'Smaller', hi: 'Larger', desc: 'How big the battle HUD is: the cards, the moves, the rings and the head-cam.', preview: 'hud',
+    cols: [['Default', '100%'], ['Range', '80% \u2013 130%'], ['Applies to', 'Fights']] }));
   if ((INPUT.pads || []).some(Boolean)) rows.push(tog({ sec: 'DISPLAY', label: 'Controller rumble', glyph: 'ph-game-controller', get: () => zaOpt('rumble'), set: v => zaSetOpt('rumble', !!v),
     panels: [['ph-x', 'Off', 'The controller stays still.'], ['ph-game-controller', 'On', 'It shakes on hits and KOs.']], desc: 'Let the controller shake on hits and knockouts.', cols: [['Default', 'On']] }));
   if ((INPUT.pads || []).some(Boolean)) rows.push(tog({ sec: 'DISPLAY', label: 'Menu rumble', glyph: 'ph-game-controller', get: () => zaOpt('uiRumble'), set: v => { zaSetOpt('uiRumble', !!v); if (v) zaHaptic('primary'); },
@@ -7213,9 +7268,19 @@ SettingsScene.items = function () {
   rows.push(pick({ sec: 'DISPLAY', label: 'Effect lights', glyph: 'ph-star', get: () => zaOpt('lights'), set: v => zaSetOpt('lights', v), near: v => v >= 3 ? 0 : v >= 1 ? 1 : 2,
     choices: [[4, '4', 'The most light from moves and hits.'], [2, '2', 'Lighter on the graphics card.'], [0, 'Off', 'The fastest.']],
     desc: 'Light cast by moves and hits. Fewer runs faster. Takes effect when the next fight loads.', note: 'Applies when the next fight loads.', cols: [['Default', '4'], ['Applies', 'Next fight']] }));
+  // ---- ACCESSIBILITY (docs/adventure/28-accessibility-options.md §2: Screen flashes moves here; Colour assist §7; Text size §6)
+  rows.push(pick({ sec: 'ACCESSIBILITY', label: 'Screen flashes', glyph: 'ph-sun', get: () => zaOpt('flash'), set: v => zaSetOpt('flash', v),
+    choices: [['full', 'Full', 'Every flash, as the game shows it.'], ['reduced', 'Reduced', 'Softer and shorter.'], ['off', 'Off', 'No flashes at all, the menus\u2019 included.']],
+    desc: 'How strong the flashes on big hits, lightning and button presses are.', cols: [['Default', ZA.calm ? 'Reduced' : 'Full'], ['Reduced motion', ZA.calm ? 'On' : 'Off']] }));
+  rows.push(pick({ sec: 'ACCESSIBILITY', label: 'Colour assist', glyph: 'ph-eye', get: () => zaOpt('cvd'), set: v => zaSetOpt('cvd', v),
+    choices: [['off', 'Off', 'The game\u2019s own colours.'], ['rg', 'Red-green', 'Foes orange, HP blue to orange, plus shapes.']],
+    desc: 'Tell you, the foe and HP apart without red and green. Types always show their glyph.', preview: 'cvd', cols: [['Default', 'Off'], ['Adds', 'HP notches \u00B7 Hit marks']] }));
+  rows.push(pick({ sec: 'ACCESSIBILITY', label: 'Text size', glyph: 'ph-fill-text-aa', get: () => zaOpt('textSize'), set: v => zaSetOpt('textSize', v),
+    choices: [['std', 'Standard', 'The menus as designed.'], ['large', 'Large', 'Small text one step bigger.'], ['largest', 'Largest', 'Small text two steps bigger.']],
+    desc: 'How big the small text in the menus is. The fight\u2019s HUD follows HUD size instead.', cols: [['Default', 'Standard'], ['Applies to', 'Menus']] }));
   // ---- INFO
-  rows.push({ sec: 'INFO', label: 'Controls', open: true, glyph: 'ph-keyboard', show: 'controls', desc: 'Every button and key, and a place to try them.',
-    cols: [['Devices', '2'], ['Controller', (INPUT.pads || []).some(Boolean) ? 'Connected' : 'None']], act: go(() => { ControlsScene.back = SettingsScene; setScene(ControlsScene); }) });
+  rows.push({ sec: 'INFO', label: 'Controls', open: true, glyph: 'ph-keyboard', show: 'controls', desc: 'Every button and key: change any of them, and try them out.',
+    cols: [['Devices', '2'], ['Changed', String(zaBindChanged())], ['Controller', (INPUT.pads || []).some(Boolean) ? 'Connected' : 'None']], act: go(() => { ControlsScene.back = SettingsScene; setScene(ControlsScene); }) });
   rows.push({ sec: 'INFO', label: 'Credits', open: true, glyph: 'ph-scroll', show: 'credits', desc: 'Who made the icons, models and sounds.',
     act: go(() => { CreditsScene.back = SettingsScene; setScene(CreditsScene); }) });
   return rows;
@@ -7367,7 +7432,10 @@ ZA._wheelT = -1e9; cv.addEventListener('wheel', () => { ZA._wheelT = performance
 function zaCtlOn(t, panel) {
   const pb = i => !!(INPUT.pad && INPUT.pad.buttons && INPUT.pad.buttons[i] && INPUT.pad.buttons[i].pressed);
   switch (t) {
-    case 'lmb': return !!MOUSE.down; case 'rmb': return !!MOUSE.downR; case 'wheel': return false;
+    case 'lmb': return !!MOUSE.down && ZB.mb[0]; case 'rmb': return !!MOUSE.downR; case 'wheel': case 'mmb': return !!ZB.mb[1];
+    case 'mb3': return !!ZB.mb[3]; case 'mb4': return !!ZB.mb[4];
+    case 'l3': return pb(10); case 'guide': return pb(16);
+    case 'dleft': return INPUT.usingPad && pb(14); case 'dright': return INPUT.usingPad && pb(15);
     case 'move': return !INPUT.usingPad && performance.now() - (MOUSE.moved || -1e9) < 150 && !!panel && overRect(panel[0], panel[1], panel[2], panel[3]);
     case 'scroll': return performance.now() - ZA._wheelT < 150;
     case 'ls': return INPUT.usingPad && Math.hypot(INPUT.mx, INPUT.my) > 0.3; case 'rs': return !!INPUT.aimActive;
@@ -7390,7 +7458,7 @@ function zaKCap(x, y, w, h, label, s, k) {
 }
 // the keyboard and the mouse at (ox, oy), k px a unit. lit / held: sets of targets. wave(x): the entrance 0..1 of a part at x (null: none)
 function zaCtlKbd(ox, oy, k, lit, held, wave) {
-  const used = new Set(); for (const r of zaControlRows('kb')) for (const t of r.test || []) used.add(t);
+  const used = new Set(); for (const r of zaBindRows('kb')) for (const t of r.test || []) used.add(t);   // the keys as bound
   for (const [code, label, kx, ky, kw] of ZA_KB) {
     const p = wave ? wave(kx) : 1; if (p <= 0) continue;
     const s = !used.has(code) ? 0 : held.has(code) ? 3 : lit.has(code) ? 2 : 1, x = ox + kx * k, y = oy + ky * k, w = kw * k, h = 50 * k;
@@ -7405,7 +7473,9 @@ function zaCtlKbd(ox, oy, k, lit, held, wave) {
   ctx.save(); body(); ctx.clip(); ctx.fillStyle = ZA.accent;
   if (on('lmb')) ctx.fillRect(x, y, w / 2, by - y); if (on('rmb')) ctx.fillRect(cx, y, w / 2, by - y);
   ctx.restore();
-  zaRR(cx - 9 * k, y + 16 * k, 18 * k, 40 * k, 9 * k); ctx.fillStyle = on('wheel') || on('scroll') ? ZA.accent : 'rgba(255,255,255,0.32)'; ctx.fill();
+  zaRR(cx - 9 * k, y + 16 * k, 18 * k, 40 * k, 9 * k); ctx.fillStyle = on('wheel') || on('mmb') || on('scroll') ? ZA.accent : 'rgba(255,255,255,0.32)'; ctx.fill();
+  // the side buttons (back, forward) on the thumb side, shown once one is bound
+  if (used.has('mb3') || used.has('mb4')) for (const [t, yy] of [['mb4', 104], ['mb3', 140]]) { zaRR(x - 9 * k, y + yy * k, 12 * k, 28 * k, 5 * k); ctx.fillStyle = on(t) ? ZA.accent : used.has(t) ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.2)'; ctx.fill(); }
   ctx.lineWidth = 2 * k; ctx.strokeStyle = 'rgba(255,255,255,0.45)';
   ctx.beginPath(); ctx.moveTo(x, by); ctx.lineTo(x + w, by); ctx.moveTo(cx, y); ctx.lineTo(cx, y + 12 * k); ctx.moveTo(cx, y + 60 * k); ctx.lineTo(cx, by); ctx.stroke();
   body(); ctx.lineWidth = (on('move') ? 3 : 2) * k; ctx.strokeStyle = on('move') ? ZA.accent : 'rgba(255,255,255,0.45)'; ctx.stroke();
@@ -7434,12 +7504,13 @@ function zaCtlPad(ox, oy, k, lit, held, wave) {
     if (s) { ctx.beginPath(); ctx.arc(cx, cy, 38 * k, 0, 6.283); ctx.lineWidth = 3 * k; ctx.strokeStyle = ZA.accent; ctx.stroke(); }
     ctx.beginPath(); ctx.arc(cx + dx * 12 * k, cy + dy * 12 * k, 22 * k * (pr ? 0.88 : 1), 0, 6.283); ctx.fillStyle = s === 2 ? ZA.accent : '#0b2c62'; ctx.fill(); ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.stroke();
   });
-  stick('ls', 204, 252, INPUT.usingPad ? INPUT.mx : 0, INPUT.usingPad ? INPUT.my : 0);
+  stick('ls', 204, 252, INPUT.usingPad ? INPUT.mx : 0, INPUT.usingPad ? INPUT.my : 0, 'l3');
   stick('rs', 476, 332, INPUT.aimActive ? INPUT.ax : 0, INPUT.aimActive ? INPUT.ay : 0, 'r3');
   part(284, 332, () => {
     const [cx, cy] = P(284, 332), a = 22 * k, l = 64 * k, cross = () => { ctx.beginPath(); ctx.roundRect(cx - a / 2, cy - l / 2, a, l, 4 * k); ctx.roundRect(cx - l / 2, cy - a / 2, l, a, 4 * k); };
     cross(); ctx.fillStyle = '#0b2c62'; ctx.fill();
     ctx.fillStyle = ZA.accent; if (on('dup')) { zaRR(cx - a / 2, cy - l / 2, a, l / 2 - a / 2, 4 * k); ctx.fill(); } if (on('ddown')) { zaRR(cx - a / 2, cy + a / 2, a, l / 2 - a / 2, 4 * k); ctx.fill(); }
+    if (on('dleft')) { zaRR(cx - l / 2, cy - a / 2, l / 2 - a / 2, a, 4 * k); ctx.fill(); } if (on('dright')) { zaRR(cx + a / 2, cy - a / 2, l / 2 - a / 2, a, 4 * k); ctx.fill(); }
     ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(255,255,255,0.6)'; zaRR(cx - a / 2, cy - l / 2, a, l, 4 * k); ctx.stroke(); zaRR(cx - l / 2, cy - a / 2, l, a, 4 * k); ctx.stroke();
   });
   const btn = (t, x, y, lab, col) => part(x, y, () => {
@@ -7469,24 +7540,52 @@ function zaCtlTry(ox, oy, k, st, items, pad) {
     ctx.restore();
   });
 }
-// a row of the list: the kit row (label), a white flash for 300 ms when one of its controls goes down, its glyphs right-aligned
+// a row of the list: the kit row (label), a white flash for 300 ms when one of its controls goes down, its inputs right-aligned (a chord's
+// glyphs joined by +, alternatives by ·). PLAYER OPTIONS: a row being changed is the white slab with a mint PRESS A KEY / PRESS A
+// BUTTON pennant and the 5 s cue ring draining; a clash arms it ("Also Move 3. Swap them?"); a fixed row carries a lock; a changed one a
+// mint dot; an empty one reads "Not set"; Reset arms first ("Reset every control here?")
 function zaCtlRow(it, i, x, y, w, h, on, u, st, pad, now) {
-  zaRow(x, y, w, h, { label: it.label }, on, u);
-  const f = 1 - (now - (st._fl[i] ?? -1e9)) / 300; if (f > 0 && !on) { ctx.save(); ctx.globalAlpha *= 0.35 * f; zaRR(x, y, w, h, 8 * u); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
-  const gh = 28 * u, sep = ZA_CTL_JOIN[pad ? 'pad' : 'kb'][it.label]; let gx = x + w - 16 * u;
-  ctx.save(); ctx.font = ZA.fB(18 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (let k = it.glyphs.length - 1; k >= 0; k--) {
-    const g = it.glyphs[k], gw = iconW(g, gh); if (!gw) continue;
-    gx -= gw; icon(g, gx, y + h / 2, gh, 'left');
-    if (k > 0) { if (sep) { gx -= 16 * u; ctx.fillStyle = on ? 'rgba(46,45,50,0.6)' : 'rgba(255,255,255,0.6)'; ctx.fillText(sep, gx + 8 * u, y + h / 2 + u); } else gx -= 4 * u; }
+  const dev = pad ? 'pad' : 'kb', S = ZB.swap, C = ZB.cap, cy = y + h / 2;
+  if (S && S.dev === dev && S.id === it.id) { const o = zaActDef(S.other, dev); zaRow(x, y, w, h, { kind: 'armed', label: it.label, ask: `${zaInName(S.inp, dev)} is ${o ? o.label : 'taken'}. Swap them?`, armT: S.t }, on, u); return {}; }
+  if (it.reset && st.armR && now - st.armR < 4000) { zaRow(x, y, w, h, { kind: 'armed', label: it.label, ask: 'Reset every control here?', armT: st.armR }, on, u); return {}; }
+  const cap = !!C && C.dev === dev && C.id === it.id;
+  zaRow(x, y, w, h, { label: it.label }, on || cap, u);
+  const fl = ZB.flash && ZB.flash.dev === dev && ZB.flash.id === it.id ? 1 - (now - ZB.flash.t) / 400 : 0;   // a binding just set: a mint wash
+  if (fl > 0 && zaFlashK()) { ctx.save(); ctx.globalAlpha *= 0.45 * fl * zaFlashK(); zaRR(x, y, w, h, 8 * u); ctx.fillStyle = ZA.mint; ctx.fill(); ctx.restore(); }
+  const f = (1 - (now - (st._fl[i] ?? -1e9)) / 300) * zaFlashK(); if (f > 0 && !on && !cap) { ctx.save(); ctx.globalAlpha *= 0.35 * f; zaRR(x, y, w, h, 8 * u); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
+  const lit = on || cap, mute = lit ? 'rgba(46,45,50,0.6)' : 'rgba(255,255,255,0.6)';
+  if (cap) {   // the pennant and the cue ring, right-aligned
+    const k = 1 - ZA.c01((performance.now() - C.t0) / 5000), rx = x + w - 16 * u - 10 * u;
+    ctx.save(); ctx.lineWidth = 3 * u; ctx.strokeStyle = 'rgba(46,45,50,0.18)'; ctx.beginPath(); ctx.arc(rx, cy, 9 * u, 0, 6.283); ctx.stroke();
+    ctx.strokeStyle = ZA.inkT; ctx.beginPath(); ctx.arc(rx, cy, 9 * u, -Math.PI / 2, -Math.PI / 2 + 6.283 * k); ctx.stroke(); ctx.restore();
+    const lab = pad ? 'PRESS A BUTTON' : 'PRESS A KEY', o = { u, fs: 12 * u, track: 0.1, ink: ZA.penInk }, pw = zaPennantW(24 * u, lab, o);
+    const pulse = ZA.calm ? 1 : 0.75 + 0.25 * ZA.breathe(now / 1000, 1);
+    ctx.save(); ctx.globalAlpha *= pulse; zaPennant(rx - 18 * u - pw, cy - 12 * u, pw, 24 * u, ZA.mint, lab, o); ctx.restore();
+    return {};
   }
+  const gh = 28 * u; let gx = x + w - 16 * u;
+  ctx.save(); ctx.font = ZA.fB(18 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const parts = it.parts || (it.glyphs || []).map(g => [g]);
+  if (!parts.length && !it.reset) { ctx.textAlign = 'right'; ctx.font = ZA.fB(18 * u); ctx.fillStyle = lit ? ZA.inkT : ZA.gold; ctx.fillText('Not set', gx, cy + u); gx -= zaW('Not set', ctx.font); }
+  for (let p = parts.length - 1; p >= 0; p--) {
+    const P = parts[p];
+    for (let k = P.length - 1; k >= 0; k--) {
+      const g = P[k], gw = iconW(g, gh); if (!gw) continue;
+      gx -= gw; icon(g, gx, cy, gh, 'left');
+      if (k > 0) { gx -= 16 * u; ctx.fillStyle = mute; ctx.fillText('+', gx + 8 * u, cy + u); }
+    }
+    if (p > 0) { gx -= 16 * u; ctx.fillStyle = mute; ctx.fillText('\u00B7', gx + 8 * u, cy + u); }
+  }
+  if (it.fixed) ZI.draw(ctx, 'ph-lock-simple', gx - 16 * u, cy, 16 * u, lit ? ZA.inkL : '#fff', 0.55);
+  else if (it.changed) { ctx.beginPath(); ctx.arc(gx - 14 * u, cy, 4 * u, 0, 6.283); ctx.fillStyle = lit ? ZA.inkT : ZA.mint; ctx.fill(); }
   ctx.restore();
   return {};
 }
 function zaControlsDraw(sc) {
   const F = zaFrame(), u = F.u, X = F.X, Y = F.Y, st = sc.st, V = zaVisit(st), E = V.E, T = V.T, now = V.now, calm = ZA.calm;
-  if (st._cn !== ZA.sceneN) { st._cn = ZA.sceneN; st.tab = INPUT.usingPad ? 1 : 0; st._pad = INPUT.usingPad; st.sel = 0; st._tabT = -1e9; st._tabD = 0; st.tries = []; st._fl = {}; st._on = {}; st._sy = null; st._syW = 0; }
-  const pad = st.tab === 1, items = zaControlRows(pad ? 'pad' : 'kb'), px = X(96), py = Y(120), pw = 760 * u, ph = 600 * u;
+  if (st._cn !== ZA.sceneN) { st._cn = ZA.sceneN; st.tab = INPUT.usingPad ? 1 : 0; st._pad = INPUT.usingPad; st.sel = 0; st._tabT = -1e9; st._tabD = 0; st.tries = []; st._fl = {}; st._on = {}; st._sy = null; st._syW = 0; st.armR = 0; ZB.cap = ZB.swap = null; }
+  const pad = st.tab === 1, dev = pad ? 'pad' : 'kb', items = zaBindRows(dev), px = X(96), py = Y(120), pw = 760 * u, ph = 600 * u;
+  if (ZB.cap && ZB.cap.dev === dev) { const ci = items.findIndex(r => r.id === ZB.cap.id); if (ci >= 0) st.sel = ci; }   // the row being changed keeps the focus
   st.sel = clamp(st.sel | 0, 0, items.length - 1);
   // live input: what is held now; a row flashes and joins Try it on the frame one of its controls goes down
   const held = new Set(), panel = [px, py, pw, ph];
@@ -7517,29 +7616,74 @@ function zaControlsDraw(sc) {
   ctx.restore();
   ctx.save(); ctx.globalAlpha *= E(0.2, 0.24); zaCtlTry(px, py, u, st, items, pad); ctx.restore();
   ctx.restore();
-  zaSecList(F, st, items, { x: 888, w: 552, top: 120, bot: 720, rh: 40, pitch: 46, V, draw: (it, i, x, y, w, h, on) => zaCtlRow(it, i, x, y, w, h, on, u, st, pad, now) });
-  const it = items[st.sel] || {}, Ed = zaEdges();
-  zaDesc(it.desc || '', X(768), Y(754), X(96), X(1440), u, E(0.3, 0.2), E(0.3, 0.26)); ZA.descNow = '';
+  zaSecList(F, st, items, { x: 888, w: 552, top: 120, bot: 720, rh: 40, pitch: 46, V, click: (r, i) => zaCtlAct(st, r, dev, true), draw: (it, i, x, y, w, h, on) => zaCtlRow(it, i, x, y, w, h, on, u, st, pad, now) });
+  if (ZB.cap && ZB.cap.dev === dev) { const ci = items.findIndex(r => r.id === ZB.cap.id); if (ci >= 0) st.sel = ci; }   // hovering another row mid-capture doesn't move it
+  const it = items[st.sel] || {}, Ed = zaEdges(), C = ZB.cap, S = ZB.swap, pd = INPUT.usingPad, en = [pd ? 'xbox_a' : 'key_enter'];
+  // the description: what the row does, or, while changing it, what to press; the prompts follow (at most 4, §2.1)
+  let ds = it.desc || '', pp;
+  if (C && C.dev === dev) {
+    ds = dev === 'pad' ? `Press the button for ${it.label}. Hold B to cancel.` : `Press the key or mouse button for ${it.label}. Esc cancels.`;
+    pp = dev === 'pad' ? [[['xbox_b'], 'Hold to cancel']] : [];   // Back reads Cancel (Esc); no click targets: a click is a binding now
+  } else if (S && S.dev === dev) {
+    const o = zaActDef(S.other, dev); ds = `${zaInName(S.inp, dev)} already does ${o ? o.label : 'something else'}. Swap them, and ${o ? o.label : 'it'} takes ${zaInName(zaActIns(S.id, dev)[zaActDef(S.id, dev).lock0 ? 1 : 0], dev) || 'nothing'}.`;
+    pp = [[en, 'Swap', () => zaSwapDo()]];   // Back reads Keep both
+  } else {
+    if (it.fixed) ds = (it.desc || '') + ' This one can\u2019t be changed.';
+    else if (it.reset) ds = it.desc;
+    else if (it.id) ds = `${it.desc} ${it.changed ? 'Changed from the default.' : ''}`.trim();
+    pp = [];
+    if (!it.fixed && (it.id || it.reset)) pp.push([en, it.reset ? (st.armR ? 'Yes' : 'Reset') : 'Change', () => zaCtlAct(st, it, dev)]);
+    if (it.changed) pp.push([[pd ? 'xbox_x' : 'key_r'], 'Default', () => zaBindResetRow(dev, it.id)]);
+    if (it.id && !it.fixed && (it.parts || []).length > 1 && !(it.a && it.a.lock0)) pp.push([[pd ? 'xbox_y' : 'key_delete'], 'Clear second', () => zaBindClear2(dev, it.id)]);
+    pp.push(pd ? [['xbox_dpad'], 'Browse'] : [['key_left', 'key_right'], 'Device', () => zaCtlTab(st, st.tab ? 0 : 1)]);
+    if (pp.length > 4) pp.length = 4;
+  }
+  zaDesc(ds, X(768), Y(754), X(96), X(1440), u, E(0.3, 0.2), E(0.3, 0.26)); ZA.descNow = '';
   ctx.save(); ctx.globalAlpha *= E(0.32, 0.22);
-  backButton(() => zaMenuGo(st, () => setScene(sc.back || MenuScene), 1));
-  zaPrompts(INPUT.usingPad ? [[['xbox_dpad'], 'Browse']] : [[['key_up', 'key_down'], 'Browse'], [['key_left', 'key_right'], 'Device', () => zaCtlTab(st, st.tab ? 0 : 1)]], zaSlotR(Ed), Ed.B - 34 * u, u);
+  backButton(() => { if (ZB.cap || ZB.swap) { ZB.cap = ZB.swap = null; zaSfx('back'); return; } zaMenuGo(st, () => setScene(sc.back || MenuScene), 1); }, C && C.dev === dev ? { label: 'Cancel' } : S && S.dev === dev ? { label: 'Keep both' } : undefined);
+  zaPrompts(pp, zaSlotR(Ed), Ed.B - 34 * u, u);
   ctx.restore();
   ctx.restore();
 }
+// Enter / A / a click on a row: a binding row starts its capture; Reset arms, then resets the device; a fixed row refuses. A click on
+// the row a swap is asking about confirms it; on any other row, the swap is dropped
+function zaCtlAct(st, it, dev, click) {
+  if (!it) return;
+  if (ZB.swap) { if (click && ZB.swap.id === it.id) zaSwapDo(); else { ZB.swap = null; zaSfx('back'); } return; }
+  if (ZB.cap) return;
+  if (it.reset) { if (st.armR && zaUiNow() - st.armR < 4000) { st.armR = 0; zaBindResetAll(dev); } else { st.armR = zaUiNow(); zaSfx('delete'); } return; }
+  st.armR = 0;
+  if (it.fixed || !it.id) { zaSfx('deny'); return; }
+  if (dev === 'pad' && !zaPadsStd().length) { zaToast('Connect a controller to change its buttons.'); zaSfx('deny'); return; }
+  zaCapStart(dev, it.id);
+}
+// Del / pad Y: drop an action's second input
+function zaBindClear2(dev, id) { const L = zaActIns(id, dev), a = zaActDef(id, dev); if (L.length < 2 || (a && a.lock0)) { zaSfx('deny'); return; } L.length = 1; zaBindSave(); zaSfx('delete'); ZB.flash = { dev, id, t: zaUiNow() }; }
 { const d0 = ControlsScene.draw;
   ControlsScene.update = function () {
     const st = this.st;
     if (zaC()) { if (backHit()) setScene(this.back || MenuScene); return; }
     if (st.leave) return;
+    // PLAYER OPTIONS: while a row listens for its new input nothing else acts (zaCapGot takes it; Esc / a held B cancel); while a swap
+    // asks, Enter / A swap and Back, a step or a click elsewhere keep both
+    const dev = st.tab === 1 ? 'pad' : 'kb', rows = zaBindRows(dev), it = rows[clamp(st.sel | 0, 0, rows.length - 1)];
+    const okK = () => (INPUT.hit('OK') && !(KEYS.Space && !KEYS.Enter)) || INPUT.hit('A');   // Space is a test key (Dodge jump) here
+    if (ZB.cap) { st._kR = !!KEYS.KeyR; return; }
+    if (ZB.eat) { ZB.eat = false; st._kR = !!KEYS.KeyR; return; }   // the frame a capture ended: the press that bound (pad A) doesn't also act
+    if (ZB.swap) { if (okK()) zaSwapDo(); else if (backHit() || INPUT.menu) { ZB.swap = null; zaSfx('back'); } return; }
     if (st._cn === ZA.sceneN && st._pad !== INPUT.usingPad) { st._pad = INPUT.usingPad; zaCtlTab(st, INPUT.usingPad ? 1 : 0); }   // the screen follows the device in your hands
-    // W A S D and the left stick are test controls here, so they never browse
-    const wasd = ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(c => KEYS[c]), stick = INPUT.usingPad && Math.hypot(INPUT.mx, INPUT.my) > 0.25, d = wasd || stick ? '' : INPUT.menu;
-    if (d === 'left' || d === 'right') zaCtlTab(st, d === 'left' ? 0 : 1);
+    // the move keys (as bound) and the left stick are test controls here, so they never browse
+    const wasd = ['up', 'left', 'down', 'right'].some(id => zaActIns(id, 'kb').some(c => !/^Arrow/.test(c) && KEYS[c])), stick = INPUT.usingPad && Math.hypot(INPUT.mx, INPUT.my) > 0.25, d = wasd || stick ? '' : INPUT.menu;
+    if (d === 'left' || d === 'right') { st.armR = 0; zaCtlTab(st, d === 'left' ? 0 : 1); }
     else if (d === 'up' || d === 'down') {
-      const n = zaControlRows('kb').length, s = clamp((st.sel | 0) + (d === 'up' ? -1 : 1), 0, n - 1);
-      if (s !== st.sel) { st.sel = s; zaSfx('move'); } else if (INPUT.menuFresh) zaSfx('deny');
+      const n = rows.length, s = clamp((st.sel | 0) + (d === 'up' ? -1 : 1), 0, n - 1);
+      if (s !== st.sel) { st.sel = s; st.armR = 0; zaSfx('move'); } else if (INPUT.menuFresh) zaSfx('deny');
     }
-    if (backHit()) zaMenuGo(st, () => setScene(this.back || MenuScene), 1);
+    if (okK()) zaCtlAct(st, it, dev);
+    const kR = !!KEYS.KeyR, rHit = kR && !st._kR; st._kR = kR;
+    if (it && it.changed && (rHit || (INPUT.usingPad && INPUT.hit('X')))) zaBindResetRow(dev, it.id);
+    if (it && it.id && (INPUT.hit('DEL') || (INPUT.usingPad && INPUT.hit('Y'))) && (it.parts || []).length > 1) zaBindClear2(dev, it.id);
+    if (backHit()) { if (st.armR) { st.armR = 0; zaSfx('back'); } else zaMenuGo(st, () => setScene(this.back || MenuScene), 1); }
   };
   ControlsScene.draw = function () { if (zaC()) return d0.call(this); zaControlsDraw(this); };
 }
@@ -7675,7 +7819,8 @@ function zaProfileDraw(sc) {
     zaTextB(nm, nx, ny, { font: f, color: sc.name ? '#fff' : 'rgba(255,255,255,0.5)', sh: ['rgba(1,22,51,0.55)', 8 * u, 2 * u] });
     ZI.draw(ctx, 'ph-pencil-simple', nx + nw + 22 * u, ny, 20 * u, '#fff', nhov || nameFoc ? 1 : 0.75);
     if (nhov) { ctx.fillStyle = '#fff'; ctx.fillRect(nx, ny + 24 * u, nw + 34 * u, 2 * u); }
-    zaTxt(sc.name ? 'Trainer name' : 'Type a name. Others see it online.', nx, ny + 40 * u, 16 * u, 'rgba(255,255,255,0.7)', 'left', ZA.fBR);
+    // bug-hunt P4: typing starts only once the name is open (Q / E switch the tab until then), so the hint says how to open it
+    zaTxt(sc.name ? 'Trainer name' : INPUT.usingPad ? 'Press X to type a name. Others see it online.' : 'Click it or press F2 to type a name.', nx, ny + 40 * u, 16 * u, 'rgba(255,255,255,0.7)', 'left', ZA.fBR);
     hot(...nr, { hover: () => { if (!zaTouch()) st.focus = 'name'; }, click: () => zaNameEdit(sc) });
     if (nameFoc) sc._cur = { x: cx + 12 * u, y: ny, dir: 'right', key: 'name' };
   }
@@ -7704,7 +7849,7 @@ function zaProfileDraw(sc) {
     if (foc) sc._cur = { x: x + t / 2, y: y + 10 * u, dir: 'down', s: 40, key: 'g' + i };
   }
   // ---- the description, Back and the prompts; while typing, a click anywhere else ends the edit
-  let ds = 'Your trainer name. Up to 12 letters. Others see it online.';
+  let ds = sc.editing ? 'Your trainer name. Up to 12 letters. Others see it online.' : `Your trainer name. Others see it online. ${INPUT.usingPad ? 'X' : 'Enter or F2'} edits it.`;
   if (!sc.editing && st.focus === 'grid') {
     const tile = tiles[st.g], a3 = avatarById(zaProfile3D(sc));
     ds = !tile ? '' : tile.match ? (a3 ? `Use your 3D trainer\u2019s own portrait: ${a3.name}.` : 'Your 3D trainer has no portrait yet.') : `${tile.a.name}. Your portrait in battle, in online lobbies and on team cards.`;
@@ -7832,7 +7977,7 @@ function zaOnlineDraw(sc) {
     zaReg(sc, 'quick', x, y, w, h, () => zaOnlineGo(sc, 'quick', () => { sc.unwatch(); joinGame(l0.code); }), { quiet: true, cur: { x: x - 4 * u, y: y + h / 2, dir: 'right', s: 34 } });
     ctx.save(); ctx.globalAlpha *= qa; if (!calm) ctx.translate((1 - qa) * 40 * u, 0);
     zaRR(x, y, w, h, 4 * u); ctx.fillStyle = ZA.accent; ctx.fill();
-    if (v.press && v.press.id === 'quick') { ctx.save(); ctx.globalAlpha *= 0.9 * ZA.c01(1 - (now - v.press.t0) / 160); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
+    if (v.press && v.press.id === 'quick') { ctx.save(); ctx.globalAlpha *= 0.9 * zaFlashK() * ZA.c01(1 - (now - v.press.t0) / 160); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
     ctx.beginPath(); ctx.arc(x + 22 * u, y + h / 2, 12 * u, 0, 6.283); ctx.fillStyle = '#fefefe'; ctx.fill(); ZI.draw(ctx, 'ph-fill-play', x + 23 * u, y + h / 2, 13 * u, ZA.ink);
     ctx.fillStyle = 'rgba(6,32,57,0.3)'; ctx.fillRect(x + 44 * u, y + h * 0.22, 1.5 * u, h * 0.56);
     ctx.save(); ctx.font = ZA.fB(18 * u); ctx.letterSpacing = '0px'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = ZA.ink;
@@ -8673,7 +8818,9 @@ document.addEventListener('visibilitychange', () => {
   } catch (e) { console.warn('[net] hidden tab', e); }
 });
 function zaNetWatch() {
-  const now = performance.now(), live = !!NET.role && !!NET.conn && typeof B !== 'undefined' && !!B && !!SCENE && !!SCENE.battle && (NET.role === 'host' ? !!NET.guestReady && NETSYNC.on : NETSYNC.lastQ > 0);
+  // not on the results (B.over): the other player may hide their tab there; a dead link still ends through PeerJS' close / error, and a
+  // rematch makes the watchdog live again (bug-hunt U2)
+  const now = performance.now(), live = !!NET.role && !!NET.conn && typeof B !== 'undefined' && !!B && !B.over && !!SCENE && !!SCENE.battle && (NET.role === 'host' ? !!NET.guestReady && NETSYNC.on : NETSYNC.lastQ > 0);
   if (live && !ZN.live) ZN.liveAt = now;
   ZN.live = live;
   if (!live || document.hidden) return;
@@ -8745,6 +8892,405 @@ window.zaSysDraw = function () {
     zaMsgLine(ZA_NO3D, VW / 2, C ? VH - 37 : E.B - 110 * u, C ? 0.64 : u, 1);
   }
 };
+// ==== PLAYER OPTIONS ====
+// The options a PC release ships with, beyond M.P3's rows (docs/adventure/28-accessibility-options.md §2, §4.2, §6-§8: the arena's share;
+// VISUAL-PLAN §1.2-§1.7, visual-menus §6-§7). It sits before SEAMS: its INPUT.poll wrapper is hook 0 of K2's chain (core's poll, then
+// the bindings, then NAV and the fight gate), and SEAMS' HUD fade wraps its HUD scale. In order:
+//   fixes       bug-hunt V4: a Mega form's missing portrait borrows its base species'
+//   flash/shake zaFlashK / zaShakeK: the UI's own white flashes follow Screen flashes, its shakes Screen shake (the 3D's are juice.ts')
+//   HUD size    OPTS.hudScale 0.8-1.3: the fight HUD and choose-next draw with zaFrame's unit scaled about the screen's centre
+//               (zaHudScaled), so H.L / R / T / B parts keep their edges and centred parts their centre; the head-cam tile follows
+//               (ZA_PORTRAIT_RECT comes from the scaled card)
+//   text size   OPTS.textSize: on the menu screens (zaFramed, not phones, not the HUD, not key caps) text under 28u grows x1.2 / x1.35,
+//               capped at 28u, so rows, chips and cards keep their layout
+//   colour      OPTS.cvd 'rg': 28 §7's red-green token swap; shapes beside colour (HP notches, hit marks, the clash meter's YOU / FOE)
+//   bindings    STORE 'binds' (only what differs from the defaults), per device: the Controls screen rebinds a row (capture, the swap
+//               prompt, reset), a post-pass on core's poll rewrites what the sim reads in a fight (zaBindPass), src/game/input.ts takes
+//               lock-on and the pad zoom from window.ZA_BIND, and every key hint reads zaActGlyphs (the HUD's caps, ZA_CTL's rows, prompts)
+
+// ---- bug-hunt V4: a Mega form whose sprite key the sprite table lacks ('0006-1', '0009-1') borrows its base species' portrait, so the
+// HUD's party slot, the pause and the results keep a face after Mega Evolution. Portrait only: anims stays empty, so the sim's timings
+// (animOf is null either way) and the 2D fallbacks don't change
+{ const S = window.SPRITES, D = window.DEX && DEX.species;
+  if (S && D) for (const id in D) { const sp = D[id], k = sp && sp.sprite; if (!k || S[k] || !sp.baseSpecies) continue; const b = D[sp.baseSpecies], bs = b && S[b.sprite]; if (bs && bs.portrait) S[k] = { portrait: bs.portrait, anims: {} }; } }
+
+// ---- the UI's flashes and shakes (28 §8): Screen flashes Off drops every white UI flash (the primary bar's press, the HP bar's drop,
+// a ring coming ready, choose-next's pick, the Loading VS); Reduced (or reduced motion) softens them to 60%. Screen shake scales the HUD
+// card's hit shake and the armed rows' two shakes (0: still)
+function zaFlashK() { const f = zaOpt('flash'); return f === 'off' ? 0 : f === 'reduced' || ZA.calm ? 0.6 : 1; }
+function zaShakeK() { const v = Number(zaOpt('shake')); return Number.isFinite(v) ? clamp(v > 1 ? v / 10 : v, 0, 1) : 1; }
+
+// ---- HUD size (flow-audit R7; PLAN 782: multiplies the HUD's u). While drawHUD or choose-next draws, zaFrame answers with the unit
+// times OPTS.hudScale and its X / Y about the screen's centre (at 100% exactly the frame's own). ZA.hudK is the scale in force (1
+// outside), ZA.inHud marks the HUD's draw (text size leaves it alone)
+ZA.hudScaleOn = true; ZA.hudK = 1; ZA.inHud = false;
+function zaHudScale() { const v = Number(zaOpt('hudScale')); return Number.isFinite(v) ? clamp(Math.round(v * 20) / 20, 0.8, 1.3) : 1; }
+function zaHudScaled(fn, self, args, kMax) {
+  if (ZA.inHud) return fn.apply(self, args);
+  const f0 = zaFrame, k = Math.min(zaHudScale(), kMax ?? 9); ZA.inHud = true; ZA.hudK = k;
+  if (k !== 1) zaFrame = function () { const u = Math.min(VW / 1536, VH / 864) * k; return { u, X: v => VW / 2 + (v - 768) * u, Y: v => VH / 2 + (v - 432) * u }; };
+  try { return fn.apply(self, args); } finally { zaFrame = f0; ZA.inHud = false; ZA.hudK = 1; }
+}
+{ const h0 = drawHUD; drawHUD = function () { return zaHudScaled(h0, this, arguments); }; }
+// choose-next grows with the HUD only as far as it still fits: its row and AUTO ring inside the screen's width (592u either side of the
+// centre, 24u clear of the edge), its title clear of the match panel (which is at the full HUD size); at 100% neither bites
+{ const c0 = zaChooseNext; zaChooseNext = function () {
+  const u0 = Math.min(VW / 1536, VH / 864), k = zaHudScale(), fit = Math.min((VW / 2 - 24 * u0) / (592 * u0), (VH / 2 - (124 * k + 8) * u0) / (247 * u0));
+  return zaHudScaled(c0, this, arguments, Math.max(k < 1 ? k : 1, fit));
+}; }
+// Settings' HUD size card: a 16:9 sketch of the fight under the slider, the HUD's blocks at the chosen size (the card, the party, the
+// move rhombi and rings, the match panel, the timer), so the change reads before a fight
+function zaHudPreview(cx, y, w, u, k) {
+  const W = Math.min(w - 120 * u, 240 * u), H = W * 9 / 16, x = cx - W / 2, s = W / 1536 * k, L = v => x + v * s, R = v => x + W - v * s, T = v => y + v * s, Bt = v => y + H - v * s;
+  ctx.save(); zaRR(x, y, W, H, 8 * u); ctx.fillStyle = 'rgba(1,14,34,0.55)'; ctx.fill(); ctx.clip();
+  const g = ctx.createLinearGradient(0, y, 0, y + H); g.addColorStop(0, '#8fd3f0'); g.addColorStop(0.45, '#cfeefa'); g.addColorStop(0.46, '#7fb98a'); g.addColorStop(1, '#4e8a63'); ctx.fillStyle = g; ctx.fillRect(x, y, W, H);
+  ctx.fillStyle = 'rgba(1,14,34,0.18)'; ctx.fillRect(x, y, W, H);
+  const box = (bx, by, bw, bh, c, r = 2) => { zaRR(bx, by, bw, bh, r * u); ctx.fillStyle = c; ctx.fill(); };
+  box(L(48), Bt(228), 96 * s, 96 * s, ZA.pastT, 2); box(L(160), Bt(193), 232 * s, 14 * s, '#fff'); box(L(160), Bt(161), 232 * s, 15 * s, ZA.hpG);
+  for (let i = 0; i < 6; i++) box(L(48) + i * 52 * s, Bt(96), 44 * s, 44 * s, i ? 'rgba(255,255,255,0.35)' : ZA.tileOn);
+  const mx = R(330), my = Bt(164), hd = 36 * s, Rr = hd + 6 * s / Math.SQRT2;
+  for (const [ox, oy] of _zaPosPC) { zaDiamond(mx + ox * Rr, my + oy * Rr, hd); ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fill(); }
+  for (const [dx, r] of [[74, 26], [138, 22]]) { ctx.beginPath(); ctx.arc(R(dx), Bt(90), r * s, 0, 6.283); ctx.fillStyle = 'rgba(1,14,34,0.7)'; ctx.fill(); ctx.lineWidth = Math.max(1, 3 * s); ctx.strokeStyle = '#fff'; ctx.stroke(); }
+  box(0 + x, T(36), 420 * s, 40 * s, 'rgba(42,141,176,0.7)'); box(x, T(84), 420 * s, 40 * s, 'rgba(195,69,90,0.7)'); box(R(48) - 90 * s, T(38), 90 * s, 28 * s, 'rgba(237,255,255,0.85)');
+  ctx.restore();
+  zaRR(x, y, W, H, 8 * u); ctx.lineWidth = Math.max(1, u); ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.stroke();
+}
+// Settings' Colour assist card: under the panels, a sample in the colours now in force: your side and the foe's (YOU / FOE), three HP
+// bars at 80 / 40 / 15% (notched while it's on) and a super-effective number with its mark
+function zaCvdPreview(cx, y, u) {
+  const w = 120 * u, gap = 14 * u, x0 = cx - (2 * 56 * u + 3 * w + 4 * gap) / 2;
+  let x = x0;
+  for (const [lab, col] of [['YOU', ZA.you], ['FOE', ZA.foe]]) { const pw = 56 * u; zaRR(x, y - 12 * u, pw, 24 * u, 4 * u); ctx.fillStyle = col; ctx.fill(); zaTxt(lab, x + pw / 2, y + u, 12 * u, '#fff', 'center', ZA.fD); x += pw + gap; }
+  for (const fr of [0.8, 0.4, 0.15]) { zaHpBar(x, y - 5 * u, w, 10 * u, { fr, chunk: fr, up: fr, flash: 0 }, 0, 0, u); x += w + gap; }
+}
+{ const p0 = zaSetPanels; zaSetPanels = function (it, st, bx, by, bw, bh, u) { p0.apply(this, arguments); if (it.preview === 'cvd') zaCvdPreview(bx + bw / 2, by + bh - 56 * u, u); }; }
+{ const s0 = zaSetSlider; zaSetSlider = function (it, st, bx, by, bw, bh, u) { s0.apply(this, arguments); if (it.preview === 'hud') zaHudPreview(bx + bw / 2, by + 284 * u, bw, u, it.slider.get()); }; }
+
+// ---- text size (28 §6): Standard 1, Large 1.2, Largest 1.35 on the menu screens' text under 28u (headers, values shown large and the
+// wide-caps titles are already big), capped at 28u. ZA.tK is set once a frame (zaTextTick, from the poll hook) for the scene on screen
+const ZA_TSK = { std: 1, large: 1.2, largest: 1.35 };
+ZA.tK = 1; ZA.inGlyph = false;
+{ const fD0 = ZA.fD, fB0 = ZA.fB, fBR0 = ZA.fBR;
+  const sz = px => { if (ZA.tK === 1 || ZA.inHud || ZA.inGlyph || ZA.tsOff || !(px > 0)) return px; const u = Math.min(VW / 1536, VH / 864), r = px / u; return r >= 28 ? px : Math.min(28, r * ZA.tK) * u; };
+  ZA.fD = px => fD0(sz(px)); ZA.fB = px => fB0(sz(px)); ZA.fBR = px => fBR0(sz(px)); }
+{ const k0 = zaKeyFace; zaKeyFace = function () { const g = ZA.inGlyph; ZA.inGlyph = true; try { return k0.apply(this, arguments); } finally { ZA.inGlyph = g; } }; }
+// the description line (26u, already must-read size) keeps its own steps (26 / 22 / 20u), so a long line still fits instead of an ellipsis
+ZA.tsOff = false;
+{ const d0 = zaDesc; zaDesc = function () { const g = ZA.tsOff; ZA.tsOff = true; try { return d0.apply(this, arguments); } finally { ZA.tsOff = g; } }; }
+function zaTextTick() { const k = ZA_TSK[zaOpt('textSize')] || 1; ZA.tK = k !== 1 && typeof SCENE !== 'undefined' && SCENE && SCENE.zaFramed && !zaC() ? k : 1; }
+
+// ---- colour assist (28 §7: nothing by colour alone). Red-green swaps the foe's coral for orange and the HP ramp's green-yellow-red for
+// blue-yellow-orange (src/ reads ZA.foe, ZA.crossOn live: the lock-on ring, the aim arcs, the KO marker follow). Shapes on top while it
+// is on (ZA.cvd): HP bars notched at 50% and 20% (zaHpBar), ▲▲ / ✦ / ▼ beside super effective, critical and weak numbers (zaNumMark),
+// YOU / FOE on the clash meter, type glyphs for the team rows' move bars. Type colours stay canonical: every type disc carries its glyph
+const ZA_CVD = { foe: '#e07b28', foeA: '#e07b28', foeB: '#9a4a12', foeD: '#b8641c', crossOn: '#e07b28', hpG: '#4fb3ff', hpY: '#f5d547', hpR: '#c2401a' };
+const ZA_CVD0 = {}; for (const k in ZA_CVD) ZA_CVD0[k] = ZA[k];
+ZA.cvd = false;
+function zaApplyCvd() {
+  const on = zaOpt('cvd') === 'rg'; if (on === ZA.cvd) return;
+  ZA.cvd = on; for (const k in ZA_CVD) ZA[k] = on ? ZA_CVD[k] : ZA_CVD0[k];
+  _zaGr.clear();   // gradients cached with the old tokens
+}
+addEventListener('za-opt', e => { if (e.detail && e.detail.k === 'cvd') zaApplyCvd(); });
+queueMicrotask(() => { try { zaApplyCvd(); } catch (e) { console.warn('[options] colour assist:', e); } });   // once SEAMS has built OPTS
+
+// ---- bindings (28 §4.2). An input is a KeyboardEvent.code ('KeyQ'), 'Mouse0'-'Mouse4' (left, middle, right, back, forward), a pad
+// button 'B0'-'B16' (standard mapping: A B X Y LB RB LT RT View Menu L3 R3 D-pad up down left right, Guide) or a chord 'B6+B7'. Each
+// action has up to two inputs; the first is the one Change sets (Pause keeps Esc first and changes its second). fixed: drawn, never
+// rebound (the mouse and sticks aim and move; the wheel zooms). when: listed only while its feature is on
+const ZA_HOLD_D = 'Hold to fire the moment the cooldown ends. Pressing a little early is buffered.';
+const ZA_ACTS = {
+  kb: [
+    { id: 'up', sec: 'MOVEMENT', label: 'Move forward', def: ['KeyW'], desc: 'Walk the way the camera faces.' },
+    { id: 'left', sec: 'MOVEMENT', label: 'Move left', def: ['KeyA'], desc: 'Step to the left.' },
+    { id: 'down', sec: 'MOVEMENT', label: 'Move back', def: ['KeyS'], desc: 'Walk back toward the camera.' },
+    { id: 'right', sec: 'MOVEMENT', label: 'Move right', def: ['KeyD'], desc: 'Step to the right.' },
+    { id: 'look', sec: 'MOVEMENT', label: 'Camera + aim', fixed: { glyphs: ['mouse'], test: ['move'] }, desc: 'Turn the camera. Your moves fire where it points. Click the arena to capture the mouse.' },
+    { id: 'lock', sec: 'MOVEMENT', label: 'Lock-on', def: ['Tab', 'Mouse1'], desc: 'Keep the camera on your opponent.' },
+    { id: 'zoom', sec: 'MOVEMENT', label: 'Zoom', fixed: { glyphs: ['mouse_scroll'], test: ['scroll'] }, desc: 'Bring the camera closer or move it back.' },
+    { id: 'dodge', sec: 'MOVEMENT', label: 'Dodge jump', def: ['Space', 'ShiftLeft'], desc: 'A quick hop out of harm\u2019s way.' },
+    { id: 'm1', sec: 'BATTLE', label: 'Move 1', def: ['Mouse0'], desc: ZA_HOLD_D }, { id: 'm2', sec: 'BATTLE', label: 'Move 2', def: ['Mouse2'], desc: ZA_HOLD_D },
+    { id: 'm3', sec: 'BATTLE', label: 'Move 3', def: ['KeyQ'], desc: ZA_HOLD_D }, { id: 'm4', sec: 'BATTLE', label: 'Move 4', def: ['KeyE'], desc: ZA_HOLD_D },
+    ...[1, 2, 3, 4, 5, 6].map(n => ({ id: 's' + n, sec: 'BATTLE', label: 'Swap to slot ' + n, def: ['Digit' + n, 'Numpad' + n], desc: `Switch to the Pok\u00E9mon in party slot ${n}.` })),
+    { id: 'mega', sec: 'BATTLE', label: 'Mega Evolve', def: ['KeyF'], desc: 'Mega Evolve when your Pok\u00E9mon holds its Mega Stone.' },
+    { id: 'pause', sec: 'SYSTEM', label: 'Pause', def: ['Escape', 'KeyP'], lock0: true, desc: 'Pause the fight and open the menu. Esc always pauses too.' },
+    { id: 'help', sec: 'SYSTEM', label: 'Show controls', def: ['KeyH'], when: () => !!ZA.ctlHold, desc: 'Hold to see these controls over the fight. It keeps running. F1 works too.' },
+  ],
+  pad: [
+    { id: 'move', sec: 'MOVEMENT', label: 'Move', fixed: { glyphs: ['xbox_ls'], test: ['ls'] }, desc: 'Walk and run around the arena.' },
+    { id: 'look', sec: 'MOVEMENT', label: 'Camera + aim', fixed: { glyphs: ['xbox_rs'], test: ['rs'] }, desc: 'Turn the camera. Your moves fire where it points.' },
+    { id: 'lock', sec: 'MOVEMENT', label: 'Lock-on', def: ['B11'], desc: 'Keep the camera on your opponent.' },
+    { id: 'zin', sec: 'MOVEMENT', label: 'Zoom in', def: ['B12'], desc: 'Bring the camera closer while you hold it.' },
+    { id: 'zout', sec: 'MOVEMENT', label: 'Zoom out', def: ['B13'], desc: 'Move the camera back while you hold it.' },
+    { id: 'dodge', sec: 'MOVEMENT', label: 'Dodge jump', def: ['B4'], desc: 'A quick hop out of harm\u2019s way.' },
+    { id: 'm1', sec: 'BATTLE', label: 'Move 1', def: ['B0'], desc: ZA_HOLD_D }, { id: 'm2', sec: 'BATTLE', label: 'Move 2', def: ['B1'], desc: ZA_HOLD_D },
+    { id: 'm3', sec: 'BATTLE', label: 'Move 3', def: ['B2'], desc: ZA_HOLD_D }, { id: 'm4', sec: 'BATTLE', label: 'Move 4', def: ['B3'], desc: ZA_HOLD_D },
+    { id: 'wheel', sec: 'BATTLE', label: 'Swap wheel', def: ['B5'], desc: 'Hold it and point the right stick at a Pok\u00E9mon, then let go to switch.' },
+    { id: 'mega', sec: 'BATTLE', label: 'Mega Evolve', def: ['B6+B7'], desc: 'Mega Evolve when your Pok\u00E9mon holds its Mega Stone.' },
+    { id: 'pause', sec: 'SYSTEM', label: 'Pause', fixed: { glyphs: ['xbox_start'], test: ['menu'] }, desc: 'Pause the fight and open the menu. Start always pauses.' },
+    { id: 'help', sec: 'SYSTEM', label: 'Show controls', def: ['B8'], when: () => !!ZA.ctlHold, desc: 'Hold to see these controls over the fight. It keeps running.' },
+  ],
+};
+// refused at capture: the browser's own keys and the pad's Start / Guide (28 §4.2); Esc cancels a capture; F1 always shows the controls
+const ZA_RESERVED = new Set(['F1', 'F5', 'F11', 'F12', 'ContextMenu', 'PrintScreen', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'OSLeft', 'OSRight', 'Fn']);
+const ZA_PAD_G = ['xbox_a', 'xbox_b', 'xbox_x', 'xbox_y', 'xbox_lb', 'xbox_rb', 'xbox_lt', 'xbox_rt', 'xbox_back', 'xbox_start', 'xbox_l3', 'xbox_r3', 'xbox_dup', 'xbox_ddown', 'xbox_dleft', 'xbox_dright', 'xbox_guide'];
+const ZA_PAD_T = ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'view', 'menu', 'l3', 'r3', 'dup', 'ddown', 'dleft', 'dright', 'guide'];
+const ZA_PAD_N = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3', 'D-pad up', 'D-pad down', 'D-pad left', 'D-pad right', 'Guide'];
+for (const [k, v] of Object.entries({ xbox_l3: ['stick', 'L3'], xbox_r3: ['stick', 'R3'], xbox_dup: ['ico', null, 'arrow-up'], xbox_ddown: ['ico', null, 'arrow-down'], xbox_dleft: ['ico', null, 'arrow-left'],
+  xbox_dright: ['ico', null, 'arrow-right'], xbox_guide: ['ico', null, 'game-controller'], mouse_b4: ['key', 'MB4', null, 1.7], mouse_b5: ['key', 'MB5', null, 1.7], key_h: ['key', 'H'] })) if (!ZK[k]) ZK[k] = v;
+// key caps for any code: the kit's own names where they exist (so their pressed states hold), a letter or digit cap, else a labelled cap
+const ZA_KC = { Space: 'key_space', ShiftLeft: 'key_shift', Enter: 'key_enter', Delete: 'key_delete', Tab: 'key_tab', Escape: 'key_esc', F2: 'key_f2', ArrowUp: 'key_up', ArrowDown: 'key_down', ArrowLeft: 'key_left', ArrowRight: 'key_right', ControlLeft: 'key_ctrl' };
+const ZA_KLAB = { ShiftRight: 'R-SHIFT', Backspace: 'BKSP', CapsLock: 'CAPS', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', IntlBackslash: '\\', Semicolon: ';', Quote: '\'', Comma: ',', Period: '.', Slash: '/',
+  Insert: 'INS', Home: 'HOME', End: 'END', PageUp: 'PGUP', PageDown: 'PGDN', NumpadAdd: 'NUM+', NumpadSubtract: 'NUM-', NumpadMultiply: 'NUM*', NumpadDivide: 'NUM/', NumpadDecimal: 'NUM.', NumpadEnter: 'NUM\u21B5' };
+const ZA_KNAME = { Space: 'Space', ShiftLeft: 'Left Shift', ShiftRight: 'Right Shift', Enter: 'Enter', Tab: 'Tab', Escape: 'Esc', Delete: 'Delete', Backspace: 'Backspace', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right' };
+const ZB = { kb: {}, pad: {}, n: 0, mv: false, cap: null, swap: null, layout: null, mb: [false, false, false, false, false] };
+function zaKeyGlyph(code) {
+  if (ZA_KC[code]) return ZA_KC[code];
+  const m = /^Key([A-Z])$/.exec(code) || /^Digit(\d)$/.exec(code);
+  if (m) { const n = 'key_' + m[1].toLowerCase(); if (!ZK[n]) ZK[n] = ['key', m[1]]; return n; }
+  const n = 'kc_' + code;
+  if (!ZK[n]) { const np = /^Numpad(\d)$/.exec(code), lab = np ? 'NUM' + np[1] : /^F\d{1,2}$/.test(code) ? code : ZA_KLAB[code] || code.replace(/(Left|Right)$/, '').toUpperCase().slice(0, 5); ZK[n] = ['key', lab, null, lab.length <= 1 ? 1 : Math.min(2.6, 0.9 + lab.length * 0.3)]; }
+  return n;
+}
+const zaInGlyphs = (inp, dev) => !inp ? [] : dev === 'pad' ? inp.split('+').map(b => ZA_PAD_G[+b.slice(1)] || '').filter(Boolean)
+  : /^Mouse\d$/.test(inp) ? [['mouse_left', 'mouse_mid', 'mouse_right', 'mouse_b4', 'mouse_b5'][+inp[5]]].filter(Boolean) : [zaKeyGlyph(inp)];
+const zaInTests = (inp, dev) => !inp ? [] : dev === 'pad' ? inp.split('+').map(b => ZA_PAD_T[+b.slice(1)]).filter(Boolean) : /^Mouse\d$/.test(inp) ? [['lmb', 'mmb', 'rmb', 'mb3', 'mb4'][+inp[5]]] : [inp];
+function zaInName(inp, dev) {
+  if (!inp) return '';
+  if (dev === 'pad') return inp.split('+').map(b => ZA_PAD_N[+b.slice(1)] || b).join(' + ');
+  if (/^Mouse\d$/.test(inp)) return ['Left click', 'Middle click', 'Right click', 'Mouse back', 'Mouse forward'][+inp[5]] || inp;
+  if (ZA_KNAME[inp]) return ZA_KNAME[inp];
+  const g = ZK[zaKeyGlyph(inp)], l = g && g[1]; return l ? (l.length > 2 && !/^(F\d+|NUM.*)$/.test(l) ? l[0] + l.slice(1).toLowerCase() : l) : inp;
+}
+const zaActIns = (id, dev) => (ZB[dev] && ZB[dev][id]) || [];
+const zaActDef = (id, dev) => ZA_ACTS[dev].find(a => a.id === id);
+// the glyph names of an action's inputs (chords spelled out), the HUD's and the hints' one source
+function zaActGlyphs(id, dev) { const a = zaActDef(id, dev); if (a && a.fixed) return a.fixed.glyphs; const o = []; for (const i of zaActIns(id, dev)) o.push(...zaInGlyphs(i, dev)); return o; }
+const zaActName = (id, dev) => zaInName(zaActIns(id, dev).find(i => !(id === 'pause' && i === 'Escape')) || zaActIns(id, dev)[0], dev);
+const zaActNames = (id, dev) => zaActIns(id, dev).map(i => zaInName(i, dev)).join(' \u00B7 ');
+// a short keyboard label (the party tiles' corner digits, the swap ring's word): a cap's own text, else nothing
+function zaActLabel(id) { const i = zaActIns(id, 'kb')[0]; if (!i || /^Mouse/.test(i)) return ''; const g = ZK[zaKeyGlyph(i)], l = g && g[1]; return l && l.length <= 4 ? l : ''; }
+// the swap ring's word: "1-6" while the six keys run in order on one row of digits (or the numpad), else the first one's key and an
+// ellipsis (each party tile shows its own key in its corner)
+function zaSwapWord() {
+  const L = [1, 2, 3, 4, 5, 6].map(n => zaActIns('s' + n, 'kb')[0] || ''), run = L.every((c, i) => c === 'Digit' + (i + 1)) || L.every((c, i) => c === 'Numpad' + (i + 1));
+  const a = zaActLabel('s1'), b = zaActLabel('s6'); return run && a && b ? a + '-' + b : a ? a + '\u2026' : '';
+}
+const zaSameIns = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
+function zaBindChanged() { let n = 0; for (const dev of ['kb', 'pad']) for (const a of ZA_ACTS[dev]) if (a.def && !zaSameIns(zaActIns(a.id, dev), a.def)) n++; return n; }
+// load: a saved list that isn't strings, holds an input twice on its device or drops Pause's Esc is refused (that device's defaults)
+function zaBindLoad() {
+  const s = STORE.get('binds', null);
+  for (const dev of ['kb', 'pad']) {
+    const o = {}, seen = new Set(); let ok = true;
+    for (const a of ZA_ACTS[dev]) {
+      if (!a.def) continue;
+      const v = s && typeof s === 'object' && s[dev] && s[dev][a.id];
+      const L = Array.isArray(v) && v.length <= 2 && v.every(x => typeof x === 'string' && x.length > 0 && x.length < 24) ? v.slice() : a.def.slice();
+      if (a.lock0 && L[0] !== a.def[0]) ok = false;
+      for (const x of L) { if (seen.has(x)) ok = false; seen.add(x); }
+      o[a.id] = L;
+    }
+    ZB[dev] = ok ? o : Object.fromEntries(ZA_ACTS[dev].filter(a => a.def).map(a => [a.id, a.def.slice()]));
+  }
+  zaBindApply();
+}
+function zaBindSave() {
+  const o = { v: 1, kb: {}, pad: {} };
+  for (const dev of ['kb', 'pad']) for (const a of ZA_ACTS[dev]) if (a.def && !zaSameIns(zaActIns(a.id, dev), a.def)) o[dev][a.id] = zaActIns(a.id, dev).slice();
+  STORE.set('binds', o); zaBindApply();
+}
+// after any change: the HUD's move caps (and render.js's, which the editor reads) and the pad rhombi's places, the caps' pressed
+// states, and whether the fight's post-pass has anything to rewrite
+const ZA_PRESS0 = Object.assign({}, ZA_PRESS);
+function zaBindApply() {
+  ZB.n = zaBindChanged();
+  ZB.mv = ['up', 'left', 'down', 'right'].some(id => !zaSameIns(zaActIns(id, 'kb'), zaActDef(id, 'kb').def));
+  for (let i = 0; i < 4; i++) {
+    const kg = zaActGlyphs('m' + (i + 1), 'kb')[0] || '', pg = zaActGlyphs('m' + (i + 1), 'pad')[0] || '';
+    _zaPcI[i] = kg; _zaPadI[i] = pg;
+    if (typeof PC_ICONS !== 'undefined') PC_ICONS[i] = kg; if (typeof PAD_ICONS !== 'undefined') PAD_ICONS[i] = pg;
+  }
+  // a move on a face button sits where that button is (A bottom, B right, X left, Y top); the rest keep their own place, or the next free
+  const DEF = [[0, 1], [1, 0], [-1, 0], [0, -1]], FACE = { B0: [0, 1], B1: [1, 0], B2: [-1, 0], B3: [0, -1] }, used = new Set(), pos = [];
+  for (let i = 0; i < 4; i++) { const f = FACE[zaActIns('m' + (i + 1), 'pad')[0]]; if (f && !used.has(String(f))) { pos[i] = f; used.add(String(f)); } }
+  for (let i = 0; i < 4; i++) if (!pos[i]) { pos[i] = !used.has(String(DEF[i])) ? DEF[i] : DEF.find(q => !used.has(String(q))); used.add(String(pos[i])); }
+  for (let i = 0; i < 4; i++) _zaPosPad[i] = pos[i];
+  for (const k in ZA_PRESS) delete ZA_PRESS[k]; Object.assign(ZA_PRESS, ZA_PRESS0);
+  const drive = { m1: 'M1', m2: 'M2', m3: 'M3', m4: 'M4', dodge: 'DODGE', mega: 'MEGA', s1: 'S1', s2: 'S2', s3: 'S3', s4: 'S4', s5: 'S5', s6: 'S6' };
+  for (const id in drive) for (const g of zaActGlyphs(id, 'kb')) if (/^(key_|kc_)/.test(g)) ZA_PRESS[g] = drive[id];
+}
+// the keyboard's own labels (an AZERTY player sees A Z on the Q W positions), where the browser offers the layout map
+try { navigator.keyboard && navigator.keyboard.getLayoutMap && navigator.keyboard.getLayoutMap().then(m => {
+  ZB.layout = m; let n = 0;
+  m.forEach((ch, code) => { if (!/^(Key[A-Z]|Digit\d)$/.test(code) || !ch || ch.length !== 1) return; const g = ZK[zaKeyGlyph(code)], L = ch.toUpperCase(); if (g && g[0] === 'key' && g[1] && g[1].length === 1 && g[1] !== L) { g[1] = L; n++; } });
+  if (n) _zaIconC.clear();
+}).catch(() => {}); } catch { }
+
+// ---- raw input. The mouse's five buttons from the window's capture phase (core counts every button but the right one as the left, and
+// input.ts swallows the middle one); a bound side button keeps the browser from going back or forward in a fight
+const zaInFight = () => typeof SCENE !== 'undefined' && !!SCENE && !!SCENE.battle;
+const zaBoundKb = inp => ZA_ACTS.kb.some(a => a.def && zaActIns(a.id, 'kb').includes(inp));
+addEventListener('mousedown', e => {
+  const b = e.button; if (b >= 0 && b < 5) ZB.mb[b] = true;
+  const C = ZB.cap;
+  if (C) { e.preventDefault(); e.stopImmediatePropagation(); if (C.dev === 'kb' && C.armM && b >= 0 && b < 5) zaCapGot('Mouse' + b); return; }
+  if ((b === 3 || b === 4) && zaInFight() && zaBoundKb('Mouse' + b)) e.preventDefault();
+}, true);
+addEventListener('mouseup', e => {
+  const b = e.button; if (b >= 0 && b < 5) ZB.mb[b] = false;
+  if (ZB.cap && !e.buttons) ZB.cap.armM = true;
+  if ((b === 3 || b === 4) && (ZB.cap || (zaInFight() && zaBoundKb('Mouse' + b)))) e.preventDefault();
+}, true);
+addEventListener('blur', () => { ZB.mb.fill(false); });
+// a bound key that starts a browser action (/, ', Backspace, F-keys) does nothing else in a fight
+addEventListener('keydown', e => {
+  const C = ZB.cap;
+  if (C) {   // capturing: the key is the binding (or Esc, the cancel); it never reaches the game
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.repeat || !e.code) return;
+    if (e.code === 'Escape') { zaCapEnd(false); return; }
+    if (C.dev !== 'kb') return;   // the controller tab binds the pad's buttons (Esc still cancels)
+    if (ZA_RESERVED.has(e.code)) { zaToast(e.code === 'F1' ? 'F1 always shows the controls.' : 'The browser uses this key.'); zaSfx('deny'); return; }
+    zaCapGot(e.code); return;
+  }
+  if (zaInFight() && e.code && e.code !== 'Escape' && !ZA_RESERVED.has(e.code) && zaBoundKb(e.code)) e.preventDefault();
+}, true);
+function zaInKb(inp) {
+  if (inp.charCodeAt(0) === 77 && /^Mouse\d$/.test(inp)) { const b = +inp[5]; return b === 0 ? !!MOUSE.down && ZB.mb[0] : b === 2 ? !!MOUSE.downR : !!ZB.mb[b]; }
+  return !!KEYS[inp];
+}
+function zaPadsStd() { const all = (INPUT.pads || []).filter(Boolean), std = all.filter(p => p.mapping === 'standard'); return std.length ? std : all; }
+const zaPadBtn = (i, P) => P.some(p => p.buttons && p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.5));
+const zaInPad = (inp, P) => P.length > 0 && inp.split('+').every(b => zaPadBtn(+b.slice(1), P));
+function zaActHeld(id) {
+  for (const i of zaActIns(id, 'kb')) if (zaInKb(i)) return true;
+  const P = zaPadsStd(); for (const i of zaActIns(id, 'pad')) if (zaInPad(i, P)) return true;
+  return false;
+}
+// any fight input still down, as bound (the results' gate, flow R1)
+const ZA_FIGHT_ACTS = ['m1', 'm2', 'm3', 'm4', 'dodge', 'mega', 's1', 's2', 's3', 's4', 's5', 's6'];
+function zaFightBoundHeld() { if (!ZB.n) return false; for (const id of ZA_FIGHT_ACTS) if (zaActHeld(id)) return true; return false; }
+
+// ---- the fight's post-pass (hook 0 of K2's poll chain): in a fight, with any binding changed, the bits the sim reads are rebuilt from
+// the bindings (28 §4.2: M1-M4, DODGE, MEGA, S1-S6, START, RB for the pad's swap wheel, and mx / my when the move keys moved), plus
+// LOCK / ZIN / ZOUT for input.ts (window.ZA_BIND). Touch keeps its own buttons (touch.js names them as the pad's). Untouched: nothing
+// is written. Menus (the pause, the results) read OK, BACKK and INPUT.menu, which stay core's
+function zaBindPass(I) {
+  if (!ZB.n || !zaInFight()) return;
+  const c = I.cur, P = zaPadsStd(), T = window.TOUCH && TOUCH.on ? TOUCH.h : null;
+  const k = id => { for (const x of zaActIns(id, 'kb')) if (zaInKb(x)) return true; return false; };
+  const p = id => { if (P.length) for (const x of zaActIns(id, 'pad')) if (zaInPad(x, P)) return true; return false; };
+  const t = n => !!(T && T[n]);
+  c.M1 = k('m1') || p('m1') || t('A'); c.M2 = k('m2') || p('m2') || t('B'); c.M3 = k('m3') || p('m3') || t('X'); c.M4 = k('m4') || p('m4') || t('Y');
+  c.DODGE = k('dodge') || p('dodge') || t('LB');
+  c.MEGA = k('mega') || p('mega') || t('MEGA');
+  for (let i = 1; i <= 6; i++) c['S' + i] = k('s' + i) || (!!T && !!KEYS['Digit' + i]);   // touch's party taps press the digit
+  c.START = !!KEYS.Escape || k('pause') || zaPadBtn(9, P) || t('START');
+  c.RB = p('wheel') || t('RB');
+  c.LOCK = k('lock') || p('lock'); c.ZIN = p('zin'); c.ZOUT = p('zout');
+  if (ZB.mv) {
+    const dz = v => Math.abs(v) < 0.22 ? 0 : v, ax = i => { let v = 0; for (const q of P) { const a = (q.axes && q.axes[i]) || 0; if (Math.abs(a) > Math.abs(v)) v = a; } return v; };
+    let mx = dz(ax(0)) + (k('right') ? 1 : 0) - (k('left') ? 1 : 0), my = dz(ax(1)) + (k('down') ? 1 : 0) - (k('up') ? 1 : 0);
+    if (T) { mx += TOUCH.sx || 0; my += TOUCH.sy || 0; }
+    const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
+    I.mx = mx; I.my = my;
+  }
+}
+// src/game/input.ts reads this once a frame (pollLook): lock-on held / pressed and the pad's zoom, while the bindings drive the fight
+window.ZA_BIND = () => {
+  const c = INPUT.cur; if (!c || c.LOCK === undefined) return null;
+  return { lock: !!c.LOCK, lockHit: !!c.LOCK && !(INPUT.prev && INPUT.prev.LOCK), zoom: (c.ZOUT ? 1 : 0) - (c.ZIN ? 1 : 0) };
+};
+{ const p0 = INPUT.poll;
+  INPUT.poll = function (dt) { const r = p0.call(this, dt); zaTextTick(); zaBindPass(this); zaCapTick(); return r; };
+}
+
+// ---- ZA_CTL's rows from the bindings (zaControlRows calls this): a row of several actions shows each one's first input (W A S D, 1-6);
+// a row of one action shows all of its inputs
+const ZA_CTL_ACT = {
+  Move: { kb: ['up', 'left', 'down', 'right'] }, 'Lock-on': { kb: ['lock'], pad: ['lock'] }, Zoom: { pad: ['zin', 'zout'] }, 'Dodge jump': { kb: ['dodge'], pad: ['dodge'] },
+  'Move 1': { kb: ['m1'], pad: ['m1'] }, 'Move 2': { kb: ['m2'], pad: ['m2'] }, 'Move 3': { kb: ['m3'], pad: ['m3'] }, 'Move 4': { kb: ['m4'], pad: ['m4'] },
+  Swap: { kb: ['s1', 's2', 's3', 's4', 's5', 's6'], pad: ['wheel'] }, 'Mega Evolve': { kb: ['mega'], pad: ['mega'] }, Pause: { kb: ['pause'] }, 'Show controls': { kb: ['help'], pad: ['help'] },
+};
+function zaCtlBound(label, dev) {
+  const m = ZA_CTL_ACT[label], ids = m && m[dev]; if (!ids) return null;
+  const many = ids.length > 1, glyphs = [], test = [];
+  for (const id of ids) for (const inp of many ? zaActIns(id, dev).slice(0, 1) : zaActIns(id, dev)) { glyphs.push(...zaInGlyphs(inp, dev)); test.push(...zaInTests(inp, dev)); }
+  if (label === 'Swap' && dev === 'pad') { glyphs.push('xbox_rs'); test.push('rs'); }
+  return { glyphs, test };
+}
+// the Controls screen's list: one row per action (the move keys and swap slots apart), then the device's Reset
+function zaBindRows(dev) {
+  const rows = ZA_ACTS[dev].filter(a => !a.when || a.when()).map(a => {
+    if (a.fixed) return { sec: a.sec, label: a.label, id: a.id, fixed: true, parts: a.fixed.glyphs.map(g => [g]), glyphs: a.fixed.glyphs, test: a.fixed.test, desc: a.desc };
+    const L = zaActIns(a.id, dev);
+    return { sec: a.sec, label: a.label, id: a.id, a, parts: L.map(x => zaInGlyphs(x, dev)), glyphs: L.flatMap(x => zaInGlyphs(x, dev)), test: L.flatMap(x => zaInTests(x, dev)), desc: a.desc, changed: !zaSameIns(L, a.def) };
+  });
+  rows.push({ sec: 'DEFAULTS', label: dev === 'pad' ? 'Reset the controller' : 'Reset keyboard & mouse', reset: true, parts: [], glyphs: [], test: [],
+    desc: dev === 'pad' ? 'Put every controller button back as the game ships it.' : 'Put every key and mouse button back as the game ships it.' });
+  return rows;
+}
+
+// ---- capture (28 §4.2): Change turns the row white with a mint PRESS A KEY (or BUTTON) pennant and a 5 s cue ring. The next key or
+// mouse button (keyboard tab), or pad button (controller tab), binds; Esc cancels, and on a pad a 1 s hold of B does (a short press
+// binds B). The first press waits until everything held when Change was pressed has been let go. An input another action holds arms
+// the row: "Also Move 3. Swap them?" (Enter / A swaps, anything else keeps both as they were)
+function zaCapStart(dev, id) {
+  ZB.swap = null;
+  ZB.cap = { dev, id, t0: performance.now(), armM: !(MOUSE.down || MOUSE.downR || ZB.mb.some(Boolean)), armP: false, pb: [], bT: null };
+  zaSfx('cycle');
+}
+function zaCapEnd(ok) { if (!ZB.cap) return; ZB.cap = null; ZB.eat = true; if (!ok) zaSfx('back'); }
+function zaCapGot(inp) {
+  const C = ZB.cap; if (!C) return;
+  const dev = C.dev, a = zaActDef(C.id, dev), L = zaActIns(C.id, dev), slot = a.lock0 ? 1 : 0;
+  ZB.cap = null; ZB.eat = true; ZB.flash = { dev, id: C.id, t: zaUiNow() };
+  if (L[slot] === inp) { zaSfx('confirm'); return; }
+  const j = L.indexOf(inp);
+  if (j >= 0) { if (a.lock0 && j === 0) { zaSfx('deny'); return; } L.splice(j, 1); L.splice(slot, 0, inp); zaBindSave(); zaSfx('confirm'); return; }   // its own other input: moved up
+  const o = ZA_ACTS[dev].find(b => b.def && b.id !== C.id && zaActIns(b.id, dev).includes(inp));
+  if (o) { ZB.swap = { dev, id: C.id, other: o.id, inp, t: zaUiNow() }; zaSfx('delete'); return; }
+  L[slot] = inp; zaBindSave(); zaSfx('confirm');
+}
+// the swap: this action takes the input; the other takes this one's old input in its place (or just loses it, if there was none)
+function zaSwapDo() {
+  const S = ZB.swap; if (!S) return; ZB.swap = null;
+  const a = zaActDef(S.id, S.dev), A = zaActIns(S.id, S.dev), O = zaActIns(S.other, S.dev), slot = a.lock0 ? 1 : 0, old = A[slot], oi = O.indexOf(S.inp);
+  if (oi >= 0) { if (old && !O.includes(old)) O[oi] = old; else O.splice(oi, 1); }
+  A[slot] = S.inp; zaBindSave(); zaSfx('confirm'); ZB.flash = { dev: S.dev, id: S.id, t: zaUiNow() };
+}
+// one row back to its defaults; an action that had taken one of them gives it back (and gets its own defaults if it is left with none)
+function zaBindResetRow(dev, id) {
+  const a = zaActDef(id, dev); if (!a || !a.def) return;
+  ZB[dev][id] = a.def.slice();
+  for (const b of ZA_ACTS[dev]) {
+    if (!b.def || b.id === id) continue;
+    const L = ZB[dev][b.id].filter(x => !a.def.includes(x));
+    ZB[dev][b.id] = L.length ? L : b.def.filter(x => !Object.keys(ZB[dev]).some(k => k !== b.id && ZB[dev][k].includes(x)));
+  }
+  zaBindSave(); zaSfx('cycle'); ZB.flash = { dev, id, t: zaUiNow() };
+}
+function zaBindResetAll(dev) { for (const a of ZA_ACTS[dev]) if (a.def) ZB[dev][a.id] = a.def.slice(); zaBindSave(); zaSfx('confirm'); zaToast(dev === 'pad' ? 'Controller buttons reset.' : 'Keys and mouse buttons reset.'); }
+// once a frame (the poll hook): a pad capture's buttons, and the 5 s timeout
+function zaCapTick() {
+  if ((ZB.cap || ZB.swap) && typeof SCENE !== 'undefined' && SCENE !== ControlsScene) ZB.cap = ZB.swap = null;   // left the screen mid-change
+  const C = ZB.cap; if (!C) return;
+  const now = performance.now();
+  if (now - C.t0 > 5000 && C.bT == null) { zaCapEnd(false); return; }
+  if (C.dev !== 'pad') return;
+  const P = zaPadsStd(), down = []; for (let i = 0; i < 17; i++) down[i] = zaPadBtn(i, P);
+  if (!C.armP) { if (!down.some(Boolean)) C.armP = true; C.pb = down; return; }
+  if (C.bT != null) { if (!down[1]) { C.bT = null; ZB.cap = C; zaCapGot('B1'); return; } if (now - C.bT > 1000) { zaCapEnd(false); return; } }
+  for (let i = 0; i < 17; i++) if (down[i] && !C.pb[i]) {
+    if (i === 1) { C.bT = now; continue; }
+    if (i === 9 || i === 16) { zaToast(i === 9 ? 'Start always pauses.' : 'The system uses this button.'); zaSfx('deny'); continue; }
+    C.pb = down; zaCapGot('B' + i); return;
+  }
+  C.pb = down;
+}
+zaBindLoad();
+
 // ==== SEAMS (VISUAL-PLAN K2) ====
 // Kit: seams, sound, data (docs/improve/PLAN.md UI-4; VISUAL-PLAN §1.8, §1.10, §3.2 K2; docs/ui/premium-game-ui.md A1-A4, B1, B3;
 // ui-code-audit #2, #8; bug-audit B01, B13; audio-audit F1, F2, F7). It wraps the final definitions of globals other sections and
@@ -8780,6 +9326,7 @@ const ZA_OPT = {   // key: [default, check]
   hudScale: [1, v => zaOptNum(v, 0.5, 2)], intro: ['full', v => v === 'full' || v === 'off'], lights: [4, v => Number.isInteger(v) && v >= 0 && v <= 8],
   gfx: ['auto', v => typeof v === 'string' && v.length > 0 && v.length < 16], fps: [false, v => typeof v === 'boolean'], muteBg: [true, v => typeof v === 'boolean'],
   uiSfx: ['layered', v => v === 'layered' || v === 'plain'], uiRumble: [false, v => typeof v === 'boolean'],   // premium B2, B5
+  cvd: ['off', v => v === 'off' || v === 'rg'], textSize: ['std', v => v === 'std' || v === 'large' || v === 'largest'],   // PLAYER OPTIONS (28 §6-§7)
 };
 // a key no package has declared yet (a later Settings row) keeps any plain value
 const zaOptOk = (k, v) => ZA_OPT[k] ? ZA_OPT[k][1](v) : (typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)));
@@ -8825,7 +9372,11 @@ function zaControlRows(device) {
   const d = device || (zaTouch() ? 'touch' : INPUT.usingPad ? 'pad' : 'kb');
   if (d === 'touch') return ZA_CTL_TOUCH.map(([label, text]) => ({ sec: '', label, glyphs: [], text, test: null, desc: '' }));
   const pad = d === 'pad';
-  return ZA_CTL.filter(r => !r[6] || r[6]()).map(([sec, label, kb, pd, test, desc]) => ({ sec, label, glyphs: pad ? pd : kb, test: pad ? test.p : test.k, desc }));
+  // the glyphs and live-test targets follow the player's bindings (PLAYER OPTIONS: zaCtlBound), the table's own where none apply
+  return ZA_CTL.filter(r => !r[6] || r[6]()).map(([sec, label, kb, pd, test, desc]) => {
+    const b = typeof zaCtlBound === 'function' ? zaCtlBound(label, pad ? 'pad' : 'kb') : null;
+    return { sec, label, glyphs: b ? b.glyphs : pad ? pd : kb, test: b ? b.test : pad ? test.p : test.k, desc };
+  });
 }
 
 // ---- UI sound (VISUAL-PLAN §1.8; premium B1, B3; audio-audit F1, F2). One sample, MOVE_SFX.generic.uiBlip, decoded once: its channels

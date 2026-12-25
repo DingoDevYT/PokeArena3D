@@ -100,9 +100,15 @@ export function pollLook() {
   const rx = dz(p?.axes[2] || 0), ry = dz(p?.axes[3] || 0);
   Input.look.sx = Math.sign(rx) * rx * rx * 3.4 * ss; Input.look.sy = Math.sign(ry) * ry * ry * 2.2 * ss * inv;
   const r3 = !!p?.buttons[11]?.pressed;
-  Input.lock = mouse.lockHit || (r3 && !prevR3); prevR3 = r3; mouse.lockHit = false;
-  Input.lockHeld = !!KEYS.Tab || mouse.mid || r3;
-  Input.padZoom = INPUT.usingPad && p ? (p.buttons[13]?.pressed ? 1 : 0) - (p.buttons[12]?.pressed ? 1 : 0) : 0;
+  // the player's bindings (za-theme's Controls screen): while any differs from the defaults in a fight, lock-on and the pad zoom
+  // come from them (window.ZA_BIND), so Tab, the middle button, R3 and the D-pad act only as bound; otherwise null
+  const zb = (window as { ZA_BIND?: () => { lock: boolean; lockHit: boolean; zoom: number } | null }).ZA_BIND?.();
+  if (zb) { Input.lock = zb.lockHit; Input.lockHeld = zb.lock; prevR3 = r3; mouse.lockHit = false; Input.padZoom = INPUT.usingPad ? zb.zoom : 0; }
+  else {
+    Input.lock = mouse.lockHit || (r3 && !prevR3); prevR3 = r3; mouse.lockHit = false;
+    Input.lockHeld = !!KEYS.Tab || mouse.mid || r3;
+    Input.padZoom = INPUT.usingPad && p ? (p.buttons[13]?.pressed ? 1 : 0) - (p.buttons[12]?.pressed ? 1 : 0) : 0;
+  }
   Input.wheel = MOUSE.wheel;
 }
 

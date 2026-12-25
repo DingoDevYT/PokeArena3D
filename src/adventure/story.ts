@@ -77,9 +77,10 @@ export const CAST: Record<string, CastDef> = {
   ewart: { name: 'Head Hand Ewart', short: 'EWART', preset: 'chase', dye: { hairColour: '#4a3424', top: 'top.chase.15', hat: 'hat.chase.15', bottom: 'bottom.chase.15', bag: null }, rest: 'idle_fold' },
   // S13: Wynn's mother on the jetty, and the Warden runner Tamsin sends to the Gullcliff rockfall
   ashby: { name: 'Mrs. Ashby', short: 'ASHBY', preset: 'elaine', dye: { hairColour: '#b88a5a', top: 'top.elaine.14', bottom: 'bottom.elaine.14', bag: null } },
-  runner: { name: 'Warden Runner', short: 'WARDEN', preset: 'juvm', dye: { hairColour: '#2a2a2a', top: 'top.chase.16', hat: 'hat.chase.16', bottom: 'bottom.chase.16' } },
+  // (Warden green: chase.12's leaf-green polo, its leaf cap and khaki cargo shorts, as Imogen wears it below)
+  runner: { name: 'Warden Runner', short: 'WARDEN', preset: 'juvm', dye: { hairColour: '#2a2a2a', top: 'top.chase.12', hat: 'hat.chase.12', bottom: 'bottom.chase.12' } },
   // R03 Wardens' Gap: the Warden at the gap (in the runner's Warden green), the ferryman, two Greenwalkers and two Pickers (12 §3.4)
-  ffion: { name: 'Warden Ffion Rees', short: 'FFION', preset: 'elaine', dye: { hairColour: '#1f1a18', top: 'top.chase.16', hat: 'hat.chase.16', bottom: 'bottom.chase.16', bag: null }, rest: 'idle_fold' },
+  ffion: { name: 'Warden Ffion Rees', short: 'FFION', preset: 'elaine', dye: { hairColour: '#1f1a18', top: 'top.chase.12', hat: 'hat.chase.12', bottom: 'bottom.chase.12', bag: null }, rest: 'idle_fold' },
   abel: { name: 'Ferryman Abel', short: 'ABEL', preset: 'chase', dye: { hairColour: '#b9b2a6', top: 'top.chase.03', hat: 'hat.chase.03', bottom: 'bottom.chase.06', bag: null }, rest: 'idle_fold' },
   kit: { name: 'Greenwalker Kit', short: 'KIT', preset: 'juvm', dye: { hairColour: '#3a2416', top: 'top.chase.07', hat: 'hat.chase.07', bottom: 'bottom.chase.05' } },
   bea: { name: 'Greenwalker Bea', short: 'BEA', preset: 'juvf', dye: { hairColour: '#e0b45e', top: 'top.elaine.13', hat: 'hat.elaine.13', bottom: 'bottom.elaine.13' } },
@@ -87,7 +88,7 @@ export const CAST: Record<string, CastDef> = {
   corin: { name: 'Picker Corin', short: 'CORIN', preset: 'camper', dye: { hairColour: '#4a3424', top: 'top.chase.05', hat: 'hat.chase.05', bottom: 'bottom.chase.09' } },
   // T02 Lanternfair: Imogen Leat, Warden naturalist (26 Q6), in Warden green; the Centre's keeper and the Mart's clerk; the toll's
   // second Staker (04 §2.4: two a claim) in Breck's orange; two townsfolk at the market
-  // (chase.16 is the kit's ice-blue polo and sky camo: Warden green is the leaf-green polo, its leaf cap and khaki cargo shorts)
+  // (not chase.16, the kit's ice-blue polo and sky camo: Warden green is chase.12, as the runner and Ffion wear it)
   imogen: { name: 'Warden Imogen Leat', short: 'IMOGEN', preset: 'juvf', dye: { hairColour: '#c88a3a', top: 'top.chase.12', hat: 'hat.chase.12', bottom: 'bottom.chase.12', bag: null } },
   keeper2: { name: 'Centre Keeper', short: 'KEEPER', preset: 'psychic', dye: { hairColour: '#8a5ac8' } },
   clerk2: { name: 'Mart Clerk', short: 'CLERK', preset: 'juvf', dye: { hairColour: '#2a2a30', top: 'top.chase.13', hat: 'hat.chase.13', bottom: 'bottom.chase.06' } },

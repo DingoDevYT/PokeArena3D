@@ -1,9 +1,9 @@
 import {
-  BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry, Quaternion, Vector3,
-  type Material, type Object3D,
+  BoxGeometry, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry, Quaternion, Vector3,
+  type Fog, type HemisphereLight, type Material, type Object3D, type Scene,
 } from 'three/webgpu';
 import {
-  atan, clamp, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalWorld, positionWorld, sin, smoothstep, texture, time, uv, vec2, vec3,
+  atan, clamp, dot, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, normalWorld, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { done, fog, hex, lights, ownCopy, particles, sc, skyDome, terrain, world, type ArenaView, type World } from '../battle/arenas/kit';
@@ -32,7 +32,13 @@ export interface T02World {
   float(on: boolean): void;
   /** the toll's stake on the quay (C02): pulled once the claim is answered */
   stake(on: boolean): void;
+  /** the float's dusk, 0 (the late morning) to 1 (nightfall), eased there over `secs` (0: at once): the sky dome, the fog and the
+   *  background, the sun and the sky light all go with it, and come back to the build's own values at 0 */
+  dusk(to: number, secs: number): void;
 }
+
+// the float's nightfall: a rose-grey haze, the sun low and amber, the sky light a dim violet
+const DUSK_FOG = '#9c8290', C_DUSK_FOG = new Color(DUSK_FOG), C_DUSK_SUN = new Color('#ffa868'), C_DUSK_SKY = new Color('#6e6aa6'), C_DUSK_GROUND = new Color('#5c4a4e');
 
 const SIZE = 380, PX = 40;
 
@@ -50,12 +56,21 @@ export async function buildT02(onProgress?: (f: number) => void): Promise<T02Wor
   const haze = fog(w, '#d3e4ee', 140, 520);
   const sun = lights(w, { sky: '#a3b9f5', ground: '#dcb898', hemi: 1.6, sun: '#fff0d8', sunI: 2.3, dir: [-0.55, 0.92, 0.38], mapSize: 2048 });
   w.light!.cam = { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 200 };
+  const duskU = uniform(0);
   {
     const skyTex = tex('arena/tex/skydome01.png');
     skyDome(w, (dir, elev) => {
       const az = atan(dir.x, dir.z).div(Math.PI * 2).add(0.5);
       const strip = texture(skyTex, vec2(az.mul(2), clamp(elev.div(0.5), 0, 1).oneMinus().mul(0.98).add(0.01))).level(float(0)).rgb;
-      return mix(mix(vec3(haze.r, haze.g, haze.b), strip, smoothstep(-0.02, 0.06, elev)), vec3(0.16, 0.55, 0.93), smoothstep(0.45, 0.9, elev));
+      const day = mix(mix(vec3(haze.r, haze.g, haze.b), strip, smoothstep(-0.02, 0.06, elev)), vec3(0.16, 0.55, 0.93), smoothstep(0.45, 0.9, elev));
+      // the float's dusk: the horizon in the dusk haze's own colour, a glow over it (amber in the west where the sun went, rose
+      // elsewhere), violet higher up, a deep blue overhead; the clouds kept as light and shade on it
+      const west = smoothstep(0.3, -0.9, dir.x);
+      let d = mix(hex(DUSK_FOG), mix(hex('#d98a86'), hex('#f4a35e'), west), smoothstep(-0.02, 0.05, elev));
+      d = mix(d, hex('#8c6896'), smoothstep(0.05, 0.26, elev));
+      d = mix(d, hex('#2a3266'), smoothstep(0.24, 0.8, elev));
+      const lum = dot(strip, vec3(0.2126, 0.7152, 0.0722));
+      return mix(day, d.mul(lum.mul(0.45).add(0.72)), duskU);
     });
   }
   onProgress?.(0.05);
@@ -420,10 +435,31 @@ export async function buildT02(onProgress?: (f: number) => void): Promise<T02Wor
   onProgress?.(1);
   let t = 0, floatOn = false;
   const mtx = new Matrix4(), qq = new Quaternion(), up = new Vector3(0, 1, 0), pp = new Vector3(), one = new Vector3(1, 1, 1);
+  // the dusk, on the shared rig while this view holds it (its sun, its sky light, the scene's fog) from the build's own values
+  // (lights(), fog()); the background is the build's haze colour itself, so its day value is kept here
+  let duskK = 0, duskTo = 0, duskRate = 0;
+  const L = w.light!, F = w.fog!, bg0 = w.bg!.clone();
+  const applyDusk = () => {
+    const e = duskK * duskK * (3 - 2 * duskK);
+    duskU.value = e;
+    const sunL = view.sun, hemi = sunL.parent?.children.find((o) => (o as HemisphereLight).isHemisphereLight) as HemisphereLight | undefined;
+    sunL.intensity = L.sunI * (1 - 0.65 * e); sunL.color.copy(L.sun).lerp(C_DUSK_SUN, e);
+    if (hemi) { hemi.intensity = L.hemi * (1 - 0.42 * e); hemi.color.copy(L.sky).lerp(C_DUSK_SKY, e); hemi.groundColor.copy(L.ground).lerp(C_DUSK_GROUND, e); }
+    const fogO = (root.parent as Scene | null)?.fog as Fog | null | undefined;
+    if (fogO) fogO.color.copy(F.color).lerp(C_DUSK_FOG, e);
+    w.bg!.copy(bg0).lerp(C_DUSK_FOG, e);
+  };
   return {
     view, w,
+    dusk(to, secs) {
+      duskTo = Math.min(1, Math.max(0, to));
+      if (secs <= 0) { duskK = duskTo; applyDusk(); } else duskRate = Math.abs(duskTo - duskK) / secs;
+    },
     tick(dt) {
       t += dt; pennant.rotation.y = Math.sin(t * 2.1) * 0.25;
+      // (held each frame while any dusk is up: a view shown again puts the rig back on the build's values)
+      if (duskK !== duskTo) { duskK = duskK < duskTo ? Math.min(duskTo, duskK + duskRate * dt) : Math.max(duskTo, duskK - duskRate * dt); applyDusk(); }
+      else if (duskK > 0) applyDusk();
       if (floatOn) {
         for (let i = 0; i < FLOAT; i++) {
           const f = fl[i]; f.z += f.v * dt; if (f.z > T.lakeZ + 100) f.z = T.lakeZ + 2;

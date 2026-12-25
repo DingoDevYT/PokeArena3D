@@ -825,10 +825,11 @@ export class Slice {
     await Promise.all([this.walkTo(B, 30, -20, 4), this.walkTo(D, 28, -22, 4)]);
     await Promise.all([this.fadeOut(B, 0.4), this.fadeOut(D, 0.4)]);
     B.hidden = D.hidden = true;
-    // the float: dusk over the quay, the lanterns set on both arms and drifting south
+    // the float: dusk over the quay (the cut lands in the late afternoon, and the light goes on falling through the first shot), the
+    // lanterns set on both arms and drifting south
     await ui().fade(1, 0.8);
-    const sun = tw?.view.sun, i0 = sun?.intensity ?? 0;
-    if (sun) sun.intensity = i0 * 0.35;
+    tw?.dusk(0.4, 0);
+    tw?.dusk(1, 3.6);
     tw?.float(true);
     const s = M.SPOTS['player@quay']; P.at(s.x, s.z, s.yaw); this.feet();
     // (over the east arm itself, south of the quay bridge: 9 m west of it the lens sat inside the Market Hall's roof)
@@ -843,7 +844,8 @@ export class Slice {
     await this.say(null, 'Somebody presses a lantern into {name}\u2019s hands. <k>{partner}</k> watches it bob away on the dark water.');
     await ui().fade(1, 0.8);
     tw?.float(false);
-    if (sun) sun.intensity = i0;
+    // (the morning light comes back under the black and the fade up)
+    tw?.dusk(0, 1.1);
     this.cam.talk(null);
     await sleep(0.3);
     await ui().fade(0, 0.8);

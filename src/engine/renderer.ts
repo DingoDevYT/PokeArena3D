@@ -1,5 +1,5 @@
-import { NeutralToneMapping, Color, PCFShadowMap, RenderPipeline, UnsignedByteType, Vector2, WebGPURenderer, type Camera, type Scene } from 'three/webgpu';
-import { abs, atan, dot, float, floor, fract, length, mix, renderOutput, rtt, saturation, screenSize, screenUV, sin, smoothstep, step, uniform, vec2, vec3, vec4 } from 'three/tsl';
+import { NeutralToneMapping, Color, PCFShadowMap, RenderPipeline, UnsignedByteType, Vector2, WebGPURenderer, type Camera, type Node, type Scene } from 'three/webgpu';
+import { abs, atan, Discard, dot, float, floor, Fn, fract, length, mix, not, renderOutput, rtt, saturation, screenSize, screenUV, sin, smoothstep, step, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { PERF, perf, perfSwitch } from './perf';
@@ -49,8 +49,21 @@ const PRESETS: Record<Quality, { budget: number; floor: number; auto: boolean }>
    the first time it is built, and the shadow shader's cache key counts that child: so every material's first shadow draw
    was keyed one way and every later one another. The warm-up copies (battle3d.ts load) held the first key, each fight's
    own bodies built the second afresh (109-137 shader builds at every fight start) and dropped it with the fight. Made up
-   front, the node keys the same from the first draw. */
+   front, the node keys the same from the first draw.
+   An opaque material with no alpha test or alpha map draws its shadow without its colour (PF5): that colour node only carries
+   the alpha (vec4(0, colour.a)), and the sun's shadow map keeps depth alone (its colour target is read only for transmitted
+   shadows, which this renderer leaves off), so it changed nothing drawn. But it held the material's whole colour graph (a
+   terrain's noise, a prop's art direction), so each material built a shadow shader of its own: 10-20 more per new arena, all
+   alike. Now an unmasked one has none, and a masked one (the lens dissolve, world/lens.ts: three cuts the shadow where it cuts
+   the prop) keeps the same discard over a plain colour, one node per mask: they share a handful of shaders (by mask, side,
+   skinning, instancing), across arenas too. ?perf=no-plainshadow (perf.ts) puts the per-material ones back, for the A/B. */
 type RefNode = { node?: unknown; updateReference?(s: object): unknown; updateValue?(): void };
+type ShadowMat = { transparent?: boolean; alphaTest?: number; alphaMap?: unknown; maskNode?: Node | null; maskShadowNode?: Node | null; castShadowNode?: unknown; transmission?: number; transmissionNode?: unknown; backdropNode?: unknown };
+const depthOnly = (m: ShadowMat) => !m.transparent && !((m.alphaTest ?? 0) > 0) && !m.alphaMap && !m.castShadowNode
+  && !((m.transmission ?? 0) > 0) && !m.transmissionNode && !m.backdropNode;
+const maskedDepth = new Map<Node, Node>();
+/** three's masked shadow colour (Renderer._getShadowNodes: the mask's discard, then the colour) over a constant colour */
+const maskOnly = (mask: Node) => maskedDepth.get(mask) ?? maskedDepth.set(mask, Fn(() => { Discard(not(mask as Node<'bool'>)); return vec4(0, 0, 0, 1); })()).get(mask)!;
 function primeShadowNodes(renderer: WebGPURenderer) {
   const R = renderer as unknown as { _getShadowNodes?: (m: object) => { colorNode: { traverse(cb: (n: RefNode) => void): void } | null; primed?: boolean } };
   const get = R._getShadowNodes;
@@ -59,11 +72,32 @@ function primeShadowNodes(renderer: WebGPURenderer) {
     const r = get.call(this, material);
     if (r && !r.primed) {
       r.primed = true;
+      const m = material as ShadowMat, mask = m.maskShadowNode || m.maskNode;
+      if (renderer.shadowMap.transmitted !== true && !perfSwitch('no-plainshadow') && depthOnly(m)) r.colorNode = mask ? maskOnly(mask) as never : null;
       // a ReferenceNode (r187 has no isReferenceNode flag): its uniform node is made on its first build or update
       r.colorNode?.traverse((n) => { if (n.node === null && n.updateReference && n.updateValue) { n.updateReference({}); n.updateValue(); } });
     }
     return r;
   };
+}
+
+/* Warm-up renders (battle3d.ts load and attach) draw a frame only so three builds every shader and pipeline it asks for. A
+   render makes each new pipeline synchronously (device.createRenderPipeline), and the GPU process compiles those one after
+   another on its main thread: a new arena's shadow and ink variants and a team's bodies, 100-200 of them, held it 5-10 s,
+   and with it every frame of the page, the loading screen's too (PF5). Inside warmPipelines() three makes them with
+   createRenderPipelineAsync instead, as compileAsync does: the GPU process compiles them on its worker threads, side by side,
+   while frames go on. A draw whose pipeline is still compiling is skipped that frame (three's Pipelines.isReady), which a
+   warm-up frame never shows. `draw` runs synchronously; the promise settles when every pipeline it started is ready. (The
+   WebGL 2 fallback draws as before: its programs link in its own way.) */
+type PipelineCache = { getForRender(ro: unknown, promises?: Promise<unknown>[] | null): unknown; updateForRender(ro: unknown): void };
+export function warmPipelines(renderer: WebGPURenderer, draw: () => void): Promise<void> {
+  const P = (renderer as unknown as { _pipelines?: PipelineCache })._pipelines;
+  const gpu = !!(renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend && !perfSwitch('no-asyncwarm');
+  if (!gpu || !P || typeof P.getForRender !== 'function' || typeof P.updateForRender !== 'function') { draw(); return Promise.resolve(); }
+  const made: Promise<unknown>[] = [], own = Object.prototype.hasOwnProperty.call(P, 'updateForRender'), prev = P.updateForRender;
+  P.updateForRender = function (this: PipelineCache, ro: unknown) { this.getForRender(ro, made); };
+  try { draw(); } finally { if (own) P.updateForRender = prev; else delete (P as Partial<PipelineCache>).updateForRender; }
+  return Promise.all(made).then(() => undefined);
 }
 
 // WebGPURenderer falls back to WebGL 2 on its own when navigator.gpu is missing.

@@ -11,7 +11,9 @@
      cost (renderer.ts view() leaves bloom out; Battle3D applies the rest to each arena it shows and says what each one
      found there: "n/a" when an arena has nothing it applies to, so a delta of 0 isn't read as a measurement);
      no-inkmerge puts back three's own ink pass and shadow map, one outline and one shadow draw per body part (ink.ts),
-     for the draw-count delta.
+     for the draw-count delta; no-asyncwarm makes the load's warm-up frames create their pipelines synchronously, as three
+     does (renderer.ts warmPipelines), and no-plainshadow gives every material its own shadow shader again (renderer.ts
+     primeShadowNodes): PF5's A/Bs.
    Shown as p50 / p95 over the last 300 frames in a DOM <pre> (not the 2D canvas, so the probe doesn't add to what it
    measures); R3D.perf returns the same numbers. */
 import type { Renderer } from './renderer';
@@ -19,7 +21,7 @@ import type { Renderer } from './renderer';
 const query = new URLSearchParams(location.search);
 /** the page was opened with ?perf (or ?perf=switch,switch) */
 export const PERF = query.has('perf');
-export type PerfSwitch = 'flat-terrain' | 'flat-sky' | 'no-shadow' | 'no-bloom' | 'no-soft' | 'no-props' | 'no-inkmerge';
+export type PerfSwitch = 'flat-terrain' | 'flat-sky' | 'no-shadow' | 'no-bloom' | 'no-soft' | 'no-props' | 'no-inkmerge' | 'no-asyncwarm' | 'no-plainshadow';
 const SWITCHES = new Set((query.get('perf') ?? '').split(',').map((s) => s.trim()).filter(Boolean));
 /** an A/B switch is on (only ever under ?perf) */
 export const perfSwitch = (k: PerfSwitch) => PERF && SWITCHES.has(k);

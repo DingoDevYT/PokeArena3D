@@ -1,6 +1,6 @@
 import { Group, Scene, Vector3, type Mesh, type MeshStandardMaterial, type NodeMaterial, type Object3D } from 'three/webgpu';
 import { vec3, vec4 } from 'three/tsl';
-import type { Renderer, View } from '../engine/renderer';
+import { warmPipelines, type Renderer, type View } from '../engine/renderer';
 import { Input, opts, pollLook, rawSticks } from '../game/input';
 import { PX, setArenaOrigin, sx, sy, wx, wz } from '../game/coords';
 import { buildArena, buildFallbackArena, type ArenaView } from './arena';
@@ -40,6 +40,15 @@ function slab(p: number, q: number, lo: number, hi: number, T: number[]) {
   T[0] = Math.max(T[0], u); T[1] = Math.min(T[1], v);
   return T[0] <= T[1];
 }
+
+/** after the next display frame (or 50 ms: a hidden page draws none), so a loading screen gets a frame between warm-up steps */
+const nextFrame = () => new Promise<void>((r) => { const t = setTimeout(r, 50); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r, 0); }); });
+/** the load's warm-up work per frame (ms): its shader builds run in slices this long, the loading screen drawing between */
+const WARM_MS = 30;
+/** the camera pose for a warm-up copy's shot (position, look-at point): drawAll draws it unculled, so any will do */
+const BODY_SHOT = [0, 3, 12, 0, 1, 0];
+/** a thing a render draws (what a warm-up shows and hides) */
+const drawable = (o: Object3D) => !!((o as Mesh).isMesh || (o as Object3D & { isPoints?: boolean }).isPoints || (o as Object3D & { isLine?: boolean }).isLine || (o as Object3D & { isSprite?: boolean }).isSprite);
 
 /** One arena build in the registry: its sim arena id, the build (never rejects: a failure resolves to the fallback floor) */
 type ArenaSlot = { id: string; p: Promise<ArenaView>; failed: boolean };
@@ -140,75 +149,58 @@ export class Battle3D {
       }
       // the two trainers (the same pick attach() makes from the sides)
       const tp = trainerFor({ ...cfg.player }), tids = [tp, trainerFor({ ...cfg.cpu }, tp)];
-      let done = 0;
-      // files fill the bar to 75%, the shader warm-up below the rest (it sat at 100% for seconds while that ran)
-      const tick = () => onProgress?.((++done / (ids.length + tids.length + 1)) * 0.75);
+      // The bar (PF5): the files fill it to 50%, the warm-ups to 95% and their pipelines the rest, each step as it ends (the
+      // shader warm-up ran with it parked at 75%)
+      const nFiles = ids.length + tids.length + 1;
+      let nf = 0, nc = 0, compiles = 1;
+      const bar = (f: number) => { if (!stale()) onProgress?.(f); };
+      const show = () => bar((nf / nFiles) * 0.5 + (nc / compiles) * 0.45);
+      const tick = () => { nf++; show(); }, compiled = () => { nc++; show(); };
       // this battle's arena builds detached: whatever is on screen keeps drawing its own (the title demo, mid-bout)
       const slot = this.arenaFor(cfg.arena, true);
       this.wants = [...this.wants.filter((s) => s !== slot), slot].slice(-2);
       this.prune([this.shownSlot, this.attaching, ...this.wants]);
       const arenaP = slot.p.catch((e) => { console.error('[3D] arena', e); return null; });
-      await Promise.all([arenaP.then(tick), ...ids.map((id) => loadSpecies(id).catch(() => null).then(tick)), ...tids.map((id) => withTimeout(preloadTrainer(id), 30000, `trainer ${id}`).catch(() => null).then(tick))]);
-      const arena = await arenaP;
-      if (stale() || !arena) return;
       this.vfx ??= new Vfx(this.scene, this.mons, this.view);
       // G3's effect lights: OPTS.lights, read here, never mid-fight. A new count changes every lit shader, so all is warmed afresh
-      if (!this.onScreen() && this.vfx.setLights(lightCount())) { this.warmed.clear(); this.shot = new WeakSet(); }
+      // (before the first compile below)
+      if (!this.onScreen() && this.vfx.setLights(lightCount())) { this.warmed.clear(); this.shot = new WeakSet(); this.fxWarm = false; }
       // warm the shader pipelines for the arena, the effects and one body of every species now, behind the loading bar
-      // (each copy's materials compile to the same pipelines), so attach() and the first frames have nothing left to build
+      // (each copy's materials compile to the same pipelines), so attach() and the first frames have nothing left to build.
+      // Species and trainers another load is warming right now are left to it
       const fresh = ids.filter((id) => !this.warmed.has(id) && !this.warming.has(id));
       const freshT = [...new Set(tids)].filter((id) => !this.warmed.has('trainer:' + id) && !this.warming.has('trainer:' + id));
-      const newArena = !this.shot.has(arena);
-      if (!fresh.length && !freshT.length && !newArena) return;
       for (const k of [...fresh, ...freshT.map((id) => 'trainer:' + id)]) { this.warming.add(k); mine.push(k); }
-      const models = await Promise.all(fresh.map((id) => spawnModel(id).catch(() => null)));
-      const tms = await Promise.all(freshT.map((id) => spawnTrainer(id).catch(() => null)));
-      if (stale()) return;
-      const tmp = new Group();
-      models.forEach((m, i) => { if (m) { m.root.position.set(i * 3, 0, 0); tmp.add(m.root); } });
-      tms.forEach((m, i) => { if (m) { m.root.position.set(-2 - i * 1.5, 0, 0); tmp.add(m.root); } });
-      // compiled against the battle scene's lights and fog: every arena lights with the same rig and fogs with the same Fog
-      // (arenas/kit.ts rig()), which is what three keys a shader by, not their values. With no battle on screen the arena
-      // borrows the battle's scene, where it is drawn later (a compile in a scene of its own left the first frame twice the
-      // shader work); with one on screen, it is compiled detached, beside the scene (the rig stays with the arena on screen, so
-      // the fight draws on undisturbed). The bodies never stand in the battle's scene for it (bug-audit B03)
-      // One compile at a time: three's compileAsync keeps its state on the renderer, so two in flight (an overlapping load)
-      // broke each other
-      const cam = this.camera.cam, R = this.R.renderer;
-      await this.serial(async () => {
-        if (stale()) return;
-        let ws: Group | null = null;
-        if (arena.root.parent !== this.scene) {
-          if (this.onScreen()) { ws = new Group(); ws.add(arena.root, tmp); }
-          else this.borrow(arena);
-        }
-        try {
-          if (ws) await R.compileAsync(ws, cam, this.scene);
-          else {
-            if (arena !== this.arena) await R.compileAsync(this.scene, cam);
-            if (tmp.children.length) await R.compileAsync(tmp, cam, this.scene);
-          }
-        } catch { /* compiles on first draw instead */ }
-        finally { tmp.removeFromParent(); if (ws) { if (arena.root.parent === ws) ws.remove(arena.root); } else this.giveBack(arena); }
-      });
-      // real frames for what compileAsync can't see: shadow-depth and ink-outline variants, the post chain. One at the
-      // bodies, then the arena all round from its centre (scenery behind the first view compiled on the countdown: a
-      // 3 s freeze on a new arena); a yield between shots lets the loading bar move. Only while no battle is on screen: each
-      // shot borrows the scene for one render and puts it back; attach() draws the arena's shots this one couldn't
-      const shots: number[][] = [];
-      if (tmp.children.length) shots.push([fresh.length * 1.5, 3, 12, fresh.length * 1.5, 1, 0]);
-      if (newArena) for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; shots.push([0, 4, 0, Math.sin(a) * 10, 1.5, Math.cos(a) * 10]); }
-      // the bodies' shot draws them everywhere a fight will (drawAll): what it builds, these kept copies hold for the session
-      const warmMods = models.filter((m): m is Model => !!m), warmFolk = tms.filter((t): t is TrainerBody => !!t);
-      let all = true;
-      for (const [i, s] of shots.entries()) {
-        if (stale()) return;
-        if (this.onScreen()) { all = false; break; }
-        this.shoot(arena, s, tmp, i === 0 && tmp.children.length ? () => this.drawAll(warmMods, warmFolk) : undefined);
-        await this.gpuIdle();
-        onProgress?.(0.75 + 0.25 * (i + 1) / shots.length);
-      }
-      if (newArena && all && !stale()) this.shot.add(arena);
+      compiles = 1 + fresh.length + freshT.length;
+      const files = Promise.all([
+        arenaP.then(tick),
+        ...ids.map((id) => loadSpecies(id).catch(() => null).then(tick)),
+        ...tids.map((id) => withTimeout(preloadTrainer(id), 30000, `trainer ${id}`).catch(() => null).then(tick)),
+      ]);
+      // Each warm-up starts as soon as what it needs is in (PF5): the arena's while the bodies still download, each warm-up
+      // copy's as soon as it and the arena are (a copy warms under the arena rig's lights). They used to wait for every file.
+      // Each draws its part everywhere a fight will (warmArena, warmBody), a frame's budget at a time; the pipelines that asks
+      // for compile side by side in the GPU process meanwhile (warmPipelines), into `pending`
+      const pending: Promise<void>[] = [];
+      let arenaDone = false;
+      const arenaC = arenaP.then((a) => (a && !this.shot.has(a) ? this.warmArena(a, stale, pending).then((ok) => { arenaDone = ok; }) : undefined)).finally(compiled);
+      const models: (Model | null)[] = fresh.map(() => null), tms: (TrainerBody | null)[] = freshT.map(() => null);
+      const bodyC = (make: () => Promise<Model | TrainerBody>, keep: (m: Model | TrainerBody) => void, folk: boolean) => make().then((m) => {
+        keep(m);
+        return arenaP.then((a) => (a && !stale() ? this.warmBody(a, m, folk, stale, pending) : undefined));
+      }).catch(() => null).finally(compiled);
+      await Promise.all([
+        files, arenaC,
+        // the effect rigs and a Poke Ball, once a session (attach's warmBodies drew them on the first fight's critical path)
+        arenaP.then((a) => (a && !this.fxWarm ? this.warmFx(a, stale, pending) : undefined)),
+        ...fresh.map((id, i) => bodyC(() => spawnModel(id), (m) => { models[i] = m as Model; }, false)),
+        ...freshT.map((id, i) => bodyC(() => withTimeout(preloadTrainer(id), 30000, `trainer ${id}`).then(() => spawnTrainer(id)), (m) => { tms[i] = m as TrainerBody; }, true)),
+      ]);
+      const arena = await arenaP;
+      if (stale() || !arena) return;
+      await this.settle(pending);
+      await this.gpuIdle();
+      if (arenaDone && !stale()) this.shot.add(arena);
       // the warm-up copies stay allocated (one per species per session): their render objects keep the compiled pipelines
       // in three's cache for every later copy, where disposing them would release the pipelines and compile them again
       for (const m of models) m?.anim.dispose();
@@ -254,6 +246,107 @@ export class Battle3D {
     const p = this.queue.then(job);
     this.queue = p.catch(() => {});
     return p;
+  }
+
+  /* The load's warm-ups (PF5). Everything is shaded against the battle scene's lights and fog: every arena lights with the same
+     rig and fogs with the same Fog (arenas/kit.ts rig()), which is what three keys a shader by, not their values. With no
+     battle on screen the arena borrows the battle's scene and its parts are drawn there, everywhere a fight draws them (the
+     shadow map, the ink pass, the post chain: compileAsync sees only the first), a frame's budget of shader builds at a time,
+     their pipelines compiling side by side in the GPU process (warmPipelines). That replaced a compileAsync of the scene (it
+     waits a frame after every shader, 0.6-2.4 s an arena) and then five whole frames (hundreds of builds in one, and the GPU
+     process compiling their pipelines one by one for up to 9 s). With a battle on screen (the title's bout while the next
+     pair loads) both compile detached instead, beside its scene (the rig stays with the arena on screen, so the fight draws
+     on undisturbed), a body never standing in the battle's scene for it (bug-audit B03); attach() draws what that left.
+     One job at a time (serial): three's compileAsync keeps its state on the renderer, and the borrowed scene is one. */
+  private frameAt = 0;
+  /** after the next frame once this one's warm-up work has passed WARM_MS (the loading screen keeps moving) */
+  private async budget() {
+    if (performance.now() - this.frameAt < WARM_MS) return;
+    await nextFrame();
+    this.frameAt = performance.now();
+  }
+
+  /** Warms `arena`: true once every part has been drawn (false: a battle came on screen first, or a newer load) */
+  private async warmArena(arena: ArenaView, stale: () => boolean, out: Promise<void>[]) {
+    const cam = this.camera.cam, R = this.R.renderer;
+    let done = false;
+    await this.serial(async () => {
+      if (stale()) return;
+      if (this.onScreen()) {
+        if (arena.root.parent === this.scene) return;
+        const ws = new Group(); ws.add(arena.root);
+        try { await R.compileAsync(ws, cam, this.scene); } catch { /* compiles on first draw instead */ } finally { if (arena.root.parent === ws) ws.remove(arena.root); }
+        return;
+      }
+      // its parts: each drawable thing with whatever hangs under it, found below the plain groups (the rig's lights stay lit),
+      // drawn a few at a time with the rest hidden and culling off (the camera's pose doesn't matter)
+      const parts: Object3D[] = [];
+      const walk = (o: Object3D) => { for (const c of o.children) { if ((c as Object3D & { isLight?: boolean }).isLight) continue; if (drawable(c) || !c.children.length) parts.push(c); else walk(c); } };
+      walk(arena.root);
+      const shown = parts.map((p) => p.visible), live = parts.filter((p, i) => shown[i] && p.children.length + Number(drawable(p)) > 0);
+      this.borrow(arena);
+      for (const p of parts) p.visible = false;
+      try {
+        let i = 0;
+        while (i < live.length) {
+          if (stale() || this.onScreen()) return;
+          out.push(warmPipelines(R, () => {
+            do {
+              const few = live.slice(i, i + 4), culled: Object3D[] = [];
+              i += few.length;
+              for (const p of few) { p.visible = true; p.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } }); }
+              try { this.frame(); this.view.render(); } catch { /* it compiles on first draw instead */ }
+              finally { for (const p of few) p.visible = false; for (const o of culled) o.frustumCulled = true; }
+            } while (i < live.length && performance.now() - this.frameAt < WARM_MS);
+          }));
+          await this.budget();
+        }
+        done = true;
+      } finally {
+        parts.forEach((p, k) => { p.visible = shown[k]; });
+        this.giveBack(arena);
+      }
+    });
+    return done;
+  }
+
+  /** Warms one warm-up copy (a Pokemon, or with folk a trainer) under `arena`'s rig: drawn everywhere a fight draws it (drawAll) */
+  private warmBody(arena: ArenaView, m: Model | TrainerBody, folk: boolean, stale: () => boolean, out: Promise<void>[]) {
+    const cam = this.camera.cam, R = this.R.renderer;
+    return this.serial(async () => {
+      if (stale()) return;
+      if (this.onScreen()) {
+        const culled: Object3D[] = [];
+        m.root.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
+        try { await R.compileAsync(m.root, cam, this.scene); } catch { /* compiles on first draw instead */ } finally { for (const o of culled) o.frustumCulled = true; }
+        return;
+      }
+      const g = new Group(); g.add(m.root);
+      out.push(warmPipelines(R, () => this.shoot(arena, BODY_SHOT, g, () => (folk ? this.drawAll([], [m as TrainerBody]) : this.drawAll([m as Model], [])))));
+      g.remove(m.root);
+      await this.budget();
+    });
+  }
+
+  /** the effects' rigs and overlays and a Poke Ball (Vfx.warmShow, as warmBodies shows them), drawn once a session under the rig */
+  private fxWarm = false;
+  private warmFx(arena: ArenaView, stale: () => boolean, out: Promise<void>[]) {
+    const R = this.R.renderer;
+    return this.serial(async () => {
+      if (stale() || this.onScreen() || this.fxWarm || !this.vfx) return;
+      const V = this.vfx;
+      this.fxWarm = true;
+      out.push(warmPipelines(R, () => this.shoot(arena, BODY_SHOT, undefined, () => this.drawAll([], [], (on) => {
+        V.warmShow(on);
+        if (on) V.balls.warm(true, this.tmp.set(0, 1, 0)); else V.balls.warm(false);
+      }))));
+      await this.budget();
+    });
+  }
+
+  /** what warmPipelines started, compiled (at most 10 s: a lost device never answers) */
+  private settle(p: Promise<unknown> | Promise<unknown>[]) {
+    return Promise.race([Array.isArray(p) ? Promise.all(p) : p, new Promise((r) => setTimeout(r, 10000))]);
   }
 
   /** an arena load() has put on the battle's scene for its compile, while no battle is on screen */
@@ -391,9 +484,6 @@ export class Battle3D {
     });
     for (const t of folk) t.root.visible = false; // shown from their first update, in place
     for (const m of this.mons) m.warm(false);
-    // with no loading screen over it (a Rematch, a Restart) the last warm-up frame stays on the canvas until the fight draws: one
-    // clean frame from the battle camera last, so no half-faded bodies or head-cam tiles show meanwhile
-    try { this.frame(); this.view.render(); } catch { /* the fight draws over it */ }
   }
 
   attach() {
@@ -437,9 +527,18 @@ export class Battle3D {
       this.camera.locked = false;
       this.camera.reset(this.mons[this.me], this.mons[1 - this.me]);
       // an arena load() couldn't draw all round (a fight was on screen then) is drawn now, behind the loading screen or the
-      // title's white flash; warmBodies' frame from the battle camera is the last one, so it is the one that shows
-      if (!this.shot.has(a)) { for (let k = 0; k < 4; k++) { const t = k * Math.PI / 2; this.shoot(a, [0, 4, 0, Math.sin(t) * 10, 1.5, Math.cos(t) * 10]); } this.shot.add(a); }
-      this.warmBodies();
+      // title's white flash, then this fight's bodies; what they ask for compiles side by side in the GPU process (PF5)
+      const round = !this.shot.has(a);
+      const warm = warmPipelines(this.R.renderer, () => {
+        if (round) for (let k = 0; k < 4; k++) { const t = k * Math.PI / 2; this.shoot(a, [0, 4, 0, Math.sin(t) * 10, 1.5, Math.cos(t) * 10]); }
+        this.warmBodies();
+      });
+      this.shot.add(a);
+      await this.settle(warm);
+      if (gen !== this.gen) return;
+      // with no loading screen over it (a Rematch, a Restart) the last warm-up frame stays on the canvas until the fight draws: one
+      // clean frame from the battle camera last, all of it compiled now, so no half-faded bodies or head-cam tiles show meanwhile
+      try { this.frame(); this.view.render(); } catch { /* the fight draws over it */ }
       await this.gpuIdle();
       if (gen !== this.gen) return;
       this.ready = true; // shaders were warmed by load()
@@ -579,7 +678,12 @@ export class Battle3D {
     // gameplay; the arena dim, the letterbox, the HUD-hide weight for za-theme.js
     const mc = this.vfx!.mega, D = this.dir;
     mc.trainer = mg ? this.trainers[mg.side.idx]?.model ?? null : null;   // the Key Stone beat films the Mega Evolving side's trainer
-    if (mc.w > 0.001) this.camera.cine(mc.w, mc.camPos, mc.camLook, mc.fov);
+    if (mc.w > 0.001) {
+      // the Pokemon's orbit (not the Key Stone beat on the trainer, who stands past the court) keeps out of the cover's rocks, the
+      // terrain and the court's edge as the Director's shots do, pulled in by 30% at most: a shore boulder filled Primal Kyogre's reveal
+      if (mc.fov === undefined) this.dir.clear(mc.camLook, mc.camPos, true, 0.7 * Math.hypot(mc.camPos.x - mc.camLook.x, mc.camPos.z - mc.camLook.z));
+      this.camera.cine(mc.w, mc.camPos, mc.camLook, mc.fov);
+    }
     else if (D.busy) this.camera.cine(D.w, D.pose.pos, D.pose.look, D.pose.fov, D.pose.roll);
     this.view.dim.value = Math.max(mc.dim, this.koCine.dim);
     this.view.bars.value = D.barsK;
@@ -622,7 +726,12 @@ export class Battle3D {
     // clear instead: the tall grass round the foe's spawn hid the throw on four arenas. The grass disc still ends at the look)
     const cine = D.w > 0.5 && mc.w <= 0.001, fl = cine ? D.pose.look : me.centre, fc = cine && D.seeOn ? D.see : fl;
     LENS.focus.value.copy(fc);
-    LENS.rFocus.value = cine ? (D.seeOn ? 1.1 : 0.8) : me.height * 0.5;
+    // (a named subject's tube is wide enough at its end that its whole core reaches the ground under a trainer's chest: at 1.1 m
+    // the blades round their legs sat in the stippled rim)
+    LENS.rFocus.value = cine ? (D.seeOn ? 1.45 : 0.8) : me.height * 0.5;
+    // (that line reaches the subject itself, with a thin rim: the tube's usual 15% of cover at its end and its 0.6 m of dither
+    // stippled the trainer's legs and the gap's edge)
+    LENS.tail.value = cine && D.seeOn ? 0.97 : 0.85; LENS.core.value = cine && D.seeOn ? 0.8 : 0.45;
     LENS.grass.value = Math.max(3.5, Math.hypot(fl.x - cp.x, fl.z - cp.z) - 0.6);
     LENS.foot.value = Math.max(0.6, me.radius);
     const sh = this.arena.lensShell;   // past a wall line (the Power Plant's end walls): the wall at the lens opens
@@ -844,7 +953,10 @@ export class Battle3D {
       const p = this.project(this.tmp.copy(foe.root.position).setY(foe.bot + (foe.top - foe.bot) * 0.55), this.scr);
       this.lockT0 ||= now;
       const k = Math.min(1, (now - this.lockT0) / 180), back = 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2;
-      const R = Math.max(34 * u, Math.min(160 * u, foe.span * 120 * p.k * 0.62)) * (calm ? 1 : (1.4 - 0.4 * back) * (1 + 0.03 * Math.sin(now / 1000 * 2 * Math.PI / 1.2)));
+      // sized by the body's height, or by its width as drawn where that is more (the brackets sit left and right of it: Kyogre's
+      // fins and Mantine's wings stuck out past a ring sized to a 1.5 m body)
+      const rect = this.bodyRect(foe), wide = rect ? (rect.x1 - rect.x0) * 0.5 : 0;
+      const R = Math.max(34 * u, Math.min(160 * u, Math.max(foe.span * 120 * p.k * 0.62, wide))) * (calm ? 1 : (1.4 - 0.4 * back) * (1 + 0.03 * Math.sin(now / 1000 * 2 * Math.PI / 1.2)));
       c.save(); c.translate(p.x, p.y); c.lineCap = 'round';
       for (const [w, col] of [[4.5 * u, 'rgba(1,14,34,0.55)'], [2.5 * u, '#fff']] as const) {
         c.lineWidth = w; c.strokeStyle = col;

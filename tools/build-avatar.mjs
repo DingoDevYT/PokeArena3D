@@ -157,7 +157,21 @@ function mapperFor(D, scales = null) {
     else { const a = rigAnc(n); f = a ? F(a) : I4(); }
     cache.set(n, f); return f;
   };
-  return { F, s, FH, rigAnc, Wd };
+  // Hair hanging below a refit adult's neck: the head keeps its size, so hair riding on it would keep its full length on
+  // the shorter body (Sabrina's reached the floor). Below the neck its height follows the body's refit instead, piecewise
+  // between the donor's and the rig's neck, chest, waist, knee, ankle and the floor (cm in, cm out); the rigid head's
+  // offset at the neck fades out by the hips.
+  const LAND = ['Neck', 'Spine3', 'Spine1', 'Hips', 'LLeg', 'LFoot'];
+  const ya = [...LAND.map((n) => Wd(n)[13]), 0], yt = [...LAND.map((n) => Wc(n)[13]), 0];
+  const off = (Wc('Head')[13] - (Wd('Head')[13] - ya[0])) - yt[0];
+  const hangY = (yDonor, yRigid) => {
+    if (!scales || yDonor >= ya[0]) return yRigid;
+    let k = 0; while (k < ya.length - 2 && yDonor < ya[k + 1]) k++;
+    const t = Math.min(1, Math.max(0, (ya[k] - yDonor) / ((ya[k] - ya[k + 1]) || 1)));
+    const fade = Math.min(1, Math.max(0, (yDonor - ya[3]) / ((ya[0] - ya[3]) || 1)));
+    return yt[k] + (yt[k + 1] - yt[k]) * t + off * fade;
+  };
+  return { F, s, FH, rigAnc, Wd, hangY, neckY: ya[0] };
 }
 
 // ---------------------------------------------------------------- mesh building
@@ -169,7 +183,7 @@ const texName = (mat) => mat?.getBaseColorTexture()?.getName() || (() => { try {
 
 /** Map one donor's primitives onto the rig. sel: node names (or node:material). face: a face part (keeps donor face rests). */
 /** keep(node, prim, tri): only those triangles (a garment split into top / bottom / shoes by UV island) */
-function buildMesh(id, donorId, sels, { face = false, chainSlot = null, scales = null, fold = false, temp = false, keep = null } = {}) {
+function buildMesh(id, donorId, sels, { face = false, chainSlot = null, scales = null, fold = false, temp = false, keep = null, hang = false } = {}) {
   const D = donors[donorId], M = mapperFor(D, scales);
   const groups = new Map();   // texture name -> group
   const jointKind = new Map();   // part joint name -> { kind, src }
@@ -221,6 +235,21 @@ function buildMesh(id, donorId, sels, { face = false, chainSlot = null, scales =
         const Mx = new Array(16).fill(0);
         for (const [nm, w] of list) { const f = M.F(nm); for (let k = 0; k < 16; k++) Mx[k] += w * f[k]; }
         const q = xfP(Mx, p[0], p[1], p[2]), nm3 = normalMat(Mx);
+        if (hang && scales && p[1] < M.neckY) {
+          q[1] = M.hangY(p[1], q[1]);
+          // and it rides on the chest, not the head: hair down the back would otherwise swing out with every nod and lean
+          // (a run's forward lean put Sabrina's tips in the ground). Full by 12 cm under the neck. Further down it hangs:
+          // more and more of it stays with the rig's root (up to 70 % at 60 cm), so a lean leaves the tips trailing behind
+          // instead of lifting them like a plank. The rest pose is unchanged
+          const f = Math.min(1, (M.neckY - p[1]) / 12), g = 0.7 * Math.min(1, Math.max(0, (M.neckY - p[1]) / 60));
+          list = list.map(([nm, w]) => [nm, w * (1 - f)]);
+          for (const [nm, w] of [['Spine3', f * (1 - g)], ['Origin', f * g]]) {
+            const at = list.findIndex(([n2]) => n2 === nm);
+            if (at >= 0) list[at][1] += w; else list.push([nm, w]);
+          }
+          list = list.filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).slice(0, 4);
+          const sw = list.reduce((s, [, w]) => s + w, 0); list = list.map(([nm, w]) => [nm, w / sw]);
+        }
         let nx = nm3[0] * nn[0] + nm3[3] * nn[1] + nm3[6] * nn[2], ny = nm3[1] * nn[0] + nm3[4] * nn[1] + nm3[7] * nn[2], nz = nm3[2] * nn[0] + nm3[5] * nn[1] + nm3[8] * nn[2];
         const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
         g.pos.push(q[0] * CM, q[1] * CM, q[2] * CM); g.nor.push(nx, ny, nz); g.uv.push(u[0], u[1]);
@@ -758,6 +787,10 @@ function islandClasses(D, nodeName) {
   }
   return out;
 }
+/** An adult donor's refit to the teen rig (sources.json npc.<id>.scales): a body type's per-bone scales ('m', 'f': the
+ *  swimmers', whose skeletons Let's Go's grown men and women share) or its own [along, across] per joint. Heads keep their
+ *  size (Let's Go heads are all about one size), so faces and hair need none. */
+const scalesOf = (N) => (typeof N?.scales === 'string' ? SRC.bodies[N.scales].scales : N?.scales ?? null);
 for (const [nid, N] of Object.entries(SRC.npc)) {
   const D = donors[nid], name = SRC.donors[nid].name, src = `Let's Go: ${name}`;
   const ofD = N.of ? donors[N.of] : null;
@@ -772,8 +805,9 @@ for (const [nid, N] of Object.entries(SRC.npc)) {
     if (!g.crop) { checkUV(g, m.id); const meta = await sharp(file).metadata(); g.crop = cropUV(g, meta.width, meta.height); }
     return texOut(`${nid}_${tag}`, file, { crop: g.crop, max });
   };
+  const scales = scalesOf(N.of ? SRC.npc[N.of] : N);
   if (N.face) {
-    const face = buildMesh(`face_${nid}`, nid, [...N.face, ...N.eyes], { face: true });
+    const face = buildMesh(`face_${nid}`, nid, [...N.face, ...N.eyes], { face: true, scales });
     const skinG = face.groups.find((g) => g.kind === 'skin'), skinFile = texFile(D, skinG.tex);
     // a first guess for telling skin from eye on the eye sheet; the eye sheet's own base then sets the face's skin: it
     // is the lit face, where a skin sheet can paint the hair's shadow over most of the head (Trainer girl, Sketcher)
@@ -784,7 +818,7 @@ for (const [nid, N] of Object.entries(SRC.npc)) {
     const eyeM = await eyeMaskNPC(`${nid}_eye`, eyeFile, skinGuess, eyeG), skinRef = eyeM.ref ?? skinGuess;
     if (!eyeM.iris) log(`face.${nid}: no see-through sclera found, the painted irises stay as they are`);
     // the hair first: its colour finds the hair the face sheet paints over the forehead and scalp
-    const hair = buildMesh(`hair_${nid}`, nid, N.hair, { chainSlot: 'hair' });
+    const hair = buildMesh(`hair_${nid}`, nid, N.hair, { chainSlot: 'hair', scales, hang: !!scales });
     const hm = []; let hairRef = null;
     for (const g of hair.groups) {
       if (g.kind === 'hair') { checkUV(g, hair.id); const f2 = resolveTex(g.tex), t = await texOut(`${nid}_hair`, f2, { max: 512 }), mk = await hairMask(`${nid}_hair`, f2); hairRef = mk.ref; hm.push({ t, m: mk.id, ref: [null, mk.ref, null], g: 'hair' }); }
@@ -809,7 +843,7 @@ for (const [nid, N] of Object.entries(SRC.npc)) {
     const meshId = `${slot}_${baseId}`;
     let m = MESHES.get(meshId);
     if (!m) {
-      m = buildMesh(meshId, baseId, sels, { chainSlot: CHAIN_OF[slot], keep: want(k) });
+      m = buildMesh(meshId, baseId, sels, { chainSlot: CHAIN_OF[slot], keep: want(k), scales });
       // a skin piece inside a clothing mesh is the donor's own body: the base body takes its place
       m.groups = m.groups.filter((g) => g.kind !== 'skin');
       if (!m.groups.length) { MESHES.delete(meshId); return null; }
@@ -827,14 +861,14 @@ for (const [nid, N] of Object.entries(SRC.npc)) {
     const keepShoe = (node, pi, t) => { const c = cls.get(`${node}|${pi}`); return c ? c[t] === 2 : true; };
     const meshId = `shoes_${baseId}`;
     let m = MESHES.get(meshId);
-    if (!m) m = buildMesh(meshId, baseId, shoeSels, { keep: keepShoe });
+    if (!m) m = buildMesh(meshId, baseId, shoeSels, { keep: keepShoe, scales });
     const mats = []; for (const g of m.groups) mats.push({ t: await groupTex(m, g, 'shoes', 512) });
     PARTS.push({ id: `shoes.${nid}`, slot: 'shoes', name: '', src, donor: nid, mesh: m.id, mats });
   }
   if (N.of) continue;
   for (const slot of ['bag', 'hat']) {
     if (!N[slot]) continue;
-    const m = buildMesh(`${slot}_${nid}`, nid, N[slot], { chainSlot: CHAIN_OF[slot] });
+    const m = buildMesh(`${slot}_${nid}`, nid, N[slot], { chainSlot: CHAIN_OF[slot], scales });
     const mats = []; for (const g of m.groups) mats.push({ t: await groupTex(m, g, slot, 512) });
     PARTS.push({ id: `${slot}.${nid}`, slot, name: '', src, donor: nid, mesh: m.id, mats });
   }
@@ -1703,6 +1737,8 @@ const PRESETS = [
   ...Object.entries(SRC.npc).filter(([, N]) => N.face).map(([nid, N]) => ({ id: nid, name: SRC.donors[nid].preset ?? SRC.donors[nid].name, look: look({
     body: N.sex, face: `face.${nid}`, hair: `hair.${nid}`, top: has(`top.${nid}`) ? `top.${nid}` : null, bottom: has(`bottom.${nid}`) ? `bottom.${nid}` : null,
     shoes: has(`shoes.${nid}`) ? `shoes.${nid}` : null, bag: has(`bag.${nid}`) ? `bag.${nid}` : null, hat: has(`hat.${nid}`) ? `hat.${nid}` : null, ...own[nid],
+    // what the donor has no piece of its own for (a Lass's shoes are painted on her skin): sources.json npc.<id>.wear
+    ...(N.wear ?? {}),
   }) })),
 ];
 const lookIds = (L) => ['face', 'hair', 'hat', 'top', 'bottom', 'shoes', 'bag'].map((k) => L[k]).filter(Boolean).concat([`body.${L.body}`]);

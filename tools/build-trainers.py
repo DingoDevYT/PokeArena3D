@@ -118,6 +118,18 @@ if RIG == 'gf':
     CARRIERS = ('Spine3', 'Spine2', 'Spine1', 'Waist', 'Hips', 'LThigh', 'RThigh')
     if 'twist' not in opts:
         TWIST_SHARE = 0.0
+    # The customiser's avatar also walks the adventure: its locomotion (src/avatar AvatarBody.setLocomotion blends walk, run
+    # and sprint by speed, phase-locked, at the speed tools/avatar/clips.mjs measures from the planted foot) and an NPC's
+    # talking idle. In-place loops: clips.mjs takes any drift out of the root's travel. --only walk,run builds just those.
+    CLIPS.update({
+        'walk': ('ual1', 'Walk_Loop'),
+        'run': ('ual1', 'Jog_Fwd_Loop'),
+        'sprint': ('ual1', 'Sprint_Loop'),
+        'talk': ('ual1', 'Idle_Talking_Loop'),
+    })
+    LOOPS |= {'walk', 'run', 'sprint', 'talk'}
+    if opts.get('only'):
+        CLIPS = {k_: v_ for k_, v_ in CLIPS.items() if k_ in opts['only'].split(',')}
 GF_OUT = {}
 
 # ---- arm collision: the arms must clear the trainer's own torso, hips, skirt and bags (the Quaternius mannequin they

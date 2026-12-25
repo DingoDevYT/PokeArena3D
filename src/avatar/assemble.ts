@@ -1,4 +1,4 @@
-import { AnimationMixer, Bone, BufferAttribute, BufferGeometry, Color, FrontSide, Group, LoopOnce, LoopRepeat, Matrix4, MeshStandardMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3, type AnimationAction, type AnimationClip, type Material, type Mesh, type Texture } from 'three/webgpu';
+import { AnimationClip, AnimationMixer, Bone, BufferAttribute, BufferGeometry, Color, FrontSide, Group, LoopOnce, LoopRepeat, Matrix4, MeshStandardMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3, type AnimationAction, type Material, type Mesh, type Object3D, type Texture } from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { releaseDraws, toonifyCharacter, type AvatarDye, type ToonFx } from '../engine/toon';
 import { AvatarFace } from './face';
@@ -21,7 +21,8 @@ import type { AvatarIndex, HatClip, Look, MatDef, PartDef, Slot } from './types'
    colours (skin, hair, eyes) are three HSV uniforms shared by all of the trainer's materials.
    Clips: create(look, { clips: true }) (the battle's trainer, the Profile's turntable) loads index.clips, the stopgap set
    retargeted from Quaternius' libraries (tools/build-trainers.py --rig gf, tools/avatar/clips.mjs) under the Masters
-   trainers' names, and play() runs them; the native Let's Go clips can replace the file later with no change here.
+   trainers' names, and play() runs them; the native Let's Go clips can replace the file later with no change here. The
+   set also walks: setLocomotion(speed) lays walk / run / sprint over them by ground speed (the adventure's walker).
    Without clips (the lab, its QA poses) the trainer stands in a relaxed pose set by bone rotations (pose.ts, which also
    holds the six test poses). */
 
@@ -43,6 +44,23 @@ interface Worn {
   joints: PreparedMesh['joints']; chain: Bone[]; base: number;   // its own bones and where they sit in the skeleton
   eyes: { t: Texture; rows: number }[];                          // this trainer's copies of the eye sheets and masks (blink offsets)
   face?: Map<string, { p: Vector3; q: Quaternion; ibm: Matrix4 }>;  // a face's jaw / lip rests
+}
+
+/** A locomotion loop: its ground speed (rig metres a second) and the phase its left foot is furthest forward (clip extras,
+ *  written by tools/avatar/clips.mjs), on its own copy of the clip so the locomotion layer and play() never share an action */
+interface LocoClip { name: string; clip: AnimationClip; speed: number; lead: number; dur: number }
+export const LOCO_CLIPS = ['walk', 'run', 'sprint'];
+const locoCopies = new WeakMap<AnimationClip, AnimationClip>();
+function locoClips(clips: AnimationClip[]): LocoClip[] {
+  const out: LocoClip[] = [];
+  for (const c of clips) {
+    const u = c.userData as { speed?: number; lead?: number };
+    if (!LOCO_CLIPS.includes(c.name) || !((u.speed ?? 0) > 0)) continue;
+    let copy = locoCopies.get(c);
+    if (!copy) { copy = new AnimationClip(`${c.name}:loco`, c.duration, c.tracks, c.blendMode); copy.userData = c.userData; locoCopies.set(c, copy); }
+    out.push({ name: c.name, clip: copy, speed: u.speed!, lead: u.lead ?? 0, dur: c.duration });
+  }
+  return out.sort((a, b) => a.speed - b.speed);
 }
 
 const texKey = (d: PartDef) => d.mats.map((m) => m.t + (m.eye?.iris ? `+${m.eye.iris}` : '')).join(',');
@@ -480,7 +498,8 @@ export class AvatarBody {
   /** materials this trainer owns (in use and spare): each compiled once */
   get materials() { return this.allMats.length; }
 
-  // ---- clips: the Masters trainers' names (idle, idle_fold, throw, command, flinch, cheer, yes, sad) on this skeleton
+  // ---- clips: the Masters trainers' names (idle, idle_fold, throw, command, flinch, cheer, yes, sad) on this skeleton,
+  // plus the adventure's walk, run, sprint (the locomotion layer below) and talk (an NPC's talking idle)
   private mixer: AnimationMixer | null = null;
   private actions = new Map<string, AnimationAction>();
   private cur?: AnimationAction;
@@ -496,9 +515,59 @@ export class AvatarBody {
     this.clips.push(...clips);
     this.mixer = new AnimationMixer(this.root);
     for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
+    const gaits = locoClips(clips);
+    if (gaits.length) this.loco = { set: gaits.map((g) => ({ ...g, a: this.mixer!.clipAction(g.clip) })), want: 0, s: 0, w: 0, phase: 0, on: false };
     this.mixer.addEventListener('finished', (e) => { if (e.action === this.cur && this.once) this.play(this.rest, false, 0.35); });
     this.play(this.rest, false, 0);
     this.mixer.update(Math.random() * 2);   // two of them side by side don't breathe in step
+  }
+  /** a clip of that name is loaded */
+  hasClip(name: string) { return this.actions.has(name); }
+
+  // ---- locomotion: walk, run and sprint (clips.glb, tools/avatar/clips.mjs) blended by ground speed over whatever play()
+  // runs, all three on one phase (left foot forward at 0), so the feet stay planted at any speed between the clips' own
+  private loco: { set: (LocoClip & { a: AnimationAction })[]; want: number; s: number; w: number; phase: number; on: boolean } | null = null;
+  /** Move at `speed`: world metres a second over the ground (the scale of this body and its parents is taken out). Call
+   *  it every frame before update(), 0 when standing. Walk, run and sprint blend by speed, played at the pace their feet
+   *  need; below a slow walk it eases into whatever play() runs (idle, talk...), which takes over again at a stop. False
+   *  when the clip set has no locomotion (an older clips.glb, or none yet): the caller keeps its own gait. */
+  setLocomotion(speed: number): boolean {
+    if (!this.loco) return false;
+    let k = 1;
+    for (let o: Object3D | null = this.root; o; o = o.parent) k *= o.scale.y;
+    this.loco.want = Math.max(0, speed) / (k || 1);
+    return true;
+  }
+  /** how far into locomotion the body is (0 standing, 1 walking or running) */
+  get moving() { return this.loco?.w ?? 0; }
+  private stepLoco(dt: number) {
+    const L = this.loco;
+    if (!L) return;
+    L.s += (L.want - L.s) * Math.min(1, dt * 12);
+    if (L.want === 0 && L.s < 1e-3) L.s = 0;
+    const set = L.set, v0 = set[0].speed;
+    // in from a slow walk: fully walking by a third of the walk's own speed
+    const target = Math.min(1, L.s / (0.35 * v0));
+    L.w += (target - L.w) * Math.min(1, dt * 10);
+    if (target === 0 && L.w < 0.01) {
+      L.w = 0;
+      if (L.on) { for (const g of set) g.a.stop(); for (const a of this.actions.values()) a.weight = 1; L.on = false; }
+      return;
+    }
+    if (!L.on) { for (const g of set) { g.a.reset(); g.a.setLoop(LoopRepeat, Infinity); g.a.timeScale = 0; g.a.weight = 0; g.a.play(); } L.on = true; }
+    let i = 0;
+    while (i < set.length - 1 && L.s > set[i + 1].speed) i++;
+    const A = set[i], B = set[Math.min(i + 1, set.length - 1)];
+    const t = A === B ? 0 : Math.min(1, Math.max(0, (L.s - A.speed) / (B.speed - A.speed)));
+    // ground one cycle covers; slower than a walk or faster than a sprint, the pace stops following (half to 1.4 times)
+    const cyc = A.speed * A.dur + (B.speed * B.dur - A.speed * A.dur) * t;
+    const pace = Math.min(Math.max(L.s, 0.5 * v0), 1.4 * set[set.length - 1].speed);
+    L.phase = (L.phase + (dt * pace) / cyc) % 1;
+    for (const g of set) {
+      g.a.weight = L.w * (g === A ? (A === B ? 1 : 1 - t) : g === B ? t : 0);
+      g.a.time = ((L.phase + g.lead) % 1) * g.dur;
+    }
+    for (const a of this.actions.values()) a.weight = 1 - L.w;
   }
   /** a wide robe or cape (top.spread, degrees) holds the clip's arms out by that much, as the relaxed pose does */
   private spreadArms() {
@@ -532,7 +601,7 @@ export class AvatarBody {
   busy(k = 0.75) { return this.once && !!this.cur && this.cur.time < this.cur.getClip().duration * k; }
 
   update(dt: number) {
-    if (this.mixer) { this.mixer.update(dt); this.spreadArms(); this.root.updateMatrixWorld(true); }
+    if (this.mixer) { this.stepLoco(dt); this.mixer.update(dt); this.spreadArms(); this.root.updateMatrixWorld(true); }
     this.face.update(dt);
     const m = this.fx;
     for (const { fx: f } of this.allMats) {
@@ -556,6 +625,7 @@ export class AvatarBody {
   dispose() {
     this.disposed = true;
     if (this.mixer) { this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root); }
+    this.loco = null;
     for (const k of [...this.worn.keys()]) this.unwear(k);
     if (this.warm) for (const sm of this.warm.meshes) { sm.removeFromParent(); releaseDraws(sm); }
     for (const pm of this.allMats) {

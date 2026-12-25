@@ -7,7 +7,7 @@ import { wx, wz } from '../game/coords';
 import { AvatarBody } from '../avatar/assemble';
 import { loadAvatarIndex } from '../avatar/index';
 import { cleanLook, lookKey } from '../avatar/look';
-import { characterFor, characterLook, foldName } from '../avatar/presets';
+import { characterFor, characterIdle, characterLook, foldName } from '../avatar/presets';
 import type { Look } from '../avatar/types';
 import { groundY } from './terrain';
 import { withTimeout } from '../engine/timeout';
@@ -66,7 +66,11 @@ export const spawnTrainer = (id: string): Promise<TrainerBody> =>
   !id ? Promise.reject(new Error('no trainer on this side'))
   : id === CUSTOM ? AvatarTrainer.spawn(savedLook())
     : id.startsWith(PEER) ? AvatarTrainer.spawn(PEER_LOOKS.get(id))
-    : id.startsWith(LGPE) ? characterLook(id.slice(LGPE.length)).then((l) => AvatarTrainer.spawn(l))
+    : id.startsWith(LGPE) ? characterLook(id.slice(LGPE.length)).then((l) => AvatarTrainer.spawn(l)).then((t) => {
+      const idle = characterIdle(id.slice(LGPE.length));
+      if (idle !== t.rest) { t.rest = idle; t.play(idle, false, 0); }
+      return t;
+    })
       : TrainerModel.spawn(id);
 /** The player's own pick on the Profile (a Masters id or 'custom'), or '' when they haven't picked. */
 export function ownTrainer(): string { const c = STORE.get<string>('trainer3d', ''); return c === CUSTOM || IDS.includes(c) ? c : ''; }
@@ -179,6 +183,12 @@ export class AvatarTrainer implements TrainerBody {
     return v;
   }
   busy(k = 0.75) { return this.av.busy(k); }
+  /** Walk, run or sprint at `speed` (world m/s over the ground; every scale above the body is taken out), blended over the
+   *  clip play() runs and back to it at 0. Call each frame before update(). False when the clip set has no locomotion
+   *  (keep a procedural gait then). AvatarBody.setLocomotion. */
+  setLocomotion(speed: number) { return this.av.setLocomotion(speed); }
+  /** 0 standing .. 1 fully in the walk / run */
+  get moving() { return this.av.moving; }
   update(dt: number) { this.av.update(dt); }
   dispose() { this.av.dispose(); this.root.removeFromParent(); }
 }

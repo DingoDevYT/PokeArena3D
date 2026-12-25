@@ -19,6 +19,12 @@
     "blue":      { "name": "Blue",      "glb": "../PokeSolo/assets/converted/tr0023_00_green.glb",              "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0023_00_green" },
     "green":     { "name": "Green",     "glb": "../PokeSolo/assets/converted-avatar/tr0089_00_blue.glb",        "tex": "../PokeSolo/assets/converted-avatar/src/tr0089_00_blue" },
     "sketcher":  { "name": "Sketcher",  "glb": "../PokeSolo/assets/converted-avatar/tr0090_00_fairy.glb",       "tex": "../PokeSolo/assets/converted-avatar/src/tr0090_00_fairy" },
+    "lance":     { "name": "Lance",     "glb": "../PokeSolo/assets/converted/tr0021_00_dragon.glb",             "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0021_00_dragon" },
+    "bill":      { "name": "Bill",      "glb": "../PokeSolo/assets/converted/tr0006_00_masaki.glb",             "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0006_00_masaki" },
+    "giovanni":  { "name": "Giovanni",  "glb": "../PokeSolo/assets/converted/tr0015_00_rocketboss.glb",         "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0015_00_rocketboss" },
+    "sabrina":   { "name": "Sabrina",   "glb": "../PokeSolo/assets/converted/tr0013_00_esper.glb",              "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0013_00_esper" },
+    "lass":      { "name": "Lass",      "glb": "../PokeSolo/assets/converted/tr0028_00_miniskirt.glb",          "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0028_00_miniskirt" },
+    "blackbelt": { "name": "Black Belt", "glb": "../PokeSolo/assets/converted/tr0031_00_karate.glb",            "tex": "../PokeSolo/assets/LGPE-Trainers/chara/data/tr/tr0031_00_karate" },
     "swimmerm":  { "name": "Swimmer",   "glb": "../PokeSolo/assets/converted-avatar/tr0036_00_swimmerm.glb",    "tex": "../PokeSolo/assets/converted-avatar/src/tr0036_00_swimmerm" },
     "swimmerf":  { "name": "Swimmer",   "glb": "../PokeSolo/assets/converted-avatar/tr0037_00_swimmerf.glb",    "tex": "../PokeSolo/assets/converted-avatar/src/tr0037_00_swimmerf" }
   },
@@ -54,7 +60,7 @@
     "elaine.top": "top", "elaine.bottom": "mini shorts", "elaine.hat": "fitted cap", "elaine.shoes": "slim trainers", "elaine.bag": "backpack",
     "npc.top": "top", "npc.bottom": "bottoms", "npc.shoes": "shoes", "npc.bag": "bag", "npc.hat": "hat"
   },
-  "//npc": "Clothes split for free mixing (Phase 1): 'top' and 'bottom' list whole meshes; 'auto' meshes are one-piece outfits split by UV island (feet islands become the shoes). Skin pieces are left out: the base body takes their place. 'dress': whether the top may be worn with no bottom (measured when absent: the Psychic's robes hang to the knees but are open at the front). Donors marked 'generic' have no name of their own: credited to 'a townsperson', their preset named by 'preset'.",
+  "//npc": "Clothes split for free mixing (Phase 1): 'top' and 'bottom' list whole meshes; 'auto' meshes are one-piece outfits split by UV island (feet islands become the shoes). Skin pieces are left out: the base body takes their place. 'dress': whether the top may be worn with no bottom (measured when absent: the Psychic's robes hang to the knees but are open at the front). Donors marked 'generic' have no name of their own: credited to 'a townsperson', their preset named by 'preset'. Grown-up donors are refit to the teen rig by 'scales' (per-bone [along, across]: 'm' / 'f' are the swimmers' above, whose skeletons Let's Go's men and women share; the big men's own come from the same measure: bone lengths along, shoulder or hip width across, limbs between). 'wear' fills a preset slot the donor has no piece for (the Black Belt is barefoot).",
   "npc": {
     "trace":     { "sex": "m", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "auto": ["body"], "shoes": ["shoes"], "bag": ["bag"] },
     "misty":     { "sex": "f", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair1", "hair2"], "top": ["tops"], "bottom": ["bottoms"], "shoes": ["shoes"] },
@@ -68,6 +74,18 @@
     "red":       { "sex": "m", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "top": ["tops"], "bottom": ["bottoms"], "shoes": ["shoes"], "bag": ["bag"], "hat": ["hat"] },
     "blue":      { "sex": "m", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "top": ["tops", "parts"], "bottom": ["bottoms"], "shoes": ["shoes"], "bag": ["bag"] },
     "green":     { "sex": "f", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair1", "hair2"], "top": ["body"], "bottom": ["bottoms"], "shoes": ["shoes"], "bag": ["bag"] },
-    "sketcher":  { "sex": "f", "face": ["face:skin", "mouth=mouth", "teeth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "top": ["tops", "topsacc"], "shoes": ["shoes", "bottomsacc"], "bag": ["bag"] }
+    "sketcher":  { "sex": "f", "face": ["face:skin", "mouth=mouth", "teeth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "top": ["tops", "topsacc"], "shoes": ["shoes", "bottomsacc"], "bag": ["bag"] },
+    "lance":     { "sex": "m", "scales": "m", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "top": ["tops", "mantA", "mantB"], "bottom": ["bottoms"], "shoes": ["shoes"], "spread": 6 },
+    "bill":      { "sex": "m", "scales": "m", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "top": ["tops", "pocket", "pen"], "bottom": ["bottoms"], "shoes": ["shoes"] },
+    "giovanni":  { "sex": "m", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "auto": ["body"],
+      "scales": { "Waist": [0.785, 0.542], "Hips": [0.785, 0.542], "Spine1": [0.589, 0.542], "Spine2": [0.589, 0.503], "Spine3": [0.791, 0.464], "Neck": [0.55, 0.505],
+        "LShoulder": [0.515, 0.464], "RShoulder": [0.515, 0.464], "LArm": [0.646, 0.547], "RArm": [0.646, 0.547], "LForeArm": [0.588, 0.522], "RForeArm": [0.588, 0.522],
+        "LThigh": [0.677, 0.606], "RThigh": [0.677, 0.606], "LLeg": [0.676, 0.605], "RLeg": [0.676, 0.605], "LFoot": [0.676, 0.605], "RFoot": [0.676, 0.605] } },
+    "sabrina":   { "sex": "f", "scales": "f", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair", "fronthair"], "auto": ["base", "body", "part", "skirt"], "shoes": ["boot"] },
+    "lass":      { "sex": "f", "scales": "f", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "auto": ["tops", "skirt"] },
+    "blackbelt": { "sex": "m", "face": ["face:skin", "mouth=mouth", "tooth=mouth"], "eyes": ["face:eye"], "hair": ["hair"], "top": ["wear", "top"], "bottom": ["pant"], "hat": ["handband"], "wear": { "shoes": "shoes.psychic" },
+      "scales": { "Waist": [0.537, 0.573], "Hips": [0.537, 0.573], "Spine1": [0.71, 0.573], "Spine2": [0.707, 0.516], "Spine3": [0.791, 0.459], "Neck": [0.55, 0.503],
+        "LShoulder": [0.526, 0.459], "RShoulder": [0.526, 0.459], "LArm": [0.719, 0.575], "RArm": [0.719, 0.575], "LForeArm": [0.671, 0.555], "RForeArm": [0.671, 0.555],
+        "LThigh": [0.753, 0.657], "RThigh": [0.753, 0.657], "LLeg": [0.87, 0.706], "RLeg": [0.87, 0.706], "LFoot": [0.87, 0.706], "RFoot": [0.87, 0.706] } }
   }
 }

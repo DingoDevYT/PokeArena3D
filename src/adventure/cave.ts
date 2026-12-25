@@ -3,10 +3,12 @@ import {
   PlaneGeometry, SphereGeometry, type BufferGeometry, type Material,
 } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   attribute, cameraPosition, float, mix, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_float, positionGeometry, positionWorld, sin, smoothstep, step, time, uv, vec2, vec3,
 } from 'three/tsl';
 import { done, fog, hex, lights, particles, sc, world, type ArenaView, type World } from '../battle/arenas/kit';
+import { noise2, type Rng } from '../world/noise';
 import { instanceProps, loadProps, type Placement } from '../world/props';
 import { loadAssets } from '../world/assets';
 import { quiet } from '../engine/timeout';
@@ -176,10 +178,13 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
           const len = Math.min(b - s, R.range(0.7, 1.35));
           const c = s + len / 2, gap = gaps.find(([g0, g1, gy]) => c > g0 && c < g1 && y < gy);
           if (!gap && len > 0.2) {
-            const g = new BoxGeometry(axis === 'x' ? len - 0.04 : thick + R.range(-0.06, 0.06), rh - 0.04, axis === 'x' ? thick + R.range(-0.06, 0.06) : len - 0.04);
-            const x = axis === 'x' ? c : at, z = axis === 'x' ? at : c;
-            g.rotateY(R.range(-0.02, 0.02)); g.translate(x, floorY(x, z) + y + rh / 2, z);
-            blocks.push(paint(g, R.pick(pal), floorY(x, z)));
+            // a dressed stone, not a box: rounded arrises, faces a little lumpy, each one set a touch proud or shy of the line and
+            // off the level, in a tone of its own (part 4 polish: up close the courses read as cut blocks of one grey)
+            const g = stoneGeo(axis === 'x' ? len - 0.05 : thick + R.range(-0.08, 0.08), rh - 0.05, axis === 'x' ? thick + R.range(-0.08, 0.08) : len - 0.05, R);
+            const x = axis === 'x' ? c : at, z = axis === 'x' ? at : c, out = R.range(-0.05, 0.05);
+            g.rotateZ(R.range(-0.025, 0.025)); g.rotateX(R.range(-0.02, 0.02)); g.rotateY(R.range(-0.03, 0.03));
+            g.translate(x + (axis === 'z' ? out : 0), floorY(x, z) + y + rh / 2, z + (axis === 'x' ? out : 0));
+            blocks.push(paint(g, toneOf(R.pick(pal), R), floorY(x, z)));
           }
           s += len;
         }
@@ -198,18 +203,18 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
     }
     for (const l of M.CAVE.lintels) {
       const z = l.side * 6.95, y0 = floorY(l.x, l.z);
-      for (const e of [-1, 1]) { const g = new BoxGeometry(0.42, 2.55, 0.95); g.translate(l.x + e * 1.32, y0 + 1.275, z - l.side * 0.05); blocks.push(paint(g, '#7d7366', y0)); }
-      const lg = new BoxGeometry(3.1, 0.58, 1.0); lg.translate(l.x, y0 + 2.84, z - l.side * 0.08); lintels.push(lg);
+      for (const e of [-1, 1]) { const g = stoneGeo(0.42, 2.55, 0.95, R, 0.15); g.translate(l.x + e * 1.32, y0 + 1.275, z - l.side * 0.05); blocks.push(paint(g, toneOf('#7d7366', R), y0)); }
+      const lg = new RoundedBoxGeometry(3.1, 0.58, 1.0, 2, 0.07); lg.translate(l.x, y0 + 2.84, z - l.side * 0.08); lintels.push(lg);
       const back = new BoxGeometry(2.25, 2.5, 0.2); back.translate(l.x, y0 + 1.25, z + l.side * 0.3); darks.push(back);
     }
     // the ninth lintel's slot over the ramp's head: its two uprights stand, broken off, with nothing across them
     for (const e of [-1, 1]) {
-      const g = new BoxGeometry(0.7, 3.9, 0.85); g.translate(M.CAVE.ninth.x, 1.95, e * 3.95); blocks.push(paint(g, '#7a7064', 0));
-      const stub = new BoxGeometry(0.55, 0.45, 0.6); stub.rotateZ(e * 0.3); stub.translate(M.CAVE.ninth.x + 0.1, 4.05, e * 3.75); blocks.push(paint(stub, '#7a7064', 0));
+      const g = stoneGeo(0.7, 3.9, 0.85, R, 0.12); g.translate(M.CAVE.ninth.x, 1.95, e * 3.95); blocks.push(paint(g, '#7a7064', 0));
+      const stub = stoneGeo(0.55, 0.45, 0.6, R, 0.2); stub.rotateZ(e * 0.3); stub.translate(M.CAVE.ninth.x + 0.1, 4.05, e * 3.75); blocks.push(paint(stub, '#7a7064', 0));
     }
     // the fallen ninth lintel in the Lintel Hall: on its side in the rubble, its face chiselled smooth
     {
-      const F = M.CAVE.fallen, g = new BoxGeometry(3.4, 0.62, 0.95); g.rotateZ(0.12); g.rotateY(F.yaw); g.translate(F.x, floorY(F.x, F.z) + 0.3, F.z);
+      const F = M.CAVE.fallen, g = stoneGeo(3.4, 0.62, 0.95, R, 0.12); g.rotateZ(0.12); g.rotateY(F.yaw); g.translate(F.x, floorY(F.x, F.z) + 0.3, F.z);
       blocks.push(paint(g, '#c2b59e', floorY(F.x, F.z)));
     }
     // the grotto stair's treads: each a slab at its step's height, down to the floor under it
@@ -226,8 +231,8 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
       }
     }
     // the door's frame at the passage's end, and the grotto mouth's lip
-    for (const e of [-1, 1]) { const g = new BoxGeometry(0.6, 3.0, 0.7); g.translate(M.CAVE.door.x + 0.3, 1.5, e * 1.25); blocks.push(paint(g, '#7a7064', 0)); run('z', e * 1.55, e * 3.4, M.CAVE.door.x + 0.4, 3.5, 0.7); }
-    { const g = new BoxGeometry(0.8, 0.6, 3.4); g.translate(M.CAVE.door.x + 0.3, 3.2, 0); blocks.push(paint(g, '#8c8274', 0)); }
+    for (const e of [-1, 1]) { const g = stoneGeo(0.6, 3.0, 0.7, R, 0.12); g.translate(M.CAVE.door.x + 0.3, 1.5, e * 1.25); blocks.push(paint(g, '#7a7064', 0)); run('z', e * 1.55, e * 3.4, M.CAVE.door.x + 0.4, 3.5, 0.7); }
+    { const g = stoneGeo(0.8, 0.6, 3.4, R, 0.12); g.translate(M.CAVE.door.x + 0.3, 3.2, 0); blocks.push(paint(g, '#8c8274', 0)); }
     const add = (geos: BufferGeometry[], mat: Material, name: string) => {
       const merged = mergeGeometries(geos, false); for (const g of geos) g.dispose();
       if (!merged) return;
@@ -326,7 +331,11 @@ export async function buildCave(onProgress?: (f: number) => void): Promise<CaveW
     if (d > 0 || d < -2.5 || builtAt(x, z) || onStair(x, z)) continue;
     P(R.pick(['Pebble_Round_1', 'Pebble_Round_3', 'Pebble_Square_2', 'Pebble_Round_5', 'Mushroom_1']), x, z, R.range(0.7, 1.3));
   }
-  root.add(instanceProps(all, place, M.heightCave));
+  // boulders, pillars and crystals sit down into a slope (part 4 polish): each on the lowest ground under its footprint, sunk a little,
+  // so the downhill side never floats where the walls' feet climb a metre across a boulder's width
+  const foot = new Map<string, number>();
+  for (const p of place) if (/^(Rock|stack|crystal)/.test(p.name)) { const b = all.get(p.name)?.box; if (b) foot.set(p.x + '|' + p.z, (Math.max(b.max.x - b.min.x, b.max.z - b.min.z) * p.scale) / 2); }
+  root.add(instanceProps(all, place, (x, z) => { const r = foot.get(x + '|' + z); return r ? M.settleY(M.heightCave, x, z, r, 0.12) : M.heightCave(x, z); }));
   // the torches: an iron-banded pole, a flame that flickers (emissive, no light of its own), and the lantern by the fallen lintel
   {
     const poles: BufferGeometry[] = [], flames: BufferGeometry[] = [];
@@ -383,8 +392,32 @@ function along(pts: number[][], s: number) {
   }
   return { x: pts[0][0], z: pts[0][1] };
 }
+/** A dressed stone w x h x d, centred: a rounded box (its arrises worn to `round` of the smallest side) whose faces are a little
+ *  lumpy. Each vertex moves along its normal by a noise of its own position, so the copies a box keeps of an edge's vertices
+ *  move together and nothing cracks open. */
+export function stoneGeo(w: number, h: number, d: number, R: Rng, round = 0.2) {
+  const r = Math.max(0.02, Math.min(w, h, d) * round * R.range(0.8, 1.15));
+  const g = new RoundedBoxGeometry(w, h, d, 2, r);
+  const pos = g.attributes.position, nor = g.attributes.normal, ox = R.range(0, 90), oz = R.range(0, 90), amp = Math.min(0.035, Math.min(w, h, d) * 0.06);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const k = noise2(x * 2.6 + ox + z * 1.7, y * 2.6 + oz - z * 1.3) * amp + noise2(x * 7 + oz, y * 7 + z * 5 + ox) * amp * 0.35;
+    pos.setXYZ(i, x + nor.getX(i) * k, y + nor.getY(i) * k, z + nor.getZ(i) * k);
+  }
+  return g;
+}
+/** one stone's tone: the course's colour, a shade lighter or darker, now and then greener (damp) or warmer (iron in it) */
+function toneOf(col: string, R: Rng) {
+  const c = new Color(col), k = R.range(0.86, 1.1), v = R();
+  c.multiplyScalar(k);
+  if (v < 0.12) c.lerp(new Color('#7f8a62'), 0.22); else if (v < 0.2) c.lerp(new Color('#b08660'), 0.18);
+  return '#' + c.getHexString();
+}
 /** a vertex colour for the whole geometry, and its foot's height (stoneM darkens the bottom metre: damp at the base) */
-function paint<T extends BufferGeometry>(g: T, col: string, footY: number): T {
+function paint(g0: BufferGeometry, col: string, footY: number): BufferGeometry {
+  // (every painted piece is unindexed: the rounded stones come that way, and one merge takes them all alike)
+  const g = g0.index ? g0.toNonIndexed() : g0;
+  if (g !== g0) g0.dispose();
   const c = new Color(col), n = g.attributes.position.count, a = new Float32Array(n * 3), f = new Float32Array(n).fill(footY);
   for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
   g.setAttribute('color', new Float32BufferAttribute(a, 3)); g.setAttribute('fy', new Float32BufferAttribute(f, 1));

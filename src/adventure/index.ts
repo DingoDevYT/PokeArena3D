@@ -11,8 +11,12 @@ import { Follower, Mon, Person, presetLook } from './actors';
 import { BallThrow } from './throw';
 import { buildCave, PICKUPS, type CaveWorld } from './cave';
 import { SightCones } from './sight';
+import { segDist3 } from '../battle/arenas/kit';
+import { buildGym, type GymWorld } from './gym';
+import { barnArena, registerBarn } from './arena-barn';
 import * as M from './map';
 import * as S from './story';
+import { speciesById } from '../engine/models';
 import type { ItemId, PartyMon, SaveV1, TrainerDef, WildZone } from './story';
 
 /* Adventure mode, vertical slice (docs/adventure/README.md §5, cut to a town and two routes): Brambleford, Wend Meadows and
@@ -39,6 +43,10 @@ interface UI {
   toast(text: string, ok?: boolean): void;
   fade(to: number, secs: number): Promise<void>;
   fight(cfg: unknown, meta: unknown): Promise<FightResult>;
+  /** 05 §5's badge award: the gold band, then the card (badge, TM, Lore, purse); resolves when dismissed */
+  award(o: { badge: string; keeper: string; gym: string; type: string; tm: string; lore: string; purse: number; count: number }): Promise<void>;
+  /** 04 S14's splash band */
+  splash(text: string, sub?: string): void;
 }
 const ui = () => window.ADVUI as UI;
 const wait = (s: number) => new Promise<void>((r) => setTimeout(r, s * 1000));
@@ -124,6 +132,19 @@ export class Slice {
   private meowth?: Mon;
   private onix?: Mon;
   private caveAcc = 0;
+  /** the lead’s lens fade (render) */
+  private followK = 1;
+  /** G01's barn and paddock, built the first time its door is walked through (behind the black), then kept */
+  gym?: GymWorld;
+  private gymP?: Promise<GymWorld>;
+  private gymWarm = false;
+  /** the Stampede Yard's three Tauros (05 §2.2), and the course: its clock, the checkpoint reached, knocks per segment, hints given */
+  private bulls: Mon[] = [];
+  private course = { t: 0, cp: 0, knocks: [0, 0, 0, 0], hinted: [0, 0, 0, 0] };
+  /** the keepers' marks won (01 §7.3), by gym id */
+  badges: string[] = [];
+  /** S14's splash band, once per walk out onto the bridge */
+  private splashed = false;
 
   constructor(private R: Renderer, private battle: Battle3D) {
     this.scene.add(this.root);
@@ -137,6 +158,8 @@ export class Slice {
     this.state = 'loading';
     const w = await buildWorld((f) => { this.progress = f * 0.6; });
     this.world = w;
+    // where a walker stands on coming out of the Threshing Barn's door (world.ts knows the door from the model's size)
+    { const d = w.doors.barn; if (d) M.SPOTS['barn@out'] = { x: d.x + 1.4, z: d.z, yaw: Math.PI / 2 }; }
     // the shared light rig and fog come into this scene (the battle takes them back for its fights)
     w.view.show(this.scene);
     this.player = new Person(savedLook(), this.root, 'you');
@@ -156,7 +179,10 @@ export class Slice {
     // S04's Meowth (by Tamsin's satchel while the tutorial runs) and S08's Onix (coiled in the Lintel Hall until it is beaten)
     this.meowth = new Mon('meowth', this.root);
     this.onix = new Mon('onix', this.root); this.onix.zone = 'cave';
-    this.extras = [this.dog, this.ponyta, ...flock, this.meowth, this.onix];
+    // G01's three Tauros, lapping the Stampede Yard (index.ts runs them; they draw only in the gym's zone)
+    this.bulls = [0, 1, 2].map(() => { const m = new Mon('tauros', this.root); m.zone = 'gym'; return m; });
+    this.extras = [this.dog, this.ponyta, ...flock, this.meowth, this.onix, ...this.bulls];
+    registerBarn();
     this.follower = new Follower(this.root);
     this.cones = new SightCones(this.root);
     this.placeAll();
@@ -172,9 +198,12 @@ export class Slice {
     try { await this.R.renderer.compileAsync(this.scene, this.cam.cam); } catch { /* compiles on first draw */ }
     for (const a of [0, 1.6, 3.2, 4.7]) { this.cam.behind(a); this.cam.update(0, -4, 0, 80, null); this.render(); await wait(0.03); }
     // the townsfolk's see-through twins (a person at the lens fades), built now rather than the first time one is passed
+    // (and the six partners’: whichever is chosen fades at the lens as the lead)
     for (const p of Object.values(this.people)) p.fade(0.5);
+    for (const m of this.pen) m?.fade(0.5);
     this.render(); await wait(0.03);
     for (const p of Object.values(this.people)) p.fade(1);
+    for (const m of this.pen) m?.fade(1);
     this.placeAll();
     this.progress = 1;
     this.state = 'ready';
@@ -194,6 +223,11 @@ export class Slice {
       // Wynn followed the Stakers into the barrow (S06) and is cornered in the Lintel Hall until S08 frees him
       case 'wynn': return !f.partner ? 'wynn' : !ring ? 'wynn@ring' : !f.cut ? 'wynn@hall' : null;
       case 'breck': return null;
+      // Hob waits at his barn's door until the First Ring, at the keeper's gate in the paddock until his mark is won, then outside again
+      case 'hob': return f.ring && !this.badges.includes('g01') ? 'hob@gym' : 'hob';
+      // Wynn's mother on the jetty once he has gone (S13); the Warden runner only in S13's cutscene
+      case 'ashby': return f.gate1 ? 'ashby' : null;
+      case 'runner': return null;
       case 'dog': return f.partner ? 'dog@bothy' : 'dog';
       default: return M.SPOTS[id] ? id : null;
     }
@@ -249,7 +283,7 @@ export class Slice {
   /** New Journey: a fresh party-less walker at the mill */
   newGame(name: string) {
     this.name = name || 'You';
-    this.party = []; this.flags = {}; this.steps = 0;
+    this.party = []; this.flags = {}; this.steps = 0; this.badges = [];
     this.money = S.START_MONEY; this.bag = {}; this.lastHeal = 'centre';
     this.setZone('over');
     this.resetWorld();
@@ -268,17 +302,19 @@ export class Slice {
     // a save from before slice 3 that already had a partner had the gift without the tutorial: it counts as done
     if (this.flags.partner && this.flags.tut === undefined) this.flags.tut = true;
     this.money = Math.max(0, Math.round(s.money ?? S.START_MONEY)); this.bag = { ...(s.bag ?? {}) }; this.lastHeal = s.lastHeal ?? 'centre';
+    this.badges = [...(s.badges ?? [])];
     this.mode = 'world';
     this.place = '';
     this.busy = true;
-    const zone: M.Zone = s.zone === 'cave' ? 'cave' : 'over';
-    return (zone === 'cave' ? this.ensureCave().then(() => undefined) : Promise.resolve()).then(async () => {
+    const zone: M.Zone = s.zone === 'cave' || s.zone === 'gym' ? s.zone : 'over';
+    const ready = zone === 'cave' ? this.ensureCave() : zone === 'gym' ? this.ensureGym() : Promise.resolve();
+    return ready.then(() => undefined).then(async () => {
       this.setZone(zone);
       this.resetWorld();
       const p = M.moveWalker({ x: s.pos.x, z: s.pos.z }, 0, 0, 0.4);
       this.player.at(p.x, p.z, s.pos.yaw); this.player.zone = zone; this.cam.behind(s.pos.yaw);
       this.follower.warp(p.x - Math.sin(s.pos.yaw) * 2, p.z - Math.cos(s.pos.yaw) * 2, zone);
-      if (zone === 'cave') { this.tickActors(0); this.cam.update(0, p.x, M.standY(p.x, p.z), p.z, null); await this.warmCave(); }
+      if (zone !== 'over') { this.tickActors(0); this.cam.update(0, p.x, M.standY(p.x, p.z), p.z, null); await (zone === 'cave' ? this.warmCave() : this.warmGym()); }
       this.busy = false;
     });
   }
@@ -295,6 +331,9 @@ export class Slice {
     if (!lead) this.follower.mon = null;
     this.placeAll();
     this.world?.stakeAt(this.flags.stake === 'centre' ? 'centre' : 'edge');
+    // S13: Kingpost Bridge's bar comes off with gate.g1
+    M.GATE.g1 = !!this.flags.gate1; this.world?.gateOpen(M.GATE.g1);
+    this.course.cp = 0; this.course.knocks = [0, 0, 0, 0]; this.course.hinted = [0, 0, 0, 0];
     this.emotes = []; this.busy = false; this.grace = S.ENCOUNTER.grace; this.sightOff = 0;
     this.cones?.hideAll();
     // the cave's finds already taken stay gone
@@ -302,13 +341,15 @@ export class Slice {
   }
   save(): boolean {
     if (this.mode !== 'world') return false;
-    S.writeSave({ v: 1, t: Date.now(), name: this.name, pos: { x: this.player.x, z: this.player.z, yaw: this.player.yaw }, party: this.party.map((p) => ({ ...p })), flags: { ...this.flags }, steps: this.steps, money: this.money, bag: { ...this.bag }, lastHeal: this.lastHeal, ...(this.zone === 'cave' ? { zone: 'cave' as const } : {}) });
+    // (in the gym, a save puts the walker back at the last checkpoint reached, off the track: 05 §8 restarts the course from its door)
+    const cp = this.zone === 'gym' ? this.safeSpot() : null;
+    S.writeSave({ v: 1, t: Date.now(), name: this.name, pos: cp ?? { x: this.player.x, z: this.player.z, yaw: this.player.yaw }, party: this.party.map((p) => ({ ...p })), flags: { ...this.flags }, steps: this.steps, money: this.money, bag: { ...this.bag }, lastHeal: this.lastHeal, badges: [...this.badges], ...(this.zone !== 'over' ? { zone: this.zone } : {}) });
     return true;
   }
   /** the save the title offers to continue (null: none) */
   saveInfo() {
     const s = S.readSave(); if (!s) return null;
-    const was = M.ZONE.cur; M.ZONE.cur = s.zone === 'cave' ? 'cave' : 'over';
+    const was = M.ZONE.cur; M.ZONE.cur = s.zone === 'cave' || s.zone === 'gym' ? s.zone : 'over';
     const place = M.placeAt(s.pos.x, s.pos.z).name; M.ZONE.cur = was;
     return { name: s.name, t: s.t, place, money: s.money ?? S.START_MONEY, party: s.party.map((p) => ({ species: p.species, level: p.level })) };
   }
@@ -325,6 +366,12 @@ export class Slice {
   /** what using `id` on party member k would do, for the Bag's picker: '+200 HP', 'Not able', 'Fainted' */
   itemPreview(id: ItemId, k: number) {
     const p = this.party[k], it = S.ITEMS[id];
+    // a TM (11 §3): can this one learn its move?
+    if (it.move) {
+      if (!p) return { ok: false, text: 'Not able' };
+      if (p.moves.includes(it.move)) return { ok: false, text: 'Knows it' };
+      return legalMoves(DEX.species[p.species]).includes(it.move) ? { ok: true, text: 'Able' } : { ok: false, text: 'Not able' };
+    }
     if (!p || !it.heal) return { ok: false, text: 'Not able' };
     if (p.hp <= 0) return { ok: false, text: 'Fainted' };
     const max = S.maxHp(p), gain = Math.min(it.heal, max - p.hp);
@@ -340,6 +387,22 @@ export class Slice {
     try { AUDIO.gen('heal', 0.5); } catch { /* no sound */ }
     return { ok: true, text: `${S.monName(p)} got back ${gain} HP.` };
   }
+  /** Bag -> a TM on member k (11 §3; reusable): learned outright with a free slot, else the walker picks the move to forget */
+  teachTM(id: ItemId, k: number) {
+    void this.run(async () => {
+      const p = this.party[k], it = S.ITEMS[id], mv = it.move && DEX.moves[it.move];
+      if (!p || !it.move || !mv || !this.itemPreview(id, k).ok) return;
+      const who = S.monName(p);
+      if (p.moves.length < 4) { p.moves.push(it.move); try { AUDIO.gen('statUp', 0.4); } catch { /* no sound */ } await this.say(null, `${who} learned <k>${mv.name}</k>!`); this.save(); return; }
+      const names = p.moves.map((m) => DEX.moves[m]?.name ?? m);
+      const c = await ui().ask(null, `${who} wants to learn <k>${mv.name}</k>, but already knows four moves. Forget which one?`, [...names, 'Don\u2019t learn it'], { cancel: 4 });
+      if (c < 0 || c >= 4) { await this.say(null, `${who} did not learn ${mv.name}.`); return; }
+      const old = names[c]; p.moves[c] = it.move;
+      try { AUDIO.gen('statUp', 0.4); } catch { /* no sound */ }
+      await this.say(null, `1, 2 and\u2026 poof! ${who} forgot ${old} and learned <k>${mv.name}</k>!`);
+      this.save();
+    });
+  }
   /** aimed throws in a wild fight (10 §3): the adventure's ball, on the fight's scene; adventure.js drives it */
   get ballThrow() { return (this.throwRig ??= new BallThrow(this.battle)); }
 
@@ -347,20 +410,25 @@ export class Slice {
   /** the shop screen's rows: Buy, the Mart's stock at the town's price; Sell, what the bag holds at half the base (key items
    *  never sell) */
   shopList(mode: 'buy' | 'sell') {
-    const ids = mode === 'buy' ? S.MART.stock : (Object.keys(S.ITEMS) as ItemId[]).filter((id) => (this.bag[id] ?? 0) > 0 && S.ITEMS[id].pocket !== 'key');
+    const ids = mode === 'buy' ? S.MART.stock : (Object.keys(S.ITEMS) as ItemId[]).filter((id) => (this.bag[id] ?? 0) > 0 && S.ITEMS[id].pocket !== 'key' && S.ITEMS[id].price > 0);
     return ids.map((id) => ({ ...S.ITEMS[id], count: this.bag[id] ?? 0, price: mode === 'buy' ? S.buyPrice(id) : S.sellPrice(id) }));
   }
   /** how many of `id` a purse and the 999 stack allow at once (the shop's 1-99 stepper clamps to this) */
   canBuy(id: ItemId) { return Math.max(0, Math.min(99, Math.floor(this.money / Math.max(1, S.buyPrice(id))), 999 - (this.bag[id] ?? 0))); }
+  /** Premier Balls the last purchase added (15 §4.4), for the shop's line */
+  lastBonus = 0;
   buy(id: ItemId, n: number) {
     const cost = S.buyPrice(id) * n;
+    this.lastBonus = 0;
     if (n < 1 || n > this.canBuy(id) || cost > this.money) return false;
     this.money -= cost; this.give(id, n);
+    const pb = S.premierBonus(id, n);
+    if (pb) { this.give('premierball', pb); this.lastBonus = pb; }
     return true;
   }
   sell(id: ItemId, n: number) {
     const have = this.bag[id] ?? 0;
-    if (n < 1 || n > have || S.ITEMS[id].pocket === 'key') return false;
+    if (n < 1 || n > have || S.ITEMS[id].pocket === 'key' || S.ITEMS[id].price <= 0) return false;
     this.bag[id] = have - n; this.money = Math.min(9999999, this.money + S.sellPrice(id) * n);
     return true;
   }
@@ -381,17 +449,55 @@ export class Slice {
   // ------------------------------------------------------------------ zones: the overworld and the Ringbarrow ------------------------------------------------------------------
   /** the zone's 3D world: shown in this scene, the other taken out (the shared light rig takes this one's values) */
   private setZone(z: M.Zone) {
-    M.ZONE.cur = z; this.zone = z; this.cam.tight = z === 'cave'; this.cam.jump();
-    const show = z === 'cave' ? this.cave?.view : this.world?.view, hide = z === 'cave' ? this.world?.view : this.cave?.view;
-    hide?.hide(); show?.show(this.scene);
+    M.ZONE.cur = z; this.zone = z; this.cam.tight = z !== 'over'; this.cam.jump();
+    const views = { over: this.world?.view, cave: this.cave?.view, gym: this.gym?.view };
+    for (const k of ['over', 'cave', 'gym'] as const) if (k !== z) views[k]?.hide();
+    views[z]?.show(this.scene);
     this.cones?.hideAll(); this.caveAcc = 0; this.grassAcc = 0; this.place = '';
+    for (const w of [...this.wilds]) this.despawnWild(w);
+    if (z !== 'gym') for (let k = 0; k < 3; k++) this.gym?.dust(k, 0, 0, 0, 0);
   }
-  private get here() { return this.zone === 'cave' && this.cave ? this.cave : this.world; }
+  private get here() { return this.zone === 'cave' && this.cave ? this.cave : this.zone === 'gym' && this.gym ? this.gym : this.world; }
+  /** G01's world, built the first time its door is walked through (behind the black), then kept */
+  private ensureGym() {
+    return (this.gymP ??= buildGym().then((g) => { this.gym = g; return g; }, (e) => { this.gymP = undefined; throw e; }));
+  }
+  private async warmGym() {
+    if (this.gymWarm) return;
+    this.gymWarm = true;
+    try { await this.R.renderer.compileAsync(this.scene, this.cam.cam); } catch { /* compiles on first draw */ }
+  }
+  /** into the Threshing Barn by its side door (05 §1.1: entering autosaves; the keeper's grounds build behind the same black) */
+  private async enterGym() {
+    await ui().fade(1, 0.4);
+    try { await this.ensureGym(); } catch (e) { console.error('[adventure] gym', e); await ui().fade(0, 0.4); ui().toast('The Threshing Barn could not be built'); return; }
+    this.setZone('gym');
+    this.arrive('gym@door');
+    this.course.cp = 0;
+    await this.warmGym();
+    await sleep(0.15);
+    await ui().fade(0, 0.5);
+    this.save();
+    if (!this.flags.g01in) {
+      this.flags.g01in = true;
+      await this.stewardIntro();
+    }
+  }
+  /** out of the barn's side door, onto Brambleford's green by the barn */
+  private async exitGym() {
+    await ui().fade(1, 0.4);
+    this.setZone('over');
+    this.arrive('barn@out');
+    await sleep(0.15);
+    await ui().fade(0, 0.5);
+    this.save();
+  }
   /** D01's world, built the first time a door is walked through (behind the black), then kept */
   private ensureCave() {
-    return (this.caveP ??= buildCave().then((c) => {
+    return (this.caveP ??= buildCave().then(async (c) => {
       this.cave = c;
       for (const p of PICKUPS) c.pickups[p.id].visible = !this.flags[p.id];
+      await this.initCaveWild();
       return c;
     }, (e) => { this.caveP = undefined; throw e; }));
   }
@@ -400,7 +506,11 @@ export class Slice {
   private async warmCave() {
     if (this.caveWarm) return;
     this.caveWarm = true;
+    // the wild bodies stand in front of the lens for the compile (a hidden one compiles nothing), then go back to the pool
+    const P = this.player, pool = [...this.wildPool.values()].filter((m) => m.hidden);
+    pool.forEach((m, i) => { m.at(P.x + Math.sin(this.cam.yaw) * (4 + (i % 4)) + ((i % 3) - 1) * 1.5, P.z + Math.cos(this.cam.yaw) * (4 + (i % 4))); m.y = P.y; m.hidden = false; m.root.visible = true; m.update(0); });
     try { await this.R.renderer.compileAsync(this.scene, this.cam.cam); } catch { /* compiles on first draw */ }
+    for (const m of pool) { m.hidden = true; m.root.visible = false; }
   }
   /** the walker (and the lead at heel) stand at a spot after a door: the camera behind them, everyone where the flags say */
   private arrive(k: string) {
@@ -549,12 +659,222 @@ export class Slice {
     ui().toast('Ringbarrow reported', true);
   }
 
+  // ------------------------------------------------------------------ G01 the Threshing Barn (05 §1-§2; 04 S12) ------------------------------------------------------------------
+  /** the Ring Steward's foyer boxes (05 §1.1 step 2: at most 3; 16 §6.3: the keeper's type and the gym's two counters) */
+  private async stewardIntro() {
+    this.face('steward');
+    await this.say('steward', 'Welcome to the Threshing Barn. Hob keeps the mark here; the Stampede Yard keeps the way to him.');
+    await this.say('steward', 'Three bulls lap the track. Watch for their dust: it runs a second ahead of them. Cross three times to reach the pens. A knock only sends you back.');
+    await this.say('steward', 'Hob fights with <k>Normal</k> Pok\u00E9mon. <k>Fighting</k> moves hit them hard, and <k>Ghost</k> Pok\u00E9mon can\u2019t be touched by their Normal moves.');
+  }
+  private async talkSteward() {
+    this.face('steward');
+    if (this.badges.includes('g01')) {
+      await this.say('steward', 'The Flail Mark suits you. The bulls will keep running for whoever comes next.');
+      if (this.count('tm_bodyslam')) await this.say('steward', 'TM08 can be taught from your Bag. It isn\u2019t used up: teach Body Slam to every partner that can learn it.');
+      await this.keepersLore();
+      return;
+    }
+    // 05 §8: a weak party at the door gets one box of warning
+    const weak = this.party.some((p) => p.hp <= 0 || p.hp < S.maxHp(p) * 0.5);
+    if (weak) { await this.say('steward', 'Your party\u2019s worn. The Centre\u2019s two minutes up the lane, and the bulls will wait.'); return; }
+    await this.say('steward', 'His bull stares the strength out of a puncher. Swap it out and the stare wears off.');
+    await this.say('steward', 'Watch the dust, then go. The bulls never run faster than you do.');
+  }
+  /** 05 §1.5's Keeper's Lore: at the gym, the Steward switches a Normal-type party member between its ability and its hidden one
+   *  (where the battle's ABILITY_WORKS passes for it), free and as often as asked */
+  private async keepersLore() {
+    const works = (window as unknown as { ABILITY_WORKS?: (a: string) => boolean }).ABILITY_WORKS;
+    const rows = this.party.map((p, k) => ({ p, k, sp: DEX.species[p.species] })).filter(({ sp }) => sp?.types.includes('Normal') && sp.abilities?.H && sp.abilities.H !== sp.abilities['0'] && (!works || works(sp.abilities.H)));
+    if (!rows.length) { await this.say('steward', 'Keeper\u2019s Lore is for Normal types. Bring me one and I\u2019ll show it a thing or two.'); return; }
+    const label = (r: (typeof rows)[number]) => { const H = r.sp.abilities.H as string, now = r.p.ability, to = now === H ? (r.sp.abilities['0'] as string) : H; return `${S.monName(r.p)}: ${now} \u2192 ${to}`; };
+    const k = await ui().ask(this.who('steward'), 'Keeper\u2019s Lore: the Normal type\u2019s old knack. Shall I teach one of yours?', [...rows.map(label), 'Not now'], { cancel: rows.length });
+    const r = rows[k]; if (!r) return;
+    const H = r.sp.abilities.H as string;
+    r.p.ability = r.p.ability === H ? (r.sp.abilities['0'] as string) : H;
+    try { AUDIO.gen('statUp', 0.4); } catch { /* no sound */ }
+    await this.say(null, `${S.monName(r.p)}\u2019s ability is now <k>${r.p.ability}</k>.`);
+    this.save();
+  }
+  /** a gym trainer (talk-to-start, 05 §1.1): the fight in the practice ring's ground, the walker's layout of the keeper's arena */
+  private async talkGymTrainer(t: TrainerDef) {
+    this.face(t.who);
+    if (this.flags['beat.' + t.id]) { await this.say(t.who, t.lines.after); return; }
+    if (!this.alive()) { await this.say(t.who, 'Your partner\u2019s spent. Rest it first. The ring isn\u2019t going anywhere.'); return; }
+    await this.trainerBattle(t, barnArena('w'));
+  }
+  /** S12: Hob at the keeper's gate. The door warden first (05 §1.1 step 6), then the keeper's arena on his own ground (Swept) */
+  private async talkKeeper() {
+    const H = this.people.hob;
+    this.face('hob');
+    if (this.badges.includes('g01')) { await this.say('hob', S.KEEPER.lines.after); return; }
+    if (!this.flags['beat.g01.head.ewart']) { await this.say('hob', 'Ewart first. Head Hand\u2019s privilege; he\u2019ll tell you so himself.'); return; }
+    if (!this.alive()) { await this.say('hob', 'Not with that partner. Rest it. My barn\u2019s been here two hundred years.'); return; }
+    if (!this.flags.hobMet) {
+      this.flags.hobMet = true;
+      H.play('command', true);
+      await this.say('hob', 'So. You crossed my yard. Three times, and still on your feet.');
+      await this.say('hob', 'On the threshing floor the flail sorts the grain from the chaff. Let\u2019s see which you are.');
+    }
+    const k = await ui().ask(this.who('hob'), 'Ready for the threshing floor? Three of mine against yours.', ['Ready', 'Not yet'], { cancel: 1 });
+    if (k !== 0) { await this.say('hob', 'Sharpen up, then. I\u2019ll be here.'); return; }
+    const t = S.KEEPER;
+    await this.say('hob', t.lines.say);
+    this.cam.talk(null);
+    const r = await this.fight('trainer', { name: 'Keeper Hob', who: 'hob', team: S.teamOf(t), tier: t.tier, music: MUSIC.boss, trainer: t, arena: barnArena('k') });
+    if (r !== 'win') return;   // a loss blacked out to the Centre (05 §8: the course and the beaten hands stay beaten)
+    await this.badgeAward();
+  }
+  /** 05 §1.5 / §5: the badge, TM08 Body Slam, the Keeper's Lore and the purse (100 x the ace's level); then Hob, and S12's hooks */
+  private async badgeAward() {
+    const t = S.KEEPER, purse = S.purseOf(t);
+    this.flags['beat.' + t.id] = true;
+    if (!this.badges.includes('g01')) this.badges.push('g01');
+    this.money = Math.min(9999999, this.money + purse);
+    this.give('tm_bodyslam', 1);
+    this.face('hob');
+    this.people.hob.play('sad', true);
+    await this.say('hob', t.lines.lose);
+    try { AUDIO.gen('statUp', 0.6); } catch { /* no sound */ }
+    await ui().award({ badge: 'Flail Mark', keeper: 'Hob Garrow', gym: 'G01 Threshing Barn', type: 'Normal', tm: 'TM08 Body Slam', lore: 'Keeper\u2019s Lore: Normal', purse, count: this.badges.length });
+    this.face('hob');
+    this.people.hob.play('yes', true);
+    await this.say('hob', 'That\u2019s a keeper\u2019s mark\u2026 My grandfather cut that flail. Wear it like you mean it.');
+    await this.say('hob', 'And take this. Body Slam: the whole weight behind it, like a sheaf off the cart. Teach it from your Bag.');
+    // 04 S10: the Warden dispatch rides in the award that makes the next beat due
+    if (this.flags.d01done) await this.say(null, 'A Warden runner\u2019s note is pinned by the gate: <k>KINGPOST BRIDGE OPENS TO A WALKER WITH A KEEPER\u2019S MARK. \u2014 T. ORRELL</k>');
+    else await this.say('hob', 'Tamsin\u2019s still waiting on your barrow report. Wardens first, then the bridge.');
+    this.save();
+    ui().toast('Saved', true);
+    // Hob sees the walker out of the side gate
+    await ui().fade(1, 0.45);
+    this.setZone('over');
+    this.arrive('barn@out');
+    await sleep(0.2);
+    await ui().fade(0, 0.5);
+    this.save();
+  }
+  /** where a gym save or a knock puts the walker: the last checkpoint reached */
+  private safeSpot() { const c = M.GYM.checkpoints[this.course.cp] ?? M.GYM.checkpoints[0]; return { x: c.x, z: c.z, yaw: c.yaw }; }
+  /** which part of the course a point is in: 0 the barn's strip, 1 the practice ring, 2 the side strip, 3 the pens; -1 the barn, or on the track */
+  private courseRegion(x: number, z: number) {
+    if (z < M.GYM.pad.z0 + 0.2) return -1;
+    const n = M.trackNear(x, z);
+    if (Math.abs(n.d) < M.GYM.track.hw + 0.6) return -1;
+    if (n.d < 0) return z < M.GYM.baleZ ? 1 : 3;
+    return z < M.GYM.stripZ ? 0 : 2;
+  }
+  /** the Stampede Yard each frame: the bulls lap at 4.0 m/s, 10 s apart (05 §2.2), their dust 1.0 s ahead; a walker on the track
+   *  within reach of one is knocked (05 §1.2: flinch 0.5 s, fade 0.3 s, back to the last checkpoint, fade in) */
+  private courseTick(dt: number) {
+    const C = this.course, P = this.player, V = 4.0;
+    C.t += dt;
+    let hit: Mon | null = null;
+    this.bulls.forEach((b, k) => {
+      const s = C.t * V - k * 10 * V, t = M.trackAngleAt(s), p = M.trackAt(t);
+      const dx = -M.GYM.track.a * Math.sin(t), dz = M.GYM.track.b * Math.cos(t);
+      b.at(p.x, p.z, Math.atan2(dx, dz)); b.speed = V; b.hidden = false; b.zone = 'gym';
+      this.gym?.dust(k, p.x, p.z, Math.atan2(dx, dz), 1);
+      if (!this.busy && Math.hypot(P.x - p.x, P.z - p.z) < 1.75) hit = b;
+    });
+    const r = this.courseRegion(P.x, P.z);
+    if (r >= 0) C.cp = r;
+    if (hit && !this.busy && Math.abs(M.trackNear(P.x, P.z).d) < M.GYM.track.hw + 0.7) void this.run(() => this.knock(hit!));
+  }
+  private async knock(b: Mon) {
+    const C = this.course, seg = C.cp, P = this.player;
+    try { AUDIO.gen('hit', 0.6); AUDIO.cry('tauros', 0.35); } catch { /* no sound */ }
+    b.roar();
+    // the flinch: thrown a step clear of the bull's path
+    const ax = P.x - b.x, az = P.z - b.z, l = Math.hypot(ax, az) || 1;
+    this.emote(() => P.head(new Vector3()), '!', true);
+    for (let i = 0; i < 18; i++) { const p = M.moveWalker({ x: P.x, z: P.z }, (ax / l) * 0.12, (az / l) * 0.12, 0.42); P.x = p.x; P.z = p.z; P.speed = 0; await sleep(1 / 60); }
+    await sleep(0.2);
+    await ui().fade(1, 0.3);
+    const c = this.safeSpot();
+    P.at(c.x, c.z, c.yaw); this.vel.x = this.vel.z = 0;
+    this.follower.warp(c.x - Math.sin(c.yaw) * 1.8, c.z - Math.cos(c.yaw) * 1.8, 'gym');
+    this.cam.behind(c.yaw); this.cam.jump();
+    this.tickActors(0);
+    await sleep(0.1);
+    await ui().fade(0, 0.3);
+    C.knocks[seg] = (C.knocks[seg] ?? 0) + 1;
+    const n = C.knocks[seg];
+    // 05 §1.2's hints: after 5 knocks the Steward names the timing; after 15, a hand across (no penalty, the same badge)
+    if (n >= 5 && C.hinted[seg] < 1) { C.hinted[seg] = 1; await this.say('steward', 'From the barn door: wait for a bull\u2019s dust to pass you, then go. The next is ten seconds behind it.'); }
+    // (Not yet: asked again after five more)
+    if (n >= 15 && (n - 15) % 5 === 0 && seg < 3) {
+      const k = await ui().ask(this.who('steward'), 'Want a hand across?', ['Yes', 'Not yet'], { cancel: 1 });
+      if (k === 0) {
+        await ui().fade(1, 0.3);
+        C.cp = seg + 1; const d = this.safeSpot();
+        P.at(d.x, d.z, d.yaw); this.follower.warp(d.x - Math.sin(d.yaw) * 1.8, d.z - Math.cos(d.yaw) * 1.8, 'gym'); this.cam.behind(d.yaw); this.cam.jump();
+        this.flags['g01.assist'] = ((this.flags['g01.assist'] as number) | 0) | (1 << seg);
+        await sleep(0.1); await ui().fade(0, 0.3);
+      }
+    }
+  }
+  /** the gym's talkables: its people, the side door out, the keeper's gate */
+  private gymTalkables(out: Talkable[]) {
+    const P = this.people, person = (id: string, run: () => Promise<void>, verb = 'Talk', r = 3.2) => { const p = P[id]; if (p && !p.hidden && p.zone === 'gym') out.push({ id, x: p.x, z: p.z, r, verb, label: S.CAST[id].name, run }); };
+    person('steward', () => this.talkSteward());
+    for (const t of S.GYM_TRAINERS) person(t.who, () => this.talkGymTrainer(t), this.flags['beat.' + t.id] ? 'Talk' : 'Battle');
+    person('hob', () => this.talkKeeper(), this.badges.includes('g01') ? 'Talk' : 'Battle');
+    const D = M.GYM.door;
+    out.push({ id: 'gym-door', x: D.x - 1.2, z: D.z, r: 2.6, verb: 'Leave', label: 'Brambleford', run: () => this.exitGym() });
+    const R0 = M.GYM.ring;
+    out.push({ id: 'gym-ring', x: R0.x, z: R0.z, r: 2.4, verb: 'Look', label: 'Practice ring', run: () => this.say(null, 'A ring chalked on the turf, scuffed where the farmhands practise. Two walk in, and the ring keeps both.') });
+    return out;
+  }
+
+  // ------------------------------------------------------------------ S13 Kingpost opens, S14 the slice's end (04 §4.2) ------------------------------------------------------------------
+  private async kingpostOpens() {
+    const T = this.people.tamsin, Rn = this.people.runner, P = this.player;
+    this.flags.gate1 = true;   // set first: a script that fails half-way never plays twice
+    ui().banner('Kingpost Bridge', 'No ring, no road');
+    const tp = M.SPOTS['tamsin@bar'], pp = M.SPOTS['player@bar'], rp = M.SPOTS.runner;
+    // Tamsin goes to the bar; the walker comes up; the runner waits by the gatehouse
+    Rn.at(rp.x, rp.z, rp.yaw); Rn.zone = 'over'; Rn.hidden = false; Rn.fadeK = 1;
+    const a = this.walkTo(T, tp.x, tp.z, 3.4), b = this.walkTo(P, pp.x, pp.z, 3.2);
+    await Promise.all([a, b]);
+    T.face(M.BRIDGE.x0, M.BRIDGE.z); P.face(M.BRIDGE.x0 + 2, M.BRIDGE.z);
+    this.cam.frame(new Vector3(P.x - 5.5, 3.4, P.z + 4.2), new Vector3(M.BRIDGE.x0 + 1, 1.2, M.BRIDGE.z));
+    await sleep(0.8);
+    // the horn (20 §4: 110 / 165 / 220 Hz under 900 Hz, 2.2 s): the game's own low cry stands in
+    try { AUDIO.cry('tauros', 0.5); AUDIO.gen('statUp', 0.5); } catch { /* no sound */ }
+    T.play('throw', true);
+    await sleep(0.7);
+    this.world?.gateOpen(true); M.GATE.g1 = true;
+    try { AUDIO.gen('hit', 0.45); } catch { /* no sound */ }
+    await sleep(1.0);
+    this.face('tamsin');
+    await this.say('tamsin', 'No ring, no road. You\u2019ve rung. Ring Log, entry four: Kingpost Bridge open to the Pell walker. Noted.');
+    await this.say('tamsin', 'Runner! The Gullcliff rockfall. Tell them the first mark\u2019s been won and the road\u2019s to be cleared.');
+    this.cam.talk(null);
+    this.emote(() => Rn.head(new Vector3()), '!', false);
+    await this.walkTo(Rn, M.BRIDGE.x0 + 1, M.BRIDGE.z + 0.6, 6.2);
+    await this.walkTo(Rn, M.BRIDGE.x1 - 2, M.BRIDGE.z + 0.4, 6.5);
+    await this.fadeOut(Rn, 0.4);
+    this.face('tamsin');
+    await this.say('tamsin', 'And somebody left you a note on the post. Kettering hand, unless I\u2019m much mistaken.');
+    await this.readNote();
+    this.flags.act = 2;
+    this.save();
+    ui().toast('Saved', true);
+  }
+  private readNote() { return this.say(null, 'A note pinned to the bar\u2019s post: <k>\u201CGone ahead to Lanternfair. Don\u2019t keep me waiting. J.K.\u201D</k>'); }
+  private async talkAshby() {
+    this.face('ashby');
+    await this.say('ashby', 'Wynn took the cliff path last night. Said he\u2019d a debt to pay at the Stakehold, and he\u2019d be back by the harvest.');
+    await this.say('ashby', 'If you\u2019re going that way, walker\u2026 tell him his mother said to eat something.');
+  }
+
   /** run a script with the walker held; one at a time */
   private async run(fn: () => Promise<void>) {
     if (this.busy) return;
     this.busy = true; this.vel.x = this.vel.z = 0; this.player.speed = 0;
     try { await fn(); } catch (e) { console.error('[adventure] script', e); }
-    finally { this.busy = false; this.cam.talk(null); for (const p of Object.values(this.people)) p.wantYaw = null; this.restFacing(); }
+    finally { this.busy = false; this.cam.talk(null); for (const p of Object.values(this.people)) { p.wantYaw = null; p.talk(false); } this.restFacing(); }
   }
   private restFacing() {
     for (const [id, p] of Object.entries(this.people)) { const k = this.spotOf(id), s = k ? M.SPOTS[k] : null; if (s && Math.hypot(p.x - s.x, p.z - s.z) < 0.3) p.wantYaw = s.yaw; }
@@ -564,6 +884,8 @@ export class Slice {
   private face(id: string) {
     const p = this.people[id]; if (!p) return;
     p.face(this.player.x, this.player.z); this.player.face(p.x, p.z);
+    for (const q of Object.values(this.people)) if (q !== p) q.talk(false);
+    p.talk(true);
     this.cam.talk(this.tmpV.set(this.player.x, this.player.y, this.player.z), new Vector3(p.x, p.y, p.z));
   }
   private say = (id: string | null, t: string) => ui().say(id ? this.who(id) : null, t.replace(/\{name\}/g, this.name).replace(/\{partner\}/g, this.party[0] ? S.monName(this.party[0]) : 'your partner'));
@@ -633,6 +955,13 @@ export class Slice {
   }
   private async talkHob() {
     this.face('hob');
+    // S12's hooks after the badge: the mark, and the barrow report if it is still owed
+    if (this.badges.includes('g01')) {
+      await this.say('hob', S.KEEPER.lines.after);
+      if (this.flags.d01open && !this.flags.d01done) await this.say('hob', 'Tamsin\u2019s still waiting on your barrow report.');
+      else if (!this.flags.gate1) await this.say('hob', 'Kingpost\u2019s yours now, if Tamsin\u2019s had her report. Go and show her.');
+      return;
+    }
     this.people.hob.play('command', true);
     await this.say('hob', 'Ring first, then my barn. Chaff before grain, walker.');
     await this.say('hob', this.flags.ring ? 'Rung at the Old Ring, eh? Good. The <k>Threshing Barn</k> opens when the barn\u2019s swept. Not today.' : 'The <k>Threshing Barn</k> opens to walkers who\u2019ve rung at the Old Ring. That\u2019s not today.');
@@ -814,12 +1143,12 @@ export class Slice {
     return { ...a, name };
   }
   /** a fight in the real-time battle: the party in order, healthy members first; HP and fainting carried in and out */
-  private async fight(kind: 'wild' | 'trainer' | 'tutorial', foe: { name: string; who?: string; team: PartyMon[]; tier: string; music: string; mayLose?: boolean; trainer?: TrainerDef; boss?: boolean }) {
+  private async fight(kind: 'wild' | 'trainer' | 'tutorial', foe: { name: string; who?: string; team: PartyMon[]; tier: string; music: string; mayLose?: boolean; trainer?: TrainerDef; boss?: boolean; arena?: unknown }) {
     const idx = this.party.map((_, i) => i), order = [...idx.filter((i) => this.party[i].hp > 0), ...idx.filter((i) => this.party[i].hp <= 0)];
     if (!this.alive()) return 'lose' as const;
     const team = order.map((i) => S.simSet(this.party[i]));
     const cfg = {
-      arena: this.arena(M.placeAt(this.player.x, this.player.z).name), weather: '',
+      arena: foe.arena ?? this.arena(M.placeAt(this.player.x, this.player.z).name), weather: '',
       player: { name: this.name, avatar: safe(() => profileAvatar(), ''), sprite: safe(() => avatarSprite(profileAvatar()), ''), team },
       cpu: { name: foe.name, cpu: true, tier: foe.tier, team: foe.team.map(S.simSet) },
       music: foe.music,
@@ -856,7 +1185,7 @@ export class Slice {
       }
       // a catch: the wild one joins with the HP it had left, in the ball that caught it
       if (res === 'caught' && b && foe.team[0]) {
-        const w = b.sides[1].team[0], p = { ...foe.team[0], hp: Math.max(1, Math.round(w.hp)), ball: 'pokeball' };
+        const w = b.sides[1].team[0], p = { ...foe.team[0], hp: Math.max(1, Math.round(w.hp)), ball: this.throwRig?.lastKind ?? 'pokeball' };
         this.party.push(p);
         this.caught = p;
       }
@@ -872,8 +1201,8 @@ export class Slice {
     this.save();
     return res;
   }
-  private async wild(zone: WildZone) {
-    const w = S.rollWild(zone), sp = DEX.species[w.species];
+  private async wild(zone: WildZone, pick?: { species: string; level: number }) {
+    const w = pick ?? S.rollWild(zone), sp = DEX.species[w.species];
     try { AUDIO.cry(w.species, 0.6); } catch { /* no sound */ }
     const r = await this.fight('wild', { name: `Wild ${sp.name}`, team: [S.setFor(w.species, w.level, (Math.random() * 5) | 0)], tier: 'easy', music: MUSIC.wild });
     if (r === 'win') ui().toast(`The wild ${sp.name} was defeated`, true);
@@ -883,6 +1212,65 @@ export class Slice {
       await this.say(null, `Gotcha! ${sp.name} was caught! It joins {name}\u2019s party with ${p.hp} HP.`);
       this.save();
       ui().toast('Saved', true);
+    }
+    return r;
+  }
+
+  // ---- D01's wild Pokemon, seen walking (08 W1 at slice size: every wild one is an actor, placed out of view; the dark's step roll is
+  // dropped). A body per species of the two floors' lists, loaded with the cave; at most four out at once, each spawned 16-45 m from
+  // the walker where the lens isn't looking, wandering round its spot. Close in and its temperament answers: the bold charge (never
+  // faster than the walker's sprint, 08 W4), the shy bolt, the rest watch. Touch one and the fight is with that one.
+  private wildPool = new Map<string, Mon>();
+  private wilds: { m: Mon; sp: string; lv: number; zone: WildZone; home: M.XZ; tx: number; tz: number; st: 'idle' | 'walk' | 'charge' | 'flee' | 'watch'; t: number; seen: boolean }[] = [];
+  private wildSpots: (M.XZ & { f: WildZone })[] = [];
+  private wildT = 0;
+  private async initCaveWild() {
+    const ids = [...new Set([...S.TABLES.D01A.rows, ...S.TABLES.D01B.rows].map(([id]) => id))].filter((id) => DEX.species[id] && speciesById(id));
+    for (const id of ids) if (!this.wildPool.has(id)) { const m = new Mon(id, this.root); m.zone = 'cave'; m.hidden = true; this.wildPool.set(id, m); this.extras.push(m); }
+    await Promise.all([...this.wildPool.values()].map((m) => m.load().catch(() => null)));
+    for (const m of this.wildPool.values()) m.prepFade();
+    this.wildSpots = [];
+    for (let x = -40; x <= 70; x += 2.5) for (let z = -30; z <= 72; z += 2.5) { const f = M.caveWild(x, z); if (f && M.sdCave(x, z) < -1.6) this.wildSpots.push({ x, z, f }); }
+  }
+  private inView(x: number, y: number, z: number, r = 2) { return this.frustum.intersectsSphere(this.fsph.set(this.tmpV.set(x, y + 1, z), r)); }
+  private despawnWild(w: (typeof this.wilds)[number]) { w.m.hidden = true; w.m.speed = 0; this.wilds = this.wilds.filter((x) => x !== w); }
+  private wildTick(dt: number, ready: boolean) {
+    const P = this.player;
+    for (const w of [...this.wilds]) { const d = Math.hypot(w.m.x - P.x, w.m.z - P.z); if (d > 55 && !this.inView(w.m.x, w.m.y, w.m.z)) this.despawnWild(w); }
+    if ((this.wildT -= dt) <= 0 && this.wilds.length < 4 && this.wildSpots.length) {
+      this.wildT = 1.2;
+      for (let tries = 0; tries < 12; tries++) {
+        const s = this.wildSpots[(Math.random() * this.wildSpots.length) | 0], d = Math.hypot(s.x - P.x, s.z - P.z);
+        if (d < 16 || d > 45 || this.inView(s.x, M.heightCave(s.x, s.z), s.z, 3) || this.wilds.some((w) => Math.hypot(w.home.x - s.x, w.home.z - s.z) < 8)) continue;
+        const roll = S.rollTable(s.f, (id) => this.wildPool.has(id) && !this.wilds.some((w) => w.sp === id));
+        const m = this.wildPool.get(roll.species); if (!m) continue;
+        m.at(s.x, s.z, Math.random() * Math.PI * 2); m.y = M.heightCave(s.x, s.z); m.hidden = false; m.speed = 0; m.fade(1);
+        this.wilds.push({ m, sp: roll.species, lv: roll.level, zone: s.f, home: { x: s.x, z: s.z }, tx: s.x, tz: s.z, st: 'idle', t: 1 + Math.random() * 2, seen: false });
+        break;
+      }
+    }
+    for (const w of this.wilds) {
+      const m = w.m, dx = P.x - m.x, dz = P.z - m.z, d = Math.hypot(dx, dz), temper = TEMPER[w.sp] ?? 'calm';
+      // noticing: within 8 m, or 12 m in front of it, while the walker is out and about
+      if (ready && !this.busy && w.st !== 'charge' && w.st !== 'flee' && (d < 8 || (d < 12 && Math.cos(Math.atan2(dx, dz) - m.yaw) > 0.6))) {
+        if (!w.seen) { w.seen = true; this.emote(() => m.head(new Vector3()), temper === 'bold' ? '!' : temper === 'shy' ? '!' : '?', temper === 'bold'); try { AUDIO.cry(w.sp, 0.3); } catch { /* no sound */ } }
+        w.st = temper === 'bold' ? 'charge' : temper === 'shy' ? 'flee' : 'watch'; w.t = temper === 'shy' ? 3.5 : 6;
+      }
+      let sp = 0, gx = w.tx, gz = w.tz;
+      if (w.st === 'idle') { if ((w.t -= dt) <= 0) { for (let k = 0; k < 6; k++) { const a = Math.random() * 6.283, r = 1.5 + Math.random() * 4, x = w.home.x + Math.cos(a) * r, z = w.home.z + Math.sin(a) * r; if (M.sdCave(x, z) < -0.8) { w.tx = x; w.tz = z; w.st = 'walk'; break; } } w.t = 1.5 + Math.random() * 2; } }
+      else if (w.st === 'walk') { sp = 1.1; if (Math.hypot(w.tx - m.x, w.tz - m.z) < 0.3) { w.st = 'idle'; w.t = 1.5 + Math.random() * 2.5; } }
+      else if (w.st === 'charge') { sp = 3.4; gx = P.x; gz = P.z; if ((w.t -= dt) <= 0 || d > 16) { w.st = 'idle'; w.seen = false; w.home = { x: m.x, z: m.z }; w.t = 2; } }
+      else if (w.st === 'flee') { sp = 3.8; gx = m.x - dx; gz = m.z - dz; if ((w.t -= dt) <= 0) { w.st = 'idle'; w.home = { x: m.x, z: m.z }; w.t = 2; w.seen = false; } }
+      else if (w.st === 'watch') { m.yaw += Math.atan2(Math.sin(Math.atan2(dx, dz) - m.yaw), Math.cos(Math.atan2(dx, dz) - m.yaw)) * Math.min(1, dt * 4); if (TEMPER[w.sp] === 'curious' && d > 3) { sp = 1.0; gx = P.x; gz = P.z; } if ((w.t -= dt) <= 0 && d > 9) { w.st = 'idle'; w.seen = false; } }
+      if (sp > 0) {
+        const ex = gx - m.x, ez = gz - m.z, l = Math.hypot(ex, ez) || 1, p = M.moveWalker({ x: m.x, z: m.z }, (ex / l) * sp * dt, (ez / l) * sp * dt, 0.45);
+        const moved = Math.hypot(p.x - m.x, p.z - m.z);
+        if (moved > 1e-4) m.yaw = Math.atan2(p.x - m.x, p.z - m.z);
+        m.x = p.x; m.z = p.z; m.speed = dt > 0 ? moved / dt : 0;
+        if (moved < sp * dt * 0.2 && w.st === 'walk') { w.st = 'idle'; w.t = 1; }
+      } else m.speed = 0;
+      // touched: the fight is with this one
+      if (ready && !this.busy && d < (m.model?.radius ?? 0.5) + 0.95) { const ww = w; void this.run(async () => { const r = await this.wild(ww.zone, { species: ww.sp, level: ww.lv }); if (r !== 'lose') this.despawnWild(ww); else { ww.st = 'idle'; ww.seen = false; } }); break; }
     }
   }
   // ---- route trainers (12 §2): one spots you (14 m, +-18 deg), the "!", walks up, one line, the fight, the purse
@@ -895,11 +1283,11 @@ export class Slice {
     await this.walkTo(p, this.player.x, this.player.z, 4.5, 2.4);
     await this.trainerBattle(t);
   }
-  private async trainerBattle(t: TrainerDef) {
+  private async trainerBattle(t: TrainerDef, arena?: unknown) {
     this.face(t.who);
     this.flags['met.' + t.id] = true;
     await this.say(t.who, t.lines.say);
-    const r = await this.fight('trainer', { name: t.name, who: t.who, team: S.teamOf(t), tier: t.tier, music: t.id.startsWith('juno') ? MUSIC.rival : MUSIC.trainer, mayLose: t.mayLose, trainer: t });
+    const r = await this.fight('trainer', { name: t.name, who: t.who, team: S.teamOf(t), tier: t.tier, music: t.id.startsWith('juno') ? MUSIC.rival : MUSIC.trainer, mayLose: t.mayLose, trainer: t, arena });
     if (r !== 'win') return r;
     this.flags['beat.' + t.id] = true;
     const purse = S.purseOf(t);
@@ -1019,6 +1407,7 @@ export class Slice {
     const person = (id: string, run: () => Promise<void>, verb = 'Talk', r = 3.2) => { const p = P[id]; if (p && !p.hidden && p.zone === this.zone) out.push({ id, x: p.x, z: p.z, r, verb, label: S.CAST[id].name, run }); };
     for (const t of S.TRAINERS) if (t.sight) person(t.who, () => this.talkTrainer(t));
     if (this.zone === 'cave') return this.caveTalkables(out);
+    if (this.zone === 'gym') return this.gymTalkables(out);
     person('clerk', () => this.talkClerk(), 'Shop', 3.8);   // across the counter
     person('edda', () => this.talkEdda());
     person('wynn', () => this.talkWynn());
@@ -1026,6 +1415,14 @@ export class Slice {
     person('nurse', () => this.talkNurse());
     person('tamsin', () => this.talkTamsin());
     person('moray', () => this.talkMoray());
+    person('ashby', () => this.talkAshby());
+    // the Threshing Barn's door (G01): open once the walker has rung (04 S02: the gym opens at rv.n >= 1)
+    {
+      const d = this.world?.doors.barn;
+      if (d) out.push({ id: 'barn-door', x: d.x, z: d.z, r: 3, verb: this.flags.ring ? 'Enter' : 'Look', label: 'Threshing Barn', run: () => (this.flags.ring ? this.enterGym() : this.say(null, 'The Threshing Barn\u2019s great doors are barred. Chalked across them in Hob\u2019s hand: <k>RING FIRST.</k>')) });
+    }
+    // S13: Juno's note on the bar's post, once the bridge is open
+    if (this.flags.gate1) out.push({ id: 'note', x: M.BRIDGE.x0 + 0.1, z: M.BRIDGE.z - M.BRIDGE.hw - 0.6, r: 2.2, verb: 'Read', label: 'Note on the post', run: () => this.readNote() });
     person('juno', async () => {
       if (this.spotOf('juno') !== 'juno@ring') return;
       if (!this.alive()) { this.face('juno'); await this.say('juno', 'Your partner can barely stand. I don\u2019t win like that. Go and rest.'); return; }
@@ -1122,19 +1519,11 @@ export class Slice {
       while (this.grassAcc >= 1) {
         this.grassAcc -= 1;
         if (this.grace > 0) { this.grace--; continue; }
-        if (Math.random() < S.ENCOUNTER.perMetre) { this.grassAcc = 0; void this.run(() => this.wild(patch.zone)); break; }
+        if (Math.random() < S.ENCOUNTER.perMetre) { this.grassAcc = 0; void this.run(async () => { await this.wild(patch.zone); }); break; }
       }
     }
-    // ---- the Ringbarrow's dark: no grass, the wild ones come out of it anywhere but the mouths, the ramp, the stair and the hall
-    const cw = this.zone === 'cave' ? M.caveWild(P.x, P.z) : null;
-    if (ready && moved > 0 && cw) {
-      this.caveAcc += moved;
-      while (this.caveAcc >= 1) {
-        this.caveAcc -= 1;
-        if (this.grace > 0) { this.grace--; continue; }
-        if (Math.random() < S.ENCOUNTER.cavePerMetre) { this.caveAcc = 0; void this.run(() => this.wild(cw)); break; }
-      }
-    }
+    // ---- the Ringbarrow's wild Pokemon, walking where they can be seen (08 W1)
+    if (this.zone === 'cave') this.wildTick(dt, !!ready && roam);
     // ---- the route trainers' eyes (12 §2.1): scanners turn between two yaws; inside 10 m a look is enough, 10-14 m takes 0.25 s
     for (const t of S.TRAINERS) {
       if (!t.sight || this.flags['beat.' + t.id]) continue;
@@ -1163,6 +1552,19 @@ export class Slice {
       // ---- walking out into the daylight at either mouth
       if (!this.busy && P.x > M.CAVE.door.x - 0.2) void this.run(() => this.exitCave('door'));
       else if (!this.busy && Math.hypot(P.x - M.CAVE.mouth.x, P.z - M.CAVE.mouth.z) < 1.3) void this.run(() => this.exitCave('grotto'));
+    }
+    // ---- G01: the Stampede Yard's bulls and knocks; walking out of the side door
+    if (this.zone === 'gym') {
+      this.courseTick(dt);
+      if (!this.busy && roam && P.x > M.GYM.door.x - 0.95 && Math.abs(P.z - M.GYM.door.z) < 1.4) void this.run(() => this.exitGym());
+    }
+    // ---- S13: into Kingpost's yard with a keeper's mark and the barrow reported (04 §4.2)
+    if (this.zone === 'over' && ready && !this.busy && !this.flags.gate1 && this.flags.d01done && this.badges.includes('g01') && P.z < M.YARD.z1 + 2 && P.x > M.YARD.x0 + 8) void this.run(() => this.kingpostOpens());
+    // ---- S14: out along the open bridge to the R03 edge, the slice's end band
+    if (this.zone === 'over' && M.GATE.g1) {
+      const far = P.x > M.BRIDGE.x1 - 4.5 && M.onBridge(P.x, P.z);
+      if (far && !this.splashed) { this.splashed = true; ui().splash('Kingpost Bridge is open', 'in Region v1 \u00B7 the slice ends here'); }
+      else if (P.x < M.BRIDGE.x1 - 10) this.splashed = false;
     }
     // ---- 12 §2.1's sight cones: each armed trainer within 30 m, in this zone; none while a script runs
     if (this.cones) {
@@ -1193,7 +1595,8 @@ export class Slice {
     const pl = M.placeAt(P.x, P.z).name;
     // (not during a script: the place's banner comes once it is over, through a door too)
     if (pl !== this.place && !this.busy) { ui().banner(pl, SUB[pl] ?? ''); this.place = pl; }
-    // ---- the camera
+    // ---- the camera (under the covered bridge's roof its boom is cut as in the cave and the barn)
+    this.cam.tight = this.zone !== 'over' || (M.GATE.g1 && M.onBridge(P.x, P.z));
     const moving = P.speed > 0.8 ? (this.busy ? P.yaw : Math.atan2(this.vel.x, this.vel.z)) : null;
     this.cam.update(dt, P.x, P.y, P.z, moving);
     this.emotes = this.emotes.filter((e) => performance.now() - e.t0 < e.life * 1000);
@@ -1205,6 +1608,7 @@ export class Slice {
     const out: M.Circle[] = [];
     for (const p of Object.values(this.people)) if (!p.hidden && p.zone === this.zone) out.push({ x: p.x, z: p.z, r: 0.45 });
     if (this.zone === 'cave') { const o = this.onix; if (o && !o.hidden) out.push({ x: o.x, z: o.z, r: 1.6 }); return out; }
+    if (this.zone === 'gym') return out;
     for (const m of this.pen) if (m) out.push({ x: m.x, z: m.z, r: Math.max(0.4, m.model?.radius ?? 0.5) });
     if (this.slowbro) out.push({ x: this.slowbro.x, z: this.slowbro.z, r: 0.9 });
     if (this.dog) out.push({ x: this.dog.x, z: this.dog.z, r: this.flags.partner ? 1.2 : 2.6 });
@@ -1222,7 +1626,16 @@ export class Slice {
     if (this.slowbro) tick(this.slowbro, 5);
     this.placePonyta();   // Juno's Ponyta keeps at her side
     this.extras.forEach((m, k) => tick(m, k + 1));
-    if (this.player) this.follower?.update(dt, this.player.x, this.player.z, [...Object.values(this.people).filter((p) => !p.hidden && p.zone === this.zone).map((p) => ({ x: p.x, z: p.z, r: 0.45 }))]);
+    if (this.player && this.follower) {
+      // a talk shot frames the walker over the shoulder: the lead steps up beside the walker on the far side from the lens, where the
+      // frame shows it at the walker's side instead of filling the bottom of the picture (part 4 polish)
+      const T = this.cam.talkPair, fm = this.follower.mon;
+      if (T && fm && this.busy) {
+        const ux0 = T.b.x - T.a.x, uz0 = T.b.z - T.a.z, l = Math.hypot(ux0, uz0) || 1, ux = ux0 / l, uz = uz0 / l, k = 1.25 + (fm.model?.radius ?? 0.5);
+        this.follower.park = { x: T.a.x - uz * k + ux * 1.0, z: T.a.z + ux * k + uz * 1.0, look: { x: (T.a.x + T.b.x) / 2, z: (T.a.z + T.b.z) / 2 } };
+      } else this.follower.park = null;
+      this.follower.update(dt, this.player.x, this.player.z, [...Object.values(this.people).filter((p) => !p.hidden && p.zone === this.zone).map((p) => ({ x: p.x, z: p.z, r: 0.45 }))]);
+    }
   }
 
   /** the 3D frame, through the battle's post chain (as the menus' studio does: perf P17) */
@@ -1244,12 +1657,12 @@ export class Slice {
     const w = this.here; if (!w) return;
     const P = this.player, c = this.cam.cam, cave = this.zone === 'cave';
     // the sun's shadow box follows the walker (lights() kept it 64 m across); in the cave it stands almost overhead (03 §5)
-    const sun = w.view.sun, fx = P?.x ?? -4, fz = P?.z ?? 76, fy = cave ? (P?.y ?? 0) : 0, D = cave ? SUN_CAVE : SUN_OVER;
+    const sun = w.view.sun, fx = P?.x ?? -4, fz = P?.z ?? 76, fy = cave ? (P?.y ?? 0) : 0, D = cave ? SUN_CAVE : this.zone === 'gym' ? SUN_GYM : SUN_OVER;
     sun.position.set(fx + D[0] * 80, fy + D[1] * 80, fz + D[2] * 80); sun.target.position.set(fx, fy, fz); sun.target.updateMatrixWorld();
     // a building kind wholly outside the sun's 64 m box casts nothing there anyway: its shadow draws are skipped (an instanced kind's
     // sphere spans all its houses, so the far ones were drawn into the shadow map for nothing: 6-12 draws on the Spur)
-    if (!cave && this.world) for (const f of this.world.far) { const d = Math.hypot(c.position.x - f.x, c.position.z - f.z); f.o.visible = f.o.visible ? d < 104 : d < 98; }
-    if (!cave && this.world) for (const im of this.world.buildings) { const s = im.boundingSphere; if (s) im.castShadow = Math.hypot(s.center.x - fx, s.center.z - fz) - s.radius < 40; }
+    if (this.zone === 'over' && this.world) for (const f of this.world.far) { const d = Math.hypot(c.position.x - f.x, c.position.z - f.z); f.o.visible = f.o.visible ? d < 104 : d < 98; }
+    if (this.zone === 'over' && this.world) for (const im of this.world.buildings) { const s = im.boundingSphere; if (s) im.castShadow = Math.hypot(s.center.x - fx, s.center.z - fz) - s.radius < 40; }
     // the kit's per-frame hooks (the wind's parting grass); the walker and the lead part the tall grass
     const fake = { sides: [], rocks: [], soakT: 0, field: { weather: '' } } as unknown as Battle;
     for (const f of w.w.tick) f(1 / 60, fake, c.position, this.tmpV.set(fx, 0, fz));
@@ -1261,6 +1674,21 @@ export class Slice {
     }
     this.cullActors(c.position);
     const fm = this.follower?.mon;
+    // the lead at the lens, or between the lens and whoever it frames, goes see-through (people do the same above); its fade eases
+    if (fm?.model) {
+      let k = 1;
+      if (this.mode === 'world') {
+        const H = fm.height, r = fm.model.radius ?? 0.5, cy = fm.y + H * 0.5;
+        const y = Math.min(Math.max(c.position.y, fm.y), fm.y + H), d = Math.hypot(fm.x - c.position.x, y - c.position.y, fm.z - c.position.z) - r * 0.6;
+        k = d < 0.5 ? 0 : d < 1.7 ? (d - 0.5) / 1.2 : 1;
+        const T = this.cam.talkPair, look = this.cam.lookAt;
+        const blocks = (tx: number, ty: number, tz: number) => segDist3(fm.x, cy, fm.z, c.position, tx, ty, tz) < r * 0.85 + H * 0.2 && Math.hypot(tx - c.position.x, tz - c.position.z) > Math.hypot(fm.x - c.position.x, fm.z - c.position.z) + r;
+        if (blocks(look.x, look.y, look.z) || (T && (blocks(T.a.x, T.a.y + 1.5, T.a.z) || blocks(T.b.x, T.b.y + 1.5, T.b.z)))) k = 0;
+      }
+      this.followK += (k - this.followK) * (k < this.followK ? 0.25 : 0.12);
+      if (Math.abs(this.followK - k) < 0.01) this.followK = k;
+      fm.fade(this.followK);
+    }
     setPushers(P ? [{ x: P.x, z: P.z, radius: 1.3 }, ...(fm ? [{ x: fm.x, z: fm.z, radius: 1.1 }] : [])] : []);
     // the near-lens dissolve: props at the lens or between it and the walker go see-through
     const world = this.mode === 'world' && P;
@@ -1332,6 +1760,7 @@ export class Slice {
       balls: this.count('pokeball'),
       potions: this.count('potion'),
       ring: !!this.flags.ring,
+      badges: this.badges.length,
     };
   }
   /** the title hands over: the walk begins (New Journey) or resumes (Continue) */
@@ -1343,8 +1772,12 @@ export class Slice {
 }
 
 /** the sun's direction, normalised: the overworld's late morning, the cave's pale light almost straight down (03 §5's cave look) */
-const SUN_OVER = norm3(-0.55, 0.92, 0.38), SUN_CAVE = norm3(0.2, 1, 0.1);
+const SUN_OVER = norm3(-0.55, 0.92, 0.38), SUN_CAVE = norm3(0.2, 1, 0.1), SUN_GYM = norm3(-0.45, 0.85, 0.5);
 function norm3(x: number, y: number, z: number) { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l] as const; }
+/** how D01's wild ones meet a walker (08 §2.3's temperaments at slice size: 98's corrections, Clefairy curious, Zubat bold in its roost) */
+const TEMPER: Record<string, 'bold' | 'shy' | 'calm' | 'curious'> = {
+  zubat: 'bold', geodude: 'bold', cubone: 'bold', paras: 'bold', diglett: 'shy', kabuto: 'shy', omanyte: 'shy', psyduck: 'calm', gastly: 'calm', mimikyu: 'curious', clefairy: 'curious',
+};
 /** the Ring Words lines 1-8, as the D01 lintels carry them (04 §1.2) */
 const RING_WORDS = ['Two walk in, and the ring keeps both.', 'No blow beyond the stones.', 'The partner fights; the walker answers for it.', 'What the ring settles stays settled.',
   'No ring, no road.', 'A ring unanswered is a ring given.', 'The ring is no one\u2019s; the ring is kept.', 'Leave the stones as you found them.'];
@@ -1353,6 +1786,7 @@ const SUB: Record<string, string> = {
   Brambleford: 'Mill town on the Wend', 'Kingpost Bridge': 'Warden gatehouse', 'Wend Meadows': 'Route 1 \u00B7 Willow water meadows',
   'Shepherd\u2019s Spur': 'Route 2 \u00B7 Grazing ridge', 'The Old Ring': 'Shepherd\u2019s Spur \u00B7 Where walkers first ring',
   'The Ringbarrow': 'Under Shepherd\u2019s Spur \u00B7 The barrow', 'Ringbarrow Depths': 'Under Shepherd\u2019s Spur \u00B7 Limestone chambers', 'The Lintel Hall': 'Ringbarrow Depths',
+  'The Threshing Barn': 'G01 \u00B7 Hob Garrow, Normal-type Keeper', 'Stampede Yard': 'G01 \u00B7 Mind the bulls', 'The Pens': 'G01 \u00B7 The keeper\u2019s gate',
 };
 
 function safe<T>(f: () => T, d: T): T { try { return f() ?? d; } catch { return d; } }

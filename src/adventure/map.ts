@@ -170,6 +170,20 @@ export const SPOTS: Record<string, XZ & { yaw: number; zone?: Zone }> = {
   'player@hall': { x: -7.5, z: 47.2, yaw: -1.6, zone: 'cave' },
   'breck@ramp': { x: -17.5, z: 12.5, yaw: 0.9, zone: 'cave' },
   'lintel9@hall': { x: -20.2, z: 47.8, yaw: -1.6, zone: 'cave' },
+  // ---- G01 (zone 'gym', its own ground): the side door in, the Steward in the foyer, Bryn and Tess at the practice ring, Ewart at the
+  // pens' gap and Hob at the keeper's gate
+  'gym@door': { x: 21.4, z: -31, yaw: -Math.PI / 2, zone: 'gym' },
+  steward: { x: 15.5, z: -27.6, yaw: -2.4, zone: 'gym' },
+  bryn: { x: -9.5, z: 6.5, yaw: 1.15, zone: 'gym' },
+  tess: { x: 2.2, z: 13.2, yaw: -2.0, zone: 'gym' },
+  ewart: { x: 13.2, z: 26.6, yaw: Math.PI / 2, zone: 'gym' },
+  'hob@gym': { x: -3.5, z: 27.4, yaw: 1.35, zone: 'gym' },
+  'player@hob': { x: 0.2, z: 27.9, yaw: -1.75, zone: 'gym' },
+  // ---- S13 (the bridge yard) and after: Tamsin at the bar, the runner, Mrs. Ashby on the jetty once Wynn has gone
+  'tamsin@bar': { x: 26.4, z: -108.2, yaw: -1.2 },
+  'player@bar': { x: 21.5, z: -106.6, yaw: 1.75 },
+  runner: { x: 17.5, z: -113.5, yaw: 1.2 },
+  ashby: { x: 31.8, z: 88.6, yaw: Math.PI / 2 },
 };
 /** the partners in the pen, each on its spot */
 export const PARTNERS = ['vulpix', 'psyduck', 'oddish', 'eevee', 'machop', 'gastly'];
@@ -192,8 +206,10 @@ export const SIGNS: Sign[] = [
 /** Which ground the walker is on: the overworld (T01, R01, R02) or the Ringbarrow (D01, behind a dark door: 07's exclusive zones).
  *  The cave is laid out in the overworld's own x / z and is never drawn with it, so every query below (heights, the walk's edge,
  *  the colliders, the place) answers for ZONE.cur. */
-export type Zone = 'over' | 'cave';
+export type Zone = 'over' | 'cave' | 'gym';
 export const ZONE = { cur: 'over' as Zone };
+/** Kingpost Bridge's bar is off (S13, `gate.g1`): its deck is walkable to the R03 edge (S14) */
+export const GATE = { g1: false };
 
 // ---------------------------------------------------------------- D01 the Ringbarrow ----------------------------------------------------------------
 /** A way through the cave: a polyline of half width hw whose floor eases from y0 to y1 along it (steps: cut into that many treads) */
@@ -294,10 +310,96 @@ export const caveFloorY = (x: number, z: number) => caveNear(x, z).y;
 /** which floor of the cave a point is on */
 export const caveFloor = (x: number, z: number) => caveNear(x, z).floor;
 
+// ---------------------------------------------------------------- G01 the Threshing Barn ----------------------------------------------------------------
+/** 05 §2.2's G01 at slice scale, its own zone behind the T01 barn's door (05 §1.1: a gym is an exclusive zone), laid out round its own
+ *  origin. The barn (48 x 30 m inside) is the foyer: the Ring Steward by the side door from Brambleford, the threshing floor, bales,
+ *  the loft along the north wall. Its great doors open south onto the walled paddock (64 x 64 m), where the Stampede Yard runs: an
+ *  oval track (26 x 18 m radii, 4 m wide) that three Tauros lap at 4.0 m/s, 10 s apart. Hurdles line the track with three pairs of
+ *  gaps, so the way on crosses it three times (05 §2.2): from the barn's strip into the practice ring (Bryn, Tess), out east to the
+ *  side strip, and back in to the pens (Ewart, the door warden, and Hob at the keeper's gate). A bale wall splits the infield. */
+export const GYM = {
+  barn: { x0: -24, x1: 24, z0: -46, z1: -16 },
+  pad: { x0: -32, x1: 32, z0: -16, z1: 48 },
+  /** the barn's great doors in its south wall (x from, to) */
+  doorS: [-6.5, 6.5] as [number, number],
+  /** the side door in the barn's east wall, onto Brambleford */
+  door: { x: 24, z: -31 },
+  track: { x: 0, z: 16, a: 26, b: 18, hw: 2 },
+  /** the bale wall across the infield (z), the hurdle lines (offsets from the track's middle line) */
+  baleZ: 20, fence: 2.35,
+  /** the three crossings: the angle (round the track's centre, x = a cos t, z = b sin t) where both hurdle lines are open */
+  gaps: [-Math.PI / 2, Math.asin((12 - 16) / 18), Math.asin((27 - 16) / 18)],
+  /** the cross-fences that close the paddock's side strips off the barn's strip (z), so the way on is through the gaps */
+  stripZ: -1.5,
+  /** checkpoints (05 §1.2, <= 30 m apart): a knock puts the walker back at the last one reached */
+  checkpoints: [{ x: 0, z: -9, yaw: 0 }, { x: 4, z: 7, yaw: Math.PI / 2 }, { x: 30, z: 19, yaw: 0 }, { x: 16, z: 26.5, yaw: -Math.PI / 2 }],
+  /** the practice ring's chalk circle in the north infield */
+  ring: { x: -4, z: 9, r: 7 },
+  /** the loft (3 m up along the north wall; 05's Loft Run is the next build: seen, not walked) */
+  loft: { z0: -46, z1: -39.5, y: 3 },
+};
+/** the track's middle line at angle t, and its length per radian there */
+export const trackAt = (t: number) => ({ x: GYM.track.x + GYM.track.a * Math.cos(t), z: GYM.track.z + GYM.track.b * Math.sin(t) });
+const trackDs = (t: number) => Math.hypot(GYM.track.a * Math.sin(t), GYM.track.b * Math.cos(t));
+/** the nearest point of the track's middle line: its angle and the signed distance from it (+ outside the oval) */
+export function trackNear(x: number, z: number) {
+  const T = GYM.track, u = (x - T.x) / T.a, v = (z - T.z) / T.b;
+  let t = Math.atan2(v, u);
+  // two Newton steps on the true nearest point (the angle above is the radial one; on a 26 x 18 oval they differ by up to 0.2 rad)
+  for (let k = 0; k < 3; k++) {
+    const c = Math.cos(t), s = Math.sin(t), ex = T.x + T.a * c - x, ez = T.z + T.b * s - z;
+    const f = -ex * T.a * s + ez * T.b * c, df = T.a * T.a * s * s + T.b * T.b * c * c - ex * T.a * c - ez * T.b * s;
+    if (Math.abs(df) > 1e-6) t -= f / df;
+  }
+  const p = trackAt(t), d = Math.hypot(x - p.x, z - p.z);
+  return { t, d: Math.hypot(u, v) >= 1 ? d : -d };
+}
+/** the track's length (m) and the angle at arc length s from angle 0 (the Tauros run on this) */
+export const TRACK_LEN = (() => { let L = 0; for (let k = 0; k < 720; k++) L += trackDs((k + 0.5) / 720 * Math.PI * 2) * (Math.PI * 2 / 720); return L; })();
+const ARC: number[] = (() => { const out = [0]; let L = 0; for (let k = 0; k < 720; k++) { L += trackDs((k + 0.5) / 720 * Math.PI * 2) * (Math.PI * 2 / 720); out.push(L); } return out; })();
+export function trackAngleAt(s: number) {
+  s = ((s % TRACK_LEN) + TRACK_LEN) % TRACK_LEN;
+  let lo = 0, hi = ARC.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (ARC[mid] <= s) lo = mid; else hi = mid; }
+  const f = (s - ARC[lo]) / Math.max(1e-6, ARC[hi] - ARC[lo]);
+  return ((lo + f) / 720) * Math.PI * 2;
+}
+/** a hurdle line is open here: within 1.6 m of arc of one of the three gaps */
+export function inGap(t: number, half = 1.6) {
+  for (const g of GYM.gaps) { let d = t - g; d = Math.atan2(Math.sin(d), Math.cos(d)); if (Math.abs(d) * trackDs(g) < half) return true; }
+  return false;
+}
+/** signed distance to the gym's walkable floor: the barn's and the paddock's insides (their walls, the hurdles, the bale wall and
+ *  the strips' cross-fences are colliders, gym.ts) */
+export function sdGym(x: number, z: number) {
+  const B = GYM.barn, P = GYM.pad;
+  const barn = sdBox(x, z, (B.x0 + B.x1) / 2, (B.z0 + B.z1) / 2, (B.x1 - B.x0) / 2 - 0.55, (B.z1 - B.z0) / 2 - 0.55);
+  const pad = sdBox(x, z, (P.x0 + P.x1) / 2, (P.z0 + P.z1) / 2 + 0.3, (P.x1 - P.x0) / 2 - 0.8, (P.z1 - P.z0) / 2 - 0.5);
+  // the loft's floor stands over nothing walkable: its front edge is the walk's edge (03 §8 rule 9)
+  return Math.max(Math.min(barn, pad), GYM.loft.z1 + 0.4 - z);
+}
+/** the gym's ground: boards in the barn, the paddock's turf with the track worn a hand's depth into it */
+export function heightGym(x: number, z: number) {
+  const B = GYM.barn;
+  if (x > B.x0 - 1 && x < B.x1 + 1 && z > B.z0 - 1 && z < B.z1 + 0.3) return z < GYM.loft.z1 ? GYM.loft.y : 0.04;
+  // beyond the paddock's walls the land rolls up a little (the farm's fields)
+  const P = GYM.pad, out = Math.max(P.x0 - x, x - P.x1, P.z0 - z, z - P.z1);
+  if (out > 0) return smooth(6, 34, out) * (2.5 + 2 * vnoise(x * 0.04, z * 0.04)) + vnoise(x * 0.3, z * 0.3) * 0.05;
+  const n = trackNear(x, z), worn = smooth(GYM.track.hw + 0.6, GYM.track.hw - 0.4, Math.abs(n.d));
+  return vnoise(x * 0.3, z * 0.3) * 0.05 * (1 - worn) - 0.06 * worn;
+}
+/** the lid over the camera: the barn's tie-beams inside it, open sky over the paddock */
+export function ceilGym(x: number, z: number) {
+  const B = GYM.barn;
+  return x > B.x0 - 0.5 && x < B.x1 + 0.5 && z > B.z0 - 0.5 && z < B.z1 + 0.5 ? 6.2 : 60;
+}
+/** the lid over the camera in the walker's zone (FollowCam's tight boom) */
+export function ceilAt(x: number, z: number) { return ZONE.cur === 'gym' ? ceilGym(x, z) : ZONE.cur === 'cave' ? ceilCave(x, z) : GATE.g1 && onBridge(x, z) ? 3.4 : 900; }
+
 /** signed distance (m) to the walkable ground of the zone the walker is in: negative inside */
-export function sdWalk(x: number, z: number) { return ZONE.cur === 'cave' ? sdCave(x, z) : sdWalkOver(x, z); }
+export function sdWalk(x: number, z: number) { return ZONE.cur === 'cave' ? sdCave(x, z) : ZONE.cur === 'gym' ? sdGym(x, z) : sdWalkOver(x, z); }
 /** the ground's height (m) at (x, z), in the walker's zone */
-export function heightAt(x: number, z: number) { return ZONE.cur === 'cave' ? heightCave(x, z) : heightOver(x, z); }
+export function heightAt(x: number, z: number) { return ZONE.cur === 'cave' ? heightCave(x, z) : ZONE.cur === 'gym' ? heightGym(x, z) : heightOver(x, z); }
 
 // ---------------------------------------------------------------- shapes ----------------------------------------------------------------
 /** signed distance (m) to the overworld's walkable ground: negative inside */
@@ -314,11 +416,20 @@ export function sdWalkOver(x: number, z: number) {
     d = Math.min(d, Math.hypot(x - (BOTHY.x - 6), z - BOTHY.z) - 6);
     d = Math.min(d, lineDist(x, z, GROTTO_LANE) - 2.4);
   }
-  // the bank: nobody walks into the river but on the jetty
+  // the bank: nobody walks into the river but on the jetty, and over Kingpost Bridge once it is open (S13)
   const bank = RIVER_X - 4.5 - x;
   const onJetty = sdBox(x, z, (JETTY.x0 + JETTY.x1) / 2, (JETTY.z0 + JETTY.z1) / 2, (JETTY.x1 - JETTY.x0) / 2, (JETTY.z1 - JETTY.z0) / 2) < 0.3;
+  if (GATE.g1) {
+    const br = sdBridge(x, z);
+    if (br < 0.3) return Math.min(d, br);
+  }
   return onJetty ? d : Math.max(d, -bank, z - (SEA_Z - 6));
 }
+/** the covered bridge's walkway (inside its walls, from the yard's edge to the far bank's end of the deck) */
+const sdBridge = (x: number, z: number) => sdBox(x, z, (BRIDGE.x0 - 3 + BRIDGE.x1 - 1) / 2, BRIDGE.z, (BRIDGE.x1 - 1 - (BRIDGE.x0 - 3)) / 2, BRIDGE.hw - 0.45);
+export const onBridge = (x: number, z: number) => x > BRIDGE.x0 - 0.5 && x < BRIDGE.x1 + 0.5 && Math.abs(z - BRIDGE.z) < BRIDGE.hw + 0.2;
+/** the deck's top (world.ts builds it 0.4 thick at y 0.3) */
+export const BRIDGE_DECK = 0.5;
 /** signed distance to open water (river or sea): negative in it */
 export function sdWater(x: number, z: number) {
   const river = Math.max(RIVER_X - x, x - (RIVER_X + RIVER_W) - Math.max(0, z - 80) * 3);   // the river widens into the estuary
@@ -359,6 +470,8 @@ export function heightOver(x: number, z: number) {
 /** where a body stands: the ground, or a deck over it */
 export function standY(x: number, z: number) {
   if (ZONE.cur === 'cave') return heightCave(x, z);
+  if (ZONE.cur === 'gym') return heightGym(x, z);
+  if (GATE.g1 && onBridge(x, z)) return Math.max(BRIDGE_DECK, heightOver(x, z));
   if (x >= JETTY.x0 - 0.2 && x <= JETTY.x1 && z >= JETTY.z0 - 0.2 && z <= JETTY.z1 + 0.2) return Math.max(DECK_Y, heightAt(x, z));
   return heightAt(x, z);
 }
@@ -366,7 +479,7 @@ export function standY(x: number, z: number) {
 // ---------------------------------------------------------------- colliders ----------------------------------------------------------------
 /** what blocks a walker besides the walk's edge, per zone: building footprints, fences, rocks, trunks, the cave's pillars (people
  *  are added live) */
-export const SOLIDS: Record<Zone, { c: Circle[]; b: Box[] }> = { over: { c: [], b: [] }, cave: { c: [], b: [] } };
+export const SOLIDS: Record<Zone, { c: Circle[]; b: Box[] }> = { over: { c: [], b: [] }, cave: { c: [], b: [] }, gym: { c: [], b: [] } };
 /** world.ts and cave.ts register each footprint once they know the model's size (into the zone they build) */
 export function addSolid(c: Circle, zone: Zone = 'over') { SOLIDS[zone].c.push(c); }
 export function addBox(b: Box, zone: Zone = 'over') { SOLIDS[zone].b.push(b); }
@@ -409,6 +522,14 @@ export function moveWalker(p: XZ, dx: number, dz: number, r: number, extra: Circ
   return p;
 }
 
+/** Where a body of footprint radius r rests on ground h: on the lowest point under it (the centre and eight round its rim), sunk a
+ *  little, so on a slope its downhill side meets the ground instead of floating and its uphill side goes into it */
+export function settleY(h: (x: number, z: number) => number, x: number, z: number, r: number, sink = 0.08) {
+  let lo = h(x, z);
+  for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; lo = Math.min(lo, h(x + Math.cos(a) * r * 0.8, z + Math.sin(a) * r * 0.8)); }
+  return lo - sink * r;
+}
+
 /** which place a point is in (the HUD's location pennant) */
 export function placeAt(x: number, z: number) {
   if (ZONE.cur === 'cave') {
@@ -416,6 +537,13 @@ export function placeAt(x: number, z: number) {
     if (Math.hypot(x - H.x, z - H.z) < H.r + 2) return { id: 'D01', name: 'The Lintel Hall' };
     return caveFloor(x, z) === 'a' ? { id: 'D01', name: 'The Ringbarrow' } : { id: 'D01', name: 'Ringbarrow Depths' };
   }
+  if (ZONE.cur === 'gym') {
+    const B = GYM.barn;
+    if (z < B.z1 + 0.5) return { id: 'G01', name: 'The Threshing Barn' };
+    const n = trackNear(x, z);
+    return n.d < 0 && z > GYM.baleZ ? { id: 'G01', name: 'The Pens' } : { id: 'G01', name: 'Stampede Yard' };
+  }
+  if (GATE.g1 && onBridge(x, z)) return { id: 'R01', name: 'Kingpost Bridge' };
   if (z > TOWN.z0 - 2) return { id: 'T01', name: 'Brambleford' };
   if (Math.hypot(x - RING.x, z - RING.z) < RING.r + 8) return { id: 'R02', name: 'The Old Ring' };
   if (x < YARD.x0 - 1 && (lineDist(x, z, SPUR) < SPUR_HW + 2 || x < -60)) return { id: 'R02', name: 'Shepherd\u2019s Spur' };
@@ -423,5 +551,5 @@ export function placeAt(x: number, z: number) {
   return { id: 'R01', name: 'Wend Meadows' };
 }
 /** the tall-grass patch a point is in (its route's table), or null */
-export const grassAt = (x: number, z: number) => ZONE.cur === 'cave' ? null : GRASS.find((g) => Math.hypot(x - g.x, z - g.z) < g.r - 0.4) ?? null;
+export const grassAt = (x: number, z: number) => ZONE.cur !== 'over' ? null : GRASS.find((g) => Math.hypot(x - g.x, z - g.z) < g.r - 0.4) ?? null;
 export const inGrass = (x: number, z: number) => !!grassAt(x, z);

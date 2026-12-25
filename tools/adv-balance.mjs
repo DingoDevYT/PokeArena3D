@@ -4,7 +4,7 @@
 // The sets, teams and tiers are the game's own: src/adventure/rules.ts is type-stripped into the sim's vm.
 //   node tools/adv-balance.mjs [fights=24] [persona=normal] [trainer id...]
 // Prints win rates and fight lengths per trainer and partner level, and flags any row under 27 §2.3's target for its persona
-// (route trainers >= 85 %, the rival and the boss 45-70 % on Standard; on the median persona).
+// (route and gym trainers >= 85 %, the rival and the boss 45-70 %, a keeper 45-65 % first try prepared, on Standard; on the median persona).
 import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
@@ -27,15 +27,16 @@ ctx.BODY3D = BODY; ctx.BODYV3D = [];
 const HEIGHT = Object.fromEntries(roster.map((r) => [r.id, r.height]));
 // the adventure's rules, type-stripped (exports dropped: they become the vm's globals)
 const rules = stripTypeScriptTypes(read('src/adventure/rules.ts')).replace(/^export /gm, '');
-vm.runInContext(rules + '\nthis.__R = { TRAINERS, BOSS, setFor, simSet, teamOf, BAG };', ctx, { filename: 'rules.ts' });
+vm.runInContext(rules + '\nthis.__R = { TRAINERS, BOSS, GYM_TRAINERS, KEEPER, setFor, simSet, teamOf, BAG };', ctx, { filename: 'rules.ts' });
 const { setFor, simSet, teamOf, BAG } = ctx.__R;
 // the route trainers, the rival and D01's boss (a wild Onix: the same fight, no purse)
-const TRAINERS = [...ctx.__R.TRAINERS, ctx.__R.BOSS];
+const TRAINERS = [...ctx.__R.TRAINERS, ctx.__R.BOSS, ...ctx.__R.GYM_TRAINERS, ctx.__R.KEEPER];
 // a what-if for tuning, on the named trainers only: --team=ponyta:8,geodude:6 --tier=normal
 const opt = (k) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 if (opt('team') || opt('tier')) for (const t of TRAINERS) {
   if (ONLY.length && !ONLY.includes(t.id)) continue;
-  if (opt('team')) t.team = opt('team').split(',').map((s) => { const [id, lv] = s.split(':'); return [id, Number(lv)]; });
+  // (a keeper's own moves, ability and nature stay with its species)
+  if (opt('team')) t.team = opt('team').split(',').map((s) => { const [id, lv] = s.split(':'); return [id, Number(lv), t.team.find((r) => r[0] === id)?.[2]]; });
   if (opt('tier')) t.tier = opt('tier');
 }
 const arena = { ...JSON.parse(read('src/data/arenas.json')).find((a) => a.id === 'grove') };
@@ -46,14 +47,21 @@ const PARTNERS = ['vulpix', 'psyduck', 'oddish', 'eevee', 'machop', 'gastly'];
  *  and by then most players have caught one of Wend Meadows' Pokemon with Tamsin's balls (a Doduo or Psyduck, two levels under) */
 const LEVELS = { 'r01.green.ivy': [5, 6, 7], 'r01.green.tam': [5, 6, 7], 'r01.wader.cass': [5, 6, 7], 'r02.drover.ellis': [6, 7, 8], 'r02.green.pip': [6, 7, 8], 'r02.drover.bryony': [7, 8, 9], juno_1: [7, 8, 9],
   // the Ringbarrow: a lead of 8-10 by the Delvers, 9-11 by the Lintel Hall (03's d01 bands, 04 §4.1's timeline)
-  'd01a.delver.hollis': [8, 9, 10], 'd01a.delver.marn': [8, 9, 10], d01_onix: [9, 10, 11] };
+  'd01a.delver.hollis': [8, 9, 10], 'd01a.delver.marn': [8, 9, 10], d01_onix: [9, 10, 11],
+  // G01 (05 §2.6: the expected party at the first keeper's door is lead 13, the others 11, 2-3 members; 27 §5.1's median lead is 12)
+  'g01.hand.bryn': [11, 12, 13], 'g01.hand.tess': [11, 12, 13], 'g01.head.ewart': [12, 13, 14], 'g01.hob': [12, 13, 14] };
 
-const SECOND = { 'r02.drover.ellis': 'psyduck', 'r02.green.pip': 'doduo', 'r02.drover.bryony': 'psyduck', juno_1: 'doduo', 'd01a.delver.hollis': 'doduo', 'd01a.delver.marn': 'doduo', d01_onix: 'doduo' };
+const SECOND = { 'r02.drover.ellis': 'psyduck', 'r02.green.pip': 'doduo', 'r02.drover.bryony': 'psyduck', juno_1: 'doduo', 'd01a.delver.hollis': 'doduo', 'd01a.delver.marn': 'doduo', d01_onix: 'doduo',
+  'g01.hand.bryn': 'doduo', 'g01.hand.tess': 'doduo', 'g01.head.ewart': 'doduo', 'g01.hob': 'machop' };
+// a third member at the keeper's door (27 §4.3's par party: 13, 11, 11), the Spur's Doduo beside 'prepared' Machop (Fighting: the one 2x type
+// against Normal, 16 §6.3's counters; the R02 table's 15 %)
+const THIRD = { 'g01.head.ewart': 'psyduck', 'g01.hob': 'doduo' };
 const SOLO = args.includes('--solo');
 function fight(t, partner, lv, potions) {
   // the partner as the pen makes it (seeded by its pen index), and the catch, if the player would have one by now
   const team = [setFor(partner, lv, PARTNERS.indexOf(partner))], two = !SOLO && SECOND[t.id];
-  if (two) team.push(setFor(two === partner ? 'doduo' : two, Math.max(3, lv - 2), 3));
+  if (two) team.push(setFor(two === partner ? (two === 'machop' ? 'geodude' : 'doduo') : two, Math.max(3, lv - 2), 3));
+  const three = !SOLO && THIRD[t.id]; if (three) team.push(setFor(three === partner || team.some((m) => m.species === three) ? 'psyduck' === three ? 'doduo' : 'psyduck' : three, Math.max(3, lv - 2), 4));
   ctx.startBattle({ arena, player: { name: 'P', cpu: true, tier: PERSONA, team: team.map(simSet) }, cpu: { name: t.name, cpu: true, tier: t.tier, team: teamOf(t).map(simSet) } });
   const B = ctx.getB(), cap = BAG.cap(t.team.length);
   let time = 0, cd = 0, used = 0, pend = -1;
@@ -81,13 +89,14 @@ for (const t of TRAINERS) {
     let all = 0, wins = 0, secs = 0;
     for (const p of PARTNERS) {
       let w = 0, s = 0, used = 0;
-      for (let i = 0; i < N; i++) { const r = fight(t, p, lv, 3); w += r.win ? 1 : 0; s += r.time; used += r.used; }
+      // a full bag at a keeper's door (15 E5: 2 + the foe's team size)
+      for (let i = 0; i < N; i++) { const r = fight(t, p, lv, t.cls === 'Keeper' ? BAG.cap(t.team.length) : 3); w += r.win ? 1 : 0; s += r.time; used += r.used; }
       row.push(`${p.slice(0, 7).padEnd(7)} ${String(Math.round((w / N) * 100)).padStart(3)}% ${(s / N).toFixed(0).padStart(3)}s ${(used / N).toFixed(1)}p`);
       all += N; wins += w; secs += s;
     }
     const pct = Math.round((wins / all) * 100);
     console.log(`  Lv ${lv}: ${pct}% overall, ${(secs / all).toFixed(0)} s  |  ${row.join('  ')}`);
-    const target = t.mayLose || t.cls === 'Wild' ? [45, 70] : [85, 101];
+    const target = t.cls === 'Keeper' ? [45, 65] : t.mayLose || t.cls === 'Wild' ? [45, 70] : [85, 101];
     if (PERSONA === 'normal' && lv === (LEVELS[t.id] ?? [6])[1] && (pct < target[0] || pct > target[1])) fails.push(`${t.id} Lv ${lv}: ${pct}% (target ${target[0]}-${Math.min(100, target[1])}%)`);
   }
 }

@@ -1,4 +1,4 @@
-import { Vector3, type Group, type Object3D } from 'three/webgpu';
+import { Vector3, type Group, type Material, type Mesh, type Object3D } from 'three/webgpu';
 import type { Battle3D } from '../battle/battle3d';
 import { groundY } from '../battle/terrain';
 import { sx, sy } from '../game/coords';
@@ -21,7 +21,9 @@ const V0 = 21, G = 15, R_BALL = 0.12, H = 1 / 120;
 const TIERS = ['easy', 'normal', 'hard', 'champion'];
 const RED = rgb('#ff4a3a'), GOLD = rgb('#ffd34a');
 type Phase = 'wind' | 'fly' | 'rest' | 'hold' | 'done';
-interface Ball { g: Group; spin: Object3D; lid: Object3D; phase: Phase; t: number; p: Vector3; v: Vector3; bounces: number; ax: Vector3 }
+interface Ball { g: Group; spin: Object3D; lid: Object3D; phase: Phase; t: number; p: Vector3; v: Vector3; bounces: number; ax: Vector3; kind: BallKind }
+/** the balls the bag throws (15 §1.3): the Premier Ball catches as a Poke Ball does, white with a red band (10 §7) */
+export type BallKind = 'pokeball' | 'premierball';
 
 export type ThrowEvent = 'hit' | 'miss' | 'caught' | 'broke' | null;
 
@@ -36,6 +38,8 @@ export class BallThrow {
   private tmp = new Vector3();
   /** the last throw's odds (what the HUD showed), for the log */
   lastP = 0;
+  /** the kind of the last ball thrown (a catch keeps it: PartyMon.ball) */
+  lastKind: BallKind = 'pokeball';
   constructor(private v: Battle3D) {}
 
   /** a ball is out (in the hand, in flight or holding a capture): no other throw */
@@ -55,17 +59,18 @@ export class BallThrow {
     src.parent.add(g);
     const spin = g.children[0], lid = spin?.children[5];
     if (!spin || !lid) { g.removeFromParent(); return null; }
-    const b: Ball = { g, spin, lid, phase: 'done', t: 0, p: new Vector3(), v: new Vector3(), bounces: 0, ax: new Vector3(1, 0, 0) };
+    const b: Ball = { g, spin, lid, phase: 'done', t: 0, p: new Vector3(), v: new Vector3(), bounces: 0, ax: new Vector3(1, 0, 0), kind: 'pokeball' };
     this.balls.push(b);
     return b;
   }
 
   /** Throw now. assisted: at the body's centre with lead (also when locked on). Returns false if nothing could be thrown. */
-  begin(b: Battle, assisted: boolean): boolean {
+  begin(b: Battle, assisted: boolean, kind: BallKind = 'pokeball'): boolean {
     if (this.busy || !b) return false;
     const v = this.v, me = v.mons[v.me], foe = v.mons[1 - v.me];
     if (!me || !foe) return false;
     const ball = this.make(); if (!ball) return false;
+    this.dress(ball, kind); this.lastKind = kind;
     const tr = v.trainers[v.me]?.model;
     tr?.play('throw', true, 0.12, Math.max(0, (tr.releaseAt?.('throw') ?? 0.3) - 0.2));
     ball.phase = 'wind'; ball.t = 0; ball.bounces = 0;
@@ -223,9 +228,24 @@ export class BallThrow {
   /** riled after a break-out (the HUD's RILED pennant) */
   get riled() { return this.riledT > 0; }
 
-  /** the fight is over: balls put away; returns the misses picked up */
+  /** a Premier Ball wears the pool's white on its top and its red on the band and the button's rim (the same two materials: no new
+   *  shader); a Poke Ball has them back */
+  private dress(ball: Ball, kind: BallKind) {
+    ball.kind = kind;
+    const sp = ball.spin.children as Mesh[], upper = ball.lid.children[0] as Mesh | undefined, lower = sp[0], band = sp[1], ring = sp[2];
+    if (!upper || !lower || !band || !ring) return;
+    const u = ball.g.userData as { mats?: { upper: Material; band: Material; ring: Material } };
+    u.mats ??= { upper: upper.material as Material, band: band.material as Material, ring: ring.material as Material };
+    const prem = kind === 'premierball';
+    upper.material = prem ? lower.material : u.mats.upper;
+    band.material = prem ? u.mats.upper : u.mats.band;
+    ring.material = prem ? u.mats.upper : u.mats.ring;
+  }
+
+  /** the fight is over: balls put away; returns the misses picked up, by kind */
   end(b: Battle | null) {
-    const n = this.pickups;
+    const n: Record<BallKind, number> = { pokeball: 0, premierball: 0 };
+    for (const ball of this.balls) if (ball.phase === 'rest') n[ball.kind]++;
     if (this.hold && b) { const s = b.sides[1]; s.script = this.hold.script as Side['script']; s.ent.hidden = 0; }
     if (this.tier0 && b) b.sides[1].tier = this.tier0;
     this.hold = null; this.cur = null; this.riledT = 0; this.tier0 = ''; this.dodgeRoll = false;

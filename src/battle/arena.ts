@@ -20,6 +20,9 @@ const THEMES: Record<string, () => Promise<(ar: any) => Promise<ArenaView>>> = {
   tower: () => import('./arenas/tower').then((m) => m.buildTower),
 };
 
+/** a theme built outside the battle (the adventure's gym grounds, src/adventure/arena-barn.ts), registered by id at run time */
+export function addTheme(id: string, build: (ar: any) => Promise<ArenaView>) { THEMES[id] = () => Promise.resolve(build); }
+
 export async function buildArena(ar: any): Promise<ArenaView> {
   // the theme's code is a chunk of its own: a stalled chunk request must not hang the load either
   const build = await withTimeout((THEMES[ar?.id] ?? THEMES.grove)(), 30000, `arena module ${ar?.id}`);

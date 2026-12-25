@@ -3,7 +3,7 @@ import { AvatarTrainer } from '../battle/trainer';
 import { characterLook } from '../avatar/presets';
 import type { Look } from '../avatar/types';
 import { spawnModel, disposeModel, type Model } from '../engine/models';
-import { setFade } from '../engine/toon';
+import { prepFade, setFade } from '../engine/toon';
 import * as M from './map';
 
 /* The people and Pokemon of the slice: the walker (the player's own trainer from the creator, STORE avatar3d), the townsfolk
@@ -98,6 +98,15 @@ export class Person {
   /** world point over the head (emotes, name tags) */
   head(out = new Vector3()) { return out.set(this.x, this.y + this.height + 0.25, this.z); }
   play(clip: string, once = false) { this.body?.play(clip, once, 0.2); }
+  /** in a conversation: the avatar's 'talk' idle while it lasts (where the clip set has one), back to its rest after */
+  talking = false;
+  talk(on: boolean) {
+    const b = this.body; if (!b || on === this.talking) return;
+    if (on && !b.av.hasClip('talk')) return;
+    this.talking = on;
+    if (on) { if (b.current === b.rest || b.current === 'idle' || b.current === 'idle_fold') b.play('talk', false, 0.3); }
+    else if (b.current === 'talk') b.play(this.rest, false, 0.35);
+  }
   update(dt: number) {
     if (this.wantYaw !== null) {
       let d = this.wantYaw - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -107,9 +116,11 @@ export class Person {
     this.y = settle(this.y, M.standY(this.x, this.z), dt);
     const b = this.body;
     if (!b) return;
-    this.gait?.restore();
+    // the avatar's own walk, run and sprint clips by ground speed (clips.glb); an older clip set has none: the procedural Gait then
+    const real = b.setLocomotion(this.speed);
+    if (!real) this.gait?.restore();
     b.update(dt);
-    const bob = this.gait ? this.gait.apply(dt, this.speed) : 0;
+    const bob = real ? 0 : this.gait ? this.gait.apply(dt, this.speed) : 0;
     this.root.position.set(this.x, this.y + Math.max(0, bob), this.z);
     this.root.rotation.y = this.yaw;
   }
@@ -165,12 +176,18 @@ export class Mon {
   }
   /** a one-shot (Roar when chosen) */
   roar() { const A = this.model?.anim; if (A?.actions.has('Roar')) { A.play('Roar', 0.1); this.clip = 'Roar'; } }
+  /** see-through (the lens fade: a body at the camera, or between it and who it looks at); 0 hides it */
+  fade(v: number) { const m = this.model; if (!m) return; setFade(m.fx, v); m.root.visible = v > 0.02; }
+  /** its blended twins built now (a load screen), so its first fade doesn't stall */
+  prepFade() { if (this.model) prepFade(this.model.fx); }
   dispose() { if (this.model) disposeModel(this.model); this.root.removeFromParent(); }
 }
 
 /** The lead at heel: trails the walker by `gap`, catches up at its speed, turns as it goes. */
 export class Follower {
   mon: Mon | null = null;
+  /** a talk shot is on: the lead stands here (beside the walker, out of the lens's way) and looks at `look`, instead of trailing */
+  park: { x: number; z: number; look: M.XZ } | null = null;
   private trail: M.XZ[] = [];
   constructor(private parent: Object3D) {}
   set(id: string | null, x: number, z: number) {
@@ -196,17 +213,19 @@ export class Follower {
       if (d + s >= gap) { const k = (gap - d) / s; tx = a.x + (b.x - a.x) * k; tz = a.z + (b.z - a.z) * k; d = gap; break; }
       d += s; tx = b.x; tz = b.z;
     }
+    const P = this.park;
+    if (P) { tx = P.x; tz = P.z; }
     const far = Math.hypot(lx - m.x, lz - m.z);
     if (far > 14) { m.at(tx, tz); this.trail = [{ x: lx, z: lz }]; }   // left behind (a warp, a blackout): it comes along
     const dx = tx - m.x, dz = tz - m.z, dist = Math.hypot(dx, dz);
-    const sp = dist < 0.15 ? 0 : Math.min(8, dist * 4 + (far > gap + 1 ? 2 : 0));
+    const sp = dist < 0.15 ? 0 : P ? Math.min(4.5, dist * 3 + 1) : Math.min(8, dist * 4 + (far > gap + 1 ? 2 : 0));
     const p = { x: m.x, z: m.z };
     if (dist > 0.01) M.moveWalker(p, (dx / dist) * Math.min(dist, sp * dt), (dz / dist) * Math.min(dist, sp * dt), 0.35, solids);
     const moved = Math.hypot(p.x - m.x, p.z - m.z);
     m.speed += ((dt > 0 ? moved / dt : 0) - m.speed) * Math.min(1, dt * 8);
     m.x = p.x; m.z = p.z;
     if (moved > 0.002) { let dy = Math.atan2(p.x - (p.x - dx), p.z - (p.z - dz)) - m.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); m.yaw += dy * Math.min(1, dt * 8); }
-    else { let dy = Math.atan2(lx - m.x, lz - m.z) - m.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); m.yaw += dy * Math.min(1, dt * 3); }
+    else { const fx = P ? P.look.x : lx, fz = P ? P.look.z : lz; let dy = Math.atan2(fx - m.x, fz - m.z) - m.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); m.yaw += dy * Math.min(1, dt * 3); }
     m.update(dt);
   }
 }

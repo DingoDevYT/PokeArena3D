@@ -17,8 +17,10 @@ export interface SaveV1 {
   money?: number;
   bag?: Partial<Record<ItemId, number>>;
   lastHeal?: 'centre' | 'bothy';
-  /** slice 3: the zone the walker was saved in (absent: the overworld) */
-  zone?: 'cave';
+  /** slice 3: the zone the walker was saved in (absent: the overworld); slice 4: or G01's barn and paddock */
+  zone?: 'cave' | 'gym';
+  /** slice 4: the keepers' marks won, by gym id (01 §7.3 save.badges) */
+  badges?: string[];
 }
 const KEY = 'adv.save';
 
@@ -68,6 +70,14 @@ export const CAST: Record<string, CastDef> = {
   // D01's two Delvers (12 §3.6: miners, ruin explorers), in work mustard
   hollis: { name: 'Delver Hollis', short: 'HOLLIS', preset: 'camper', dye: { hairColour: '#6b4a2e', top: 'top.chase.08', hat: 'hat.chase.08', bottom: 'bottom.chase.09' } },
   marn: { name: 'Delver Marn', short: 'MARN', preset: 'elaine', dye: { hairColour: '#20242a', top: 'top.elaine.08', hat: 'hat.elaine.08', bottom: 'bottom.elaine.10', bag: null } },
+  // G01 (05 §1.1, §2.4): the Ring Steward in the foyer, Hob's three hands in the Stampede Yard
+  steward: { name: 'Ring Steward', short: 'STEWARD', preset: 'psychic', dye: { hairColour: '#3c3a52', top: 'top.chase.11', bottom: 'bottom.chase.04' } },
+  bryn: { name: 'Farmhand Bryn', short: 'BRYN', preset: 'juvm', dye: { hairColour: '#7a4a28', top: 'top.chase.05', hat: 'hat.chase.05', bottom: 'bottom.chase.05' } },
+  tess: { name: 'Farmhand Tess', short: 'TESS', preset: 'juvf', dye: { hairColour: '#d6a24c', top: 'top.elaine.06', hat: 'hat.elaine.06', bottom: 'bottom.elaine.06' } },
+  ewart: { name: 'Head Hand Ewart', short: 'EWART', preset: 'chase', dye: { hairColour: '#4a3424', top: 'top.chase.15', hat: 'hat.chase.15', bottom: 'bottom.chase.15', bag: null }, rest: 'idle_fold' },
+  // S13: Wynn's mother on the jetty, and the Warden runner Tamsin sends to the Gullcliff rockfall
+  ashby: { name: 'Mrs. Ashby', short: 'ASHBY', preset: 'elaine', dye: { hairColour: '#b88a5a', top: 'top.elaine.14', bottom: 'bottom.elaine.14', bag: null } },
+  runner: { name: 'Warden Runner', short: 'WARDEN', preset: 'juvm', dye: { hairColour: '#2a2a2a', top: 'top.chase.16', hat: 'hat.chase.16', bottom: 'bottom.chase.16' } },
 };
 /** Greenwalker Ivy's id (12 §3.6) */
 export const IVY = { id: 'r01.green.ivy' };

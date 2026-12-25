@@ -39,6 +39,10 @@ export class FollowCam {
   /** a set shot: the lens at pos looking at target (a Pokemon in the pen, low to the ground) */
   frame(pos: Vector3, target: Vector3) { this.fixed = { pos: pos.clone(), look: target.clone() }; this.shot = { a: pos.clone(), b: target.clone(), k: 0 }; }
   private fixed: { pos: Vector3; look: Vector3 } | null = null;
+  /** the two a talk shot frames (the walker, then who they talk to), or null: no talk shot on */
+  get talkPair() { return this.shot && !this.fixed ? this.shot : null; }
+  /** where the lens looks now (the walker's head; mid-way between the two in a talk shot) */
+  get lookAt() { return this.look; }
 
   update(dt: number, px: number, py: number, pz: number, moveYaw: number | null) {
     this.idle += dt;
@@ -59,13 +63,13 @@ export class FollowCam {
       for (let i = 1; i <= n; i++) {
         const k = i / n, px = T.x + (x - T.x) * k, py = T.y + (y - T.y) * k, pz = T.z + (z - T.z) * k;
         // (and never more than a step past the walk's edge: the barrow's masonry stands on it)
-        if (M.heightAt(px, pz) > py - 0.5 || M.ceilCave(px, pz) < py + 0.6 || M.sdWalk(px, pz) > 0.5) { ok = (i - 1) / n; break; }
+        if (M.heightAt(px, pz) > py - 0.5 || M.ceilAt(px, pz) < py + 0.6 || M.sdWalk(px, pz) > 0.5) { ok = (i - 1) / n; break; }
       }
       if (ok < 1) {
         this.dist = Math.max(1.4, this.dist * ok);
         x = T.x - Math.sin(this.yaw) * cp * this.dist; y = T.y + sp * this.dist; z = T.z - Math.cos(this.yaw) * cp * this.dist;
       }
-      y = Math.max(Math.min(y, M.ceilCave(x, z) - 0.6), M.heightAt(x, z) + 0.5);
+      y = Math.max(Math.min(y, M.ceilAt(x, z) - 0.6), M.heightAt(x, z) + 0.5);
     } else {
       // the boom stays above the ground (and pulls in over a hill behind the walker)
       const g = M.heightAt(x, z) + 0.6;
@@ -86,7 +90,7 @@ export class FollowCam {
         const hy = a.y + 1.7;
         for (let i = 1; i <= 16; i++) {
           const t = i / 16, qx = a.x + (sx - a.x) * t, qy = hy + (sy - hy) * t, qz = a.z + (sz - a.z) * t;
-          if (M.heightAt(qx, qz) > qy - 0.45 || M.ceilCave(qx, qz) < qy + 0.5) { const t0 = Math.max(0.25, (i - 1) / 16); sx = a.x + (sx - a.x) * t0; sy = hy + (sy - hy) * t0; sz = a.z + (sz - a.z) * t0; break; }
+          if (M.heightAt(qx, qz) > qy - 0.45 || M.ceilAt(qx, qz) < qy + 0.5 || M.sdWalk(qx, qz) > 0.3) { const t0 = Math.max(0.25, (i - 1) / 16); sx = a.x + (sx - a.x) * t0; sy = hy + (sy - hy) * t0; sz = a.z + (sz - a.z) * t0; break; }
         }
       }
       x += (sx - x) * k; y += (Math.max(sy, M.heightAt(sx, sz) + 0.6) - y) * k; z += (sz - z) * k;

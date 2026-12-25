@@ -33,6 +33,8 @@ export interface SliceWorld {
   doors: Record<string, { x: number; z: number }>;
   /** the Stakehold's claim stake at the Old Ring */
   stakeAt(where: 'edge' | 'centre'): void;
+  /** Kingpost Bridge's bar off (S13) or on, and Juno's note on its post */
+  gateOpen(open: boolean): void;
   /** the buildings' instanced parts: index.ts lets only those near the walker cast shadows (the sun's box is 64 m across) */
   buildings: InstancedMesh[];
   /** the Mart's stall */
@@ -247,7 +249,10 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   }
 
   grottoRocks(props, place, R);
-  root.add(instanceProps(props, place, M.heightOver));
+  // rocks sit down into a slope (part 4 polish): on the lowest ground under their footprint, so none floats on the hills' rise
+  const foot = new Map<string, number>();
+  for (const p of place) if (p.name.startsWith('Rock_')) { const b = props.get(p.name)?.box; if (b) foot.set(p.x + '|' + p.z, (Math.max(b.max.x - b.min.x, b.max.z - b.min.z) * p.scale) / 2); }
+  root.add(instanceProps(props, place, (x, z) => { const r = foot.get(x + '|' + z); return r ? M.settleY(M.heightOver, x, z, r, 0.1) : M.heightOver(x, z); }));
   for (const q of far) { const g = instanceProps(props, q, M.heightOver); g.traverse((o) => { o.castShadow = false; }); root.add(g); }
   onProgress?.(0.6);
 
@@ -301,8 +306,14 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
   }
   // the jetty, Kingpost's covered bridge, the weir
   const jettyG = jetty(), weirG = weir();
-  root.add(jettyG, coveredBridge(), weirG);
-  M.addBox({ x: M.BRIDGE.x0 + 0.6, z: M.BRIDGE.z, hx: 0.6, hz: M.BRIDGE.hw + 1, rot: 0 });   // the bar across the bridge
+  const bridgeG = coveredBridge();
+  root.add(jettyG, bridgeG, weirG);
+  const barBox: M.Box = { x: M.BRIDGE.x0 + 0.6, z: M.BRIDGE.z, hx: 0.6, hz: M.BRIDGE.hw + 1, rot: 0 };
+  M.addBox(barBox);   // the bar across the bridge (off once S13 opens it)
+  // Juno's note on the bar's post (S13): pinned there once the bridge opens
+  const note = new Mesh(new PlaneGeometry(0.34, 0.44), (() => { const m = new MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: DoubleSide }); m.colorNode = mix(hex('#f3ecd8'), hex('#5a4a3a'), smoothstep(0.42, 0.5, mx_noise_float(vec3(positionWorld.mul(40))).abs()).mul(step(0.12, uv().y)).mul(step(uv().y, 0.85)).mul(0.5)); return m; })());
+  note.position.set(M.BRIDGE.x0 + 0.6 - 0.19, 1.15, M.BRIDGE.z - M.BRIDGE.hw - 0.3); note.rotation.y = -Math.PI / 2; note.visible = false; note.name = 'juno-note';
+  root.add(note);
   // the Old Ring's stones and the Ringbarrow's door (one draw: one stone), the grotto's dark, and the Stakehold's claim stake
   root.add(oldRing(R), grottoDark());
   // Brambleford's Mart: a counter under a striped awning (15 §4.2)
@@ -354,6 +365,12 @@ export async function buildWorld(onProgress?: (f: number) => void): Promise<Slic
     far: [{ o: mart, x: M.MART_STALL.x, z: M.MART_STALL.z }, { o: jettyG, x: (M.JETTY.x0 + M.JETTY.x1) / 2, z: M.JETTY.z0 }, { o: weirG, x: M.RIVER_X + M.RIVER_W / 2, z: -30 },
       { o: wheel, x: wheel.position.x, z: wheel.position.z }, { o: campG, x: -4, z: -16 }],
     tick(dt) { wheel.rotation.x -= dt * 0.6; stake.userData.t = (stake.userData.t ?? 0) + dt; const p = stake.getObjectByName('pennant'); if (p) p.rotation.y = Math.sin(stake.userData.t * 2.3) * 0.25; },
+    gateOpen(open) {
+      const bar = bridgeG.getObjectByName('kingpost-bar'); if (bar) bar.visible = !open;
+      note.visible = open;
+      const list = M.SOLIDS.over.b, i = list.indexOf(barBox);
+      if (open && i >= 0) list.splice(i, 1); else if (!open && i < 0) list.push(barBox);
+    },
     stakeAt(where) {
       // 'edge': hammered in by the north-west stone (04 S00); 'centre': moved onto the centre stone (S06's sighting)
       const a = -Math.PI * 0.75, x = where === 'centre' ? M.RING.x + 0.9 : M.RING.x + Math.sin(a) * (M.RING.r + 0.8), z = where === 'centre' ? M.RING.z + 0.4 : M.RING.z + Math.cos(a) * (M.RING.r + 0.8);
@@ -453,10 +470,13 @@ function coveredBridge() {
   for (let x = B.x0; x <= B.x1; x += 2.2) for (const s of [-1, 1]) { const p = new Mesh(new BoxGeometry(0.28, 3.2, 0.28), postM); p.position.set(x, 1.9, B.z + s * B.hw); g.add(p); }
   for (const x of [B.x0 + 4, B.x1 - 4, cx]) { const p = new Mesh(new CylinderGeometry(0.35, 0.4, 2.6, 10), postM); p.position.set(x, -0.9, B.z); g.add(p); }
   // the bar: a Warden-green beam across the west end, on two posts
-  const barM = new MeshStandardNodeMaterial({ roughness: 0.7, metalness: 0 }); barM.colorNode = hex('#3e5b3a');
-  const bar = new Mesh(new BoxGeometry(0.3, 0.3, W + 0.6), barM); bar.position.set(B.x0 + 0.6, 1.1, B.z); g.add(bar);
   for (const s of [-1, 1]) { const p = new Mesh(new BoxGeometry(0.35, 1.6, 0.35), postM); p.position.set(B.x0 + 0.6, 0.8, B.z + s * (B.hw + 0.3)); g.add(p); }
-  return mergeByMaterial(g);
+  mergeByMaterial(g);
+  // the bar stays a mesh of its own: S13 lifts it off (SliceWorld.gateOpen)
+  const barM = new MeshStandardNodeMaterial({ roughness: 0.7, metalness: 0 }); barM.colorNode = hex('#3e5b3a');
+  const bar = new Mesh(new BoxGeometry(0.3, 0.3, W + 0.6), barM); bar.position.set(B.x0 + 0.6, 1.1, B.z); bar.name = 'kingpost-bar'; bar.castShadow = true;
+  g.add(bar);
+  return g;
 }
 
 /** The Old Ring (SP1): twelve standing stones in four arcs, aisles to the quarters, a low centre stone; and the Ringbarrow's door

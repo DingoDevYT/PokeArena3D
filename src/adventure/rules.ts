@@ -129,22 +129,28 @@ export function throwBall(a: number, rnd: () => number = Math.random) {
 }
 
 // ---------------------------------------------------------------- the bag and money (15) ----------------------------------------------------------------
-export type ItemId = 'potion' | 'pokeball' | 'k_rubbing';
-export interface ItemDef { id: ItemId; name: string; pocket: 'medicine' | 'balls' | 'key'; price: number; heal?: number; glyph: string; desc: string }
+export type ItemId = 'potion' | 'pokeball' | 'premierball' | 'k_rubbing' | 'tm_bodyslam';
+export interface ItemDef { id: ItemId; name: string; pocket: 'medicine' | 'balls' | 'tm' | 'key'; price: number; heal?: number; glyph: string; desc: string; move?: string }
 export const ITEMS: Record<ItemId, ItemDef> = {
   potion: { id: 'potion', name: 'Potion', pocket: 'medicine', price: 300, heal: 200, glyph: 'ph-fill-heart', desc: 'A spray-type medicine. It restores 200 HP to one Pok\u00E9mon, in a fight or out of one.' },
   pokeball: { id: 'pokeball', name: 'Pok\u00E9 Ball', pocket: 'balls', price: 200, glyph: 'ph-target', desc: 'A ball for catching wild Pok\u00E9mon. Weaken one first, then throw: aim with the crosshair, or lock on.' },
+  // 15 §1.3, 10 §7: x1 like a Poke Ball, white with a red band; never sold, one free with every 10 balls bought at once (15 §4.4)
+  premierball: { id: 'premierball', name: 'Premier Ball', pocket: 'balls', price: 0, glyph: 'ph-target', desc: 'A rare ball made in honour of an event. It catches as well as a Pok\u00E9 Ball. The Mart adds one for every ten balls bought at once.' },
+  // G01's reward (05 §1.5, 11 §3: TM08, reusable): a party member that can learn Body Slam learns it from the Bag
+  tm_bodyslam: { id: 'tm_bodyslam', name: 'TM08 Body Slam', pocket: 'tm', price: 0, glyph: 'ph-disc', move: 'bodyslam', desc: 'Hob Garrow\u2019s mark-gift. Teaches Body Slam, a Normal dash that may paralyse. Reusable: teach it to as many as can learn it.' },
   // 04 S08: the key item from the ninth lintel (15 §1.10: key items never sell)
   k_rubbing: { id: 'k_rubbing', name: 'Blank Rubbing', pocket: 'key', price: 0, glyph: 'ph-scroll', desc: 'Charcoal on paper, from the ninth lintel in the Ringbarrow. The line was chiselled off long ago, and its far end had broken away before that.' },
 };
 /** 15 §4.1-§4.2: the Brambleford Mart at 0 badges, at the base prices (town k 1.00). Selling pays half the base, always */
 export const MART = { id: 'mart.t01', stock: ['pokeball', 'potion'] as ItemId[], k: 1 };
 export const buyPrice = (id: ItemId) => Math.round((ITEMS[id].price * MART.k) / 10) * 10;
+/** 15 §4.4: 10+ balls bought at once add 1 Premier Ball per 10 */
+export const premierBonus = (id: ItemId, n: number) => (ITEMS[id].pocket === 'balls' && ITEMS[id].price > 0 ? Math.floor(n / 10) : 0);
 export const sellPrice = (id: ItemId) => Math.floor(ITEMS[id].price / 2);
 /** 15 E13: a New Journey starts with 3,000 */
 export const START_MONEY = 3000;
 /** 15 §5.1's purse bases; a win pays base x the team's top level */
-export const PURSE = { kid: 16, local: 24, skilled: 36, veteran: 60, rival: 40, friend: 30 } as const;
+export const PURSE = { kid: 16, local: 24, skilled: 36, veteran: 60, rival: 40, friend: 30, keeper: 100 } as const;
 export type PayClass = keyof typeof PURSE;
 /** 15 §5.3 with 27 DB13: lose min(pct x money, LOSS[badges] x top party level), rounded down to 10s; pct 10% on Standard */
 export const LOSS = [8, 16, 24, 36, 48, 64, 80, 100, 120];
@@ -160,7 +166,8 @@ export interface TrainerDef {
   /** the CAST id (story.ts) of the one who stands for it */
   who: string;
   tier: 'easy' | 'normal';
-  team: [species: string, level: number][];
+  /** each member: species and level, and for a keeper its own moves, ability and nature (05 §1.4, §2.5) */
+  team: TeamRow[];
   /** 15 §5.1's class; null: no purse (the First Ring) */
   pay: PayClass | null;
   /** sight (12 §2.1): 14 m, +-18 deg; scan = [yawA, yawB, hold s] */
@@ -169,6 +176,7 @@ export interface TrainerDef {
   mayLose?: boolean;
   lines: { say: string; lose: string; lose2?: string; after: string };
 }
+export type TeamRow = [species: string, level: number, set?: { moves?: string[]; ability?: string; nature?: string }];
 const SIGHT = { r: 14, half: (18 * Math.PI) / 180 };
 /** at 0 badges every route class is easy (27 §3: -1 and 0 classes easy, +1 normal); the rival's first fight is easy too */
 export const TRAINERS: TrainerDef[] = [
@@ -212,8 +220,35 @@ export function tutMeowth(): PartyMon {
   set.hp = maxHp(set);
   return set;
 }
-/** the team a trainer sends out: the sets the sim gets, seeded per member so a rematch is the same team */
-export const teamOf = (t: TrainerDef) => t.team.map(([id, lv], k) => setFor(id, lv, k + 2));
+/** G01's three gym trainers (05 §2.4: CAPS 15, tops at -5, -4, -3, the others 1-2 below; easy, the door warden normal, 05 §2.6),
+ *  talk-to-start in the Stampede Yard's practice ring and pens. Ewart, the door warden, must be beaten before Hob (05 §1.1 step 6) */
+export const GYM_TRAINERS: TrainerDef[] = [
+  { id: 'g01.hand.bryn', cls: 'Farmhand', name: 'Bryn', who: 'bryn', tier: 'easy', team: [['doduo', 9], ['meowth', 10]], pay: 'skilled',
+    lines: { say: 'Made it over the track in one piece? Then you can take a battle in the ring. Hob\u2019s rules.', lose: 'Flattened. Like chaff under the flail.', after: 'Watch the dust, not the bulls. The dust comes first.' } },
+  { id: 'g01.hand.tess', cls: 'Farmhand', name: 'Tess', who: 'tess', tier: 'easy', team: [['eevee', 10], ['doduo', 11]], pay: 'skilled',
+    lines: { say: 'Practice ring\u2019s for practice. So practise losing to me.', lose: 'Fine. That was practice too.', after: 'Hob\u2019s bull stares the strength right out of a puncher. Swap out and the stare wears off.' } },
+  { id: 'g01.head.ewart', cls: 'Head Hand', name: 'Ewart', who: 'ewart', tier: 'normal', team: [['farfetchd', 11], ['meowth', 12]], pay: 'skilled',
+    lines: { say: 'Nobody sees Hob without seeing me first. Head Hand\u2019s privilege.', lose: 'Go on, then. The gate\u2019s yours. Mind the bull.', after: 'Hob\u2019s at the gate. He\u2019s been waiting since the barley came in.' } },
+];
+/** G01's keeper, Hob Garrow, at 0 badges (05 §2.5: Tauros 14 [Tail Whip, Work Up, Payback, Tackle] with Intimidate, Doduo 11 and
+ *  Meowth 12; the last four level-up moves at or below each level; Adamant where base Atk > SpA, 05 §1.4; slot 2 leads, the ace last;
+ *  normal tier, K5 / K6). 27 §2.3's keeper target on Standard is 45-65 % first try, prepared: at 05's levels the median persona won
+ *  100 % (lead 13 with two at 11 and a full bag: the real-time sim is not 27 §4's rating model), so the lever is level, as Juno's
+ *  and the Onix's were: Doduo 14, Meowth 15, Tauros 17 -> 58 % at a Lv 13 lead (26 % at 12, 86 % at 14; a Machop partner 92 %,
+ *  the Fighting counter paying off; 24 fights a cell, tools/adv-balance.mjs). The moves stay 05's 0-badge sets */
+export const KEEPER: TrainerDef = { id: 'g01.hob', cls: 'Keeper', name: 'Hob', who: 'hob', tier: 'normal', pay: 'keeper',
+  team: [['doduo', 14, { moves: ['growl', 'peck', 'quickattack', 'furyattack'], nature: 'Adamant' }], ['meowth', 15, { moves: ['growl', 'fakeout', 'scratch', 'payday'], nature: 'Adamant' }],
+    ['tauros', 17, { moves: ['tailwhip', 'workup', 'payback', 'tackle'], ability: 'Intimidate', nature: 'Adamant' }]],
+  lines: { say: 'Chaff before grain, walker. Let\u2019s see what\u2019s left of you when the flail\u2019s done.', lose: 'Ha! Sound grain. That\u2019s a keeper\u2019s mark you\u2019ve earned.', after: 'That\u2019s a keeper\u2019s mark. Wear it like you mean it.' } };
+/** the team a trainer sends out: the sets the sim gets, seeded per member so a rematch is the same team; a keeper's own moves (those the
+ *  sim allows), ability and nature over the default set */
+export const teamOf = (t: TrainerDef) => t.team.map(([id, lv, o], k) => {
+  const s = setFor(id, lv, k + 2);
+  if (o?.moves) { const legal = new Set<string>(legalMoves(DEX.species[id])), mv = o.moves.filter((m) => legal.has(m) && DEX.moves[m]); if (mv.length >= 2) s.moves = mv.slice(0, 4); }
+  if (o?.ability) s.ability = o.ability;
+  if (o?.nature) { s.nature = o.nature; s.hp = maxHp(s); }
+  return s;
+});
 export const purseOf = (t: TrainerDef) => (t.pay ? PURSE[t.pay] * Math.max(...t.team.map(([, lv]) => lv)) : 0);
 
 // ---------------------------------------------------------------- encounter tables (08 §4.1, day lists) ----------------------------------------------------------------

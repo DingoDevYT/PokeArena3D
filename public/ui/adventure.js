@@ -279,9 +279,69 @@ const ADV = (() => {
     ctx.restore();
   }
 
+  // ---------------------------------------------------------------- the badge award (05 §5) and the slice's end band (04 S14) ----------------------------------------------------------------
+  // After the keeper's fight: the gold shutter bands with the mark's name in the marquee, then a zaInfoCard over them (the mark drawn
+  // large, the keeper and type, the TM chip, the Lore line, the purse). A press closes it once it has settled (1.4 s).
+  const AW = { on: false, o: null, t0: 0, res: null };
+  function award(o) { return new Promise(res => { Object.assign(AW, { on: true, o, t0: now(), res }); sfx('confirm'); }); }
+  function closeAward() { if (!AW.on) return; AW.on = false; const r = AW.res; AW.res = null; sfx('confirm'); const g = game(); if (g) g.swallowTalk(); if (r) r(); }
+  function awardUpdate() { if ((now() - AW.t0) / 1000 > 1.4 && (okHit() || INPUT.hit('BACKK'))) closeAward(); }
+  // the Flail Mark: a gold disc, a darker rim, two crossed flail staves and their swingle on a link (drawn, no file)
+  function drawMark(cx, cy, r) {
+    ctx.save();
+    const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.1, cx, cy, r); g.addColorStop(0, '#fff3c2'); g.addColorStop(0.55, '#e7b94a'); g.addColorStop(1, '#a8741c');
+    ctx.beginPath(); for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2 + Math.PI / 8; ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); } ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+    ctx.lineWidth = r * 0.08; ctx.strokeStyle = '#7a5214'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.66, 0, 6.283); ctx.lineWidth = r * 0.05; ctx.strokeStyle = 'rgba(122,82,20,0.55)'; ctx.stroke();
+    ctx.lineCap = 'round'; ctx.strokeStyle = '#5a3a0e'; ctx.lineWidth = r * 0.13;
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.42, cy + r * 0.42); ctx.lineTo(cx + r * 0.12, cy - r * 0.12); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx + r * 0.2, cy - r * 0.2, r * 0.08, 0, 6.283); ctx.fillStyle = '#5a3a0e'; ctx.fill();
+    ctx.lineWidth = r * 0.17; ctx.beginPath(); ctx.moveTo(cx + r * 0.28, cy - r * 0.14); ctx.lineTo(cx + r * 0.46, cy + r * 0.34); ctx.stroke();
+    ctx.restore();
+  }
+  function drawAward() {
+    if (!AW.on) return;
+    const F = FR(), u = F.u, X = F.X, Y = F.Y, age = (now() - AW.t0) / 1000, o = AW.o, E = (d, dur) => (calm() ? c01((age - d) / 0.12) : ease((age - d) / dur));
+    ctx.save(); ctx.globalAlpha *= E(0, 0.3) * 0.62; ctx.fillStyle = '#010d22'; ctx.fillRect(0, 0, VW, VH); ctx.restore();
+    hot(0, 0, VW, VH, { click: () => { if (age > 1.4) closeAward(); } });
+    const H = 104 * u, band = age < 0.4 ? H * (ZA.eInOut ? ZA.eInOut(age / 0.4) : age / 0.4) : H;
+    const word = String(o.badge).toUpperCase();
+    if (K('zaShutter')) zaShutter(band, word, word, age, typeof ZA_GOLD3 !== 'undefined' ? ZA_GOLD3 : undefined, 60);
+    const ca = E(0.6, 0.35);
+    if (ca <= 0) return;
+    ctx.save(); ctx.globalAlpha *= ca; if (!calm()) ctx.translate(0, (1 - ca) * 24 * u);
+    const cw = 760 * u, chh = 380 * u, cx = VW / 2 - cw / 2, cy = Y(262);
+    const body = (bx, by, bw, bh) => {
+      const r = 96 * u, mx = bx + 40 * u + r, my = by + bh / 2 - 6 * u;
+      ctx.save(); ctx.globalAlpha *= 0.35; ctx.beginPath(); ctx.arc(mx, my, r * 1.22, 0, 6.283); ctx.fillStyle = '#ffd86a'; ctx.filter = 'blur(' + Math.round(18 * u) + 'px)'; ctx.fill(); ctx.restore();
+      drawMark(mx, my, r * (calm() ? 1 : 0.9 + 0.1 * ease((age - 0.6) / 0.4)));
+      const tx = bx + 40 * u + r * 2 + 44 * u;
+      ctx.save(); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.letterSpacing = '0px';
+      ctx.font = fB(19 * u); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText(pk(`KEEPER ${String(o.keeper).toUpperCase()}`), tx, by + 44 * u);
+      if (K('zaTypeBadge')) zaTypeBadge(o.type, tx + 13 * u, by + 84 * u, 26 * u);
+      ctx.font = fB(22 * u); ctx.fillStyle = '#fff'; ctx.fillText(pk(o.type + ' type'), tx + 34 * u, by + 85 * u);
+      const rows = [['ph-disc', o.tm], ['ph-sparkle', o.lore]];
+      rows.forEach(([gl, s], k) => { const y = by + 140 * u + k * 46 * u; glyph(gl, tx + 12 * u, y, 24 * u, ZA.mint || '#1ce1b6'); ctx.font = fBR(23 * u); ctx.fillStyle = '#fff'; ctx.fillText(pk(s), tx + 36 * u, y + u); });
+      ctx.restore();
+    };
+    if (K('zaInfoCard')) zaInfoCard(cx, cy, cw, chh, { glyph: 'ph-medal', title: o.badge, chip: o.gym, over3d: true, cols: [['MARKS', `${o.count} / 8`], ['TM', o.tm.replace(/^TM\d+\s*/, '')], ['PURSE', '+' + num(o.purse)]], body }, u);
+    else { rr(cx, cy, cw, chh, 14 * u); ctx.fillStyle = ZA.card3D || 'rgba(1,22,51,0.85)'; ctx.fill(); body(cx, cy + 50 * u, cw, chh - 120 * u); }
+    ctx.restore();
+    if (age > 1.4 && K('zaPrompts') && !touch()) zaPrompts([[[INPUT.usingPad ? 'xbox_a' : 'key_enter'], 'Continue']], K('zaSlotR') ? zaSlotR(zaEdges()) : X(1318), Y(830), u);
+  }
+  // S14: the slice's end, a gold band for 3.4 s
+  const SPL = { s: '', sub: '', t0: -1e9 };
+  function drawSplash() {
+    const age = (now() - SPL.t0) / 1000; if (!SPL.s || age > 3.6) return;
+    const u = FR().u, H = 104 * u, k = age < 0.4 ? age / 0.4 : age < 3.0 ? 1 : 1 - (age - 3.0) / 0.6, band = H * (ZA.eInOut ? ZA.eInOut(c01(k)) : c01(k));
+    if (band > 0.5 && K('zaShutter')) zaShutter(band, SPL.s.toUpperCase(), SPL.sub.toUpperCase(), age, typeof ZA_GOLD3 !== 'undefined' ? ZA_GOLD3 : undefined, 60);
+  }
+
   // ---------------------------------------------------------------- the UI the story calls ----------------------------------------------------------------
   const UI = {
-    get open() { return !!D.cur || PZ.on || BG.on || SH.on || (typeof ZKB !== 'undefined' && !!ZKB); },
+    get open() { return !!D.cur || PZ.on || BG.on || SH.on || AW.on || (typeof ZKB !== 'undefined' && !!ZKB); },
+    award(o) { return award(o); },
+    splash(s, sub) { SPL.s = s; SPL.sub = sub || ''; SPL.t0 = now(); sfx('confirm'); },
     say(who, text) { return openBox({ who, text }); },
     ask(who, text, choices, o = {}) { return openBox({ who, text, choices, card: o.card, cancel: o.cancel }); },
     name(title, value) {
@@ -339,7 +399,7 @@ const ADV = (() => {
       const lead = h.party[0];
       zaInfoCard(X(760), Y(120), 600 * u, 408 * u, {
         glyph: 'ph-identification-card', title: gm.name, chip: h.place || 'Cirra', over3d: true,
-        cols: [['PARTY', h.party.length + ' / 6'], ['MONEY', num(h.money)], ['STEPS', num(gm.steps)], ['RING WORDS', gm.ringWords() ? gm.ringWords() + ' of 9' : '\u2014']],
+        cols: [['PARTY', h.party.length + ' / 6'], ['MONEY', num(h.money)], ['MARKS', (h.badges || 0) + ' / 8'], ['RING WORDS', gm.ringWords() ? gm.ringWords() + ' of 9' : '\u2014']],
         body: (bx, by, bw, bh) => {
           ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.letterSpacing = '0px';
           if (lead) {
@@ -379,12 +439,13 @@ const ADV = (() => {
   function bagMsg(s, ok) { BG.msg = s; BG.msgT = now(); BG.ok = !!ok; }
   function bagItems() {
     const g = game(), list = g ? g.bagList() : [];
-    return list.map(it => ({ label: it.name, value: it.pocket === 'key' ? '' : '\u00D7' + it.count, open: it.pocket === 'medicine', desc: it.pocket === 'balls' ? 'Thrown in wild fights, from the trainer\u2019s hand.' : it.pocket === 'key' ? 'A key item. It stays in your bag.' : 'Use it on a Pok\u00E9mon in your party.', item: it, act: () => useFromBag(it) }));
+    return list.map(it => ({ label: it.name, value: it.pocket === 'key' || it.pocket === 'tm' ? '' : '\u00D7' + it.count, open: it.pocket === 'medicine' || it.pocket === 'tm', desc: it.pocket === 'balls' ? 'Thrown in wild fights, from the trainer\u2019s hand.' : it.pocket === 'key' ? 'A key item. It stays in your bag.' : it.pocket === 'tm' ? 'Teach its move to a party member that can learn it. It isn\u2019t used up.' : 'Use it on a Pok\u00E9mon in your party.', item: it, act: () => useFromBag(it) }));
   }
   function useFromBag(it) {
     const g = game(); if (!g) return;
     if (it.pocket === 'key') { bagMsg('A key item: its story isn\u2019t finished yet.', true); sfx('cycle'); return; }
     if (it.pocket === 'balls') { bagMsg(`Throw it in a wild fight: ${touch() ? 'the Ball button' : INPUT.usingPad ? 'LT' : 'R'}.`); sfx('deny'); return; }
+    if (it.pocket === 'tm') { if (!g.party.length) { bagMsg('You have no Pok\u00E9mon to teach.'); sfx('deny'); return; } let best = 0; g.party.forEach((m, k) => { if (!g.itemPreview(it.id, best).ok && g.itemPreview(it.id, k).ok) best = k; }); BG.pick = { item: it, st: { sel: best } }; sfx('confirm'); return; }
     if (!g.party.length) { bagMsg('You have no Pok\u00E9mon to use it on.'); sfx('deny'); return; }
     // the member it suits best: the conscious one with the lowest HP fraction it would heal
     let best = 0, bf = 2; const party = g.hud().party;
@@ -395,7 +456,7 @@ const ADV = (() => {
   function pickItems() {
     const g = game(), it = BG.pick && BG.pick.item; if (!g || !it) return [];
     const h = g.hud();
-    return h.party.map((m, k) => { const v = g.itemPreview(it.id, k); return { label: `${m.name}  Lv ${m.level}`, value: v.text, kind: v.ok ? undefined : 'dim', act: () => {
+    return h.party.map((m, k) => { const v = g.itemPreview(it.id, k); return { label: `${m.name}  Lv ${m.level}`, value: v.text, kind: v.ok ? undefined : 'dim', act: it.pocket === 'tm' ? () => { if (!v.ok) { bagMsg(v.text === 'Knows it' ? 'It already knows that move.' : 'It can\u2019t learn that move.'); sfx('deny'); return; } BG.on = false; BG.pick = null; g.teachTM(it.id, k); } : () => {
       const r = g.useItem(it.id, k);
       bagMsg(r.text, r.ok); sfx(r.ok ? 'confirm' : 'deny');
       if (r.ok && g.count(it.id) <= 0) BG.pick = null;
@@ -441,7 +502,7 @@ const ADV = (() => {
           } }, u);
       } else {
         const it = cur.item;
-        zaInfoCard(X(760), Y(120), 600 * u, 360 * u, { glyph: it.glyph, title: it.name, chip: it.pocket === 'balls' ? 'BALLS' : it.pocket === 'key' ? 'KEY ITEM' : 'MEDICINE', over3d: true, cols: [['IN BAG', it.count], ['PRICE', it.price ? num(it.price) : '\u2014']],
+        zaInfoCard(X(760), Y(120), 600 * u, 360 * u, { glyph: it.glyph, title: it.name, chip: it.pocket === 'balls' ? 'BALLS' : it.pocket === 'key' ? 'KEY ITEM' : it.pocket === 'tm' ? 'TM' : 'MEDICINE', over3d: true, cols: [['IN BAG', it.pocket === 'tm' ? 'Reusable' : it.count], ['PRICE', it.price ? num(it.price) : '\u2014']],
           body: (bx, by, bw) => {
             ctx.save(); ctx.font = fBR(22 * u); ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
             const lines = wrap(it.desc, bw - 56 * u, fBR(22 * u)).flat();
@@ -486,7 +547,8 @@ const ADV = (() => {
     if (!SH.tab) {
       if (total > g.money) { shopMsg('Not enough money.'); sfx('deny'); return; }
       if (!g.buy(it.id, n)) { shopMsg(it.count + n > 999 ? 'Your bag can\u2019t hold any more.' : 'Not enough money.'); sfx('deny'); return; }
-      shopMsg(`Bought ${n} ${plural(it.name, n)} for ${num(total)}.`, true);
+      const pb = g.lastBonus || 0;
+      shopMsg(`Bought ${n} ${plural(it.name, n)} for ${num(total)}.${pb ? ` And ${pb > 1 ? pb + ' Premier Balls' : 'a Premier Ball'}, on the house!` : ''}`, true);
     } else {
       if (!g.sell(it.id, n)) { shopMsg('You don\u2019t have that many.'); sfx('deny'); return; }
       shopMsg(`Sold ${n} ${plural(it.name, n)} for ${num(total)}.`, true);
@@ -557,7 +619,7 @@ const ADV = (() => {
     }
     const ma = 1 - c01((now() - SH.msgT) / 1000 - 2.2);
     if (SH.msg && ma > 0 && K('zaMsgLine')) zaMsgLine(pk(SH.msg), VW / 2, C ? VH - 60 : Y(694), u, ma, SH.ok);
-    if (K('zaDesc') && !C) zaDesc(SH.tab ? 'Anything sells for half what it cost new. Key items never sell.' : 'Left and right set how many. Poké Balls and Potions at Warden-store prices.', VW / 2, Y(754), X(96), X(1440), u, E(0.16, 0.2), E(0.16, 0.3));
+    if (K('zaDesc') && !C) zaDesc(SH.tab ? 'Anything sells for half what it cost new. Key items never sell.' : 'Left and right set how many. Buy ten balls at once and a Premier Ball comes free.', VW / 2, Y(754), X(96), X(1440), u, E(0.16, 0.2), E(0.16, 0.3));
     ZA.descNow = '';
     const pad = INPUT.usingPad;
     if (K('zaPrompts') && !touch()) zaPrompts([[[pad ? 'xbox_dpad' : 'key_a', ...(pad ? [] : ['key_d'])], 'Amount'], [[pad ? 'xbox_lb' : 'key_q', pad ? 'xbox_rb' : 'key_e'], 'Buy \u00B7 Sell'], [[pad ? 'xbox_a' : 'key_enter'], SH.tab ? 'Sell' : 'Buy']], K('zaSlotR') ? zaSlotR(zaEdges()) : X(1318), Y(830), u);
@@ -670,7 +732,8 @@ const ADV = (() => {
         return;
       }
       if (!g) return;
-      if (SH.on) shopUpdate(dt);
+      if (AW.on) awardUpdate(dt);
+      else if (SH.on) shopUpdate(dt);
       else if (BG.on) bagUpdate(dt);
       else if (PZ.on) pauseUpdate(dt);
       else if (D.cur) boxUpdate(dt);
@@ -683,12 +746,14 @@ const ADV = (() => {
       const g = game();
       if (g) g.draw();
       if (this.mode === 'title' || !g) { drawTitle(); drawFade(); return; }
-      const h = g.hud(), hudA = D.cur || PZ.on || BG.on || SH.on ? 0 : 1;
+      const h = g.hud(), hudA = D.cur || PZ.on || BG.on || SH.on || AW.on ? 0 : 1;
       this._hudA = (this._hudA ?? 1) + (hudA - (this._hudA ?? 1)) * 0.2;
       drawEmotes(h.emotes);
-      drawHud(Object.assign({}, h, { prompt: D.cur || PZ.on || BG.on || SH.on || h.busy ? null : h.prompt }), this._hudA);
+      drawHud(Object.assign({}, h, { prompt: D.cur || PZ.on || BG.on || SH.on || AW.on || h.busy ? null : h.prompt }), this._hudA);
       drawBanner();
       drawBox();
+      drawSplash();
+      drawAward();
       drawToast();
       if (PZ.on) drawPause();
       if (BG.on) drawBag();
@@ -697,7 +762,7 @@ const ADV = (() => {
     },
     // touch.js: the 3D adventure says when the thumbs may steer (the stick) and when the menu button shows
     three: true,
-    touchPlay() { const g = game(); return this.mode === 'world' && !!g && g.ready && !PZ.on && !BG.on && !SH.on && !D.cur; },
+    touchPlay() { const g = game(); return this.mode === 'world' && !!g && g.ready && !PZ.on && !BG.on && !SH.on && !AW.on && !D.cur; },
     touchStick() { const g = game(); return this.touchPlay() && !g.busy; },
   };
 
@@ -797,14 +862,19 @@ const ADV = (() => {
     const rig = () => { const g = game(); return g ? g.ballThrow : null; };
     // the bag in the fight (15 §2): a Potion on your active Pokemon (C, D-pad left, the Bag button on touch): the trainer throws it,
     // it lands 0.75 s later; one shared 6 s cooldown; 2 + the foe's team size uses a fight. Balls apart (10: R / LT / the Ball button)
-    const BI = { cd: 0, uses: 0, pend: -1, cap: 2 + Math.min(6, meta.foeTeam || 1), msg: '', msgT: -1e9, ok: false, prevR: false, tapBall: false, tapBag: false, gotT: -1, picked: 0 };
+    const BI = { cd: 0, uses: 0, pend: -1, cap: 2 + Math.min(6, meta.foeTeam || 1), msg: '', msgT: -1e9, ok: false, prevR: false, tapBall: false, tapBag: false, gotT: -1, picked: 0, kind: 'pokeball', holdT: 0, cycled: false };
+    // the loaded ball (10 §2: the wheel while holding R, the D-pad left / right while holding LT): Poke Balls, or the Mart's free Premier Balls
+    const KINDS = ['pokeball', 'premierball'], KIND_NAME = { pokeball: 'Pok\u00E9 Ball', premierball: 'Premier Ball' };
+    const haveKinds = () => { const g = game(); return g ? KINDS.filter(k => g.count(k) > 0) : []; };
+    const loaded = () => { const have = haveKinds(); if (!have.includes(BI.kind) && have.length) BI.kind = have[0]; return BI.kind; };
+    const cycleBall = d => { const have = haveKinds(); if (have.length < 2) return; const i = have.indexOf(loaded()); BI.kind = have[(i + d + have.length) % have.length]; sfx('move'); say(KIND_NAME[BI.kind] + ' loaded', true); };
     const say = (s, ok) => { BI.msg = s; BI.msgT = now(); BI.ok = !!ok; };
     const log = (s, gl) => { try { if (typeof zaLogPush === 'function') zaLogPush('sys', s, null, gl || 'ph-target'); } catch {} };
     const finish = r => {
       if (finished) return; finished = true;
       const g = game(), R = rig();
       // misses on the field come back (10 §3.4), and a Potion still in the air is handed back
-      if (R) { const n = R.end(B); if (n && g) { g.give('pokeball', n); BI.picked = n; } }
+      if (R) { const n = R.end(B) || {}; if (g) for (const k of Object.keys(n)) if (n[k]) { g.give(k, n[k]); BI.picked += n[k]; } }
       if (BI.pend >= 0 && g) g.give('potion', 1);
       if (B) B.paused = false;
       AdventureScene.mode = 'world';
@@ -826,15 +896,23 @@ const ADV = (() => {
     // ---- aimed throws (docs/adventure/10; UD-09)
     function throwTick(dt) {
       const g = game(), R = rig(); if (!g || !R) return;
-      const down = !!KEYS.KeyR || (INPUT.held('LT') && !INPUT.held('RT')), press = (down && !BI.prevR) || BI.tapBall;
+      const down = !!KEYS.KeyR || (INPUT.held('LT') && !INPUT.held('RT'));
+      // a tap throws on release (10 §2); while R or LT is held the wheel or the D-pad cycles the loaded ball instead
+      if (down && !BI.prevR) { BI.holdT = 0; BI.cycled = false; }
+      if (down) {
+        BI.holdT += dt;
+        if (KEYS.KeyR && MOUSE.wheel) { cycleBall(Math.sign(MOUSE.wheel)); MOUSE.wheel = 0; BI.cycled = true; }
+        if (INPUT.held('LT')) { if (padHit(14)) { cycleBall(-1); BI.cycled = true; } if (padHit(15)) { cycleBall(1); BI.cycled = true; } }
+      }
+      const press = (!down && BI.prevR && !BI.cycled) || BI.tapBall;
       BI.prevR = down; BI.tapBall = false;
       BI.ballCd = Math.max(0, (BI.ballCd || 0) - (B.paused ? 0 : dt));
       if (press && meta.canCatch && live() && BI.gotT < 0 && BI.ballCd <= 0) {
         const me = mine(), m = me && me.team[me.cur];
         if (R.busy) {}
-        else if (g.count('pokeball') <= 0) { say('No Pok\u00E9 Balls left.'); sfx('deny'); }
+        else if (!haveKinds().length) { say('No balls left.'); sfx('deny'); }
         else if (!m || m.fainted) { say('Your Pok\u00E9mon is down.'); sfx('deny'); }
-        else if (R.begin(B, assist())) { g.take('pokeball'); BI.ballCd = 1.2; sfx('confirm'); log(`${g.name} threw a Pok\u00E9 Ball!`); }
+        else { const k = loaded(); if (R.begin(B, assist(), k)) { g.take(k); BI.ballCd = 1.2; sfx('confirm'); log(`${g.name} threw a ${KIND_NAME[k]}!`); } }
       }
       const ev = R.update(dt, B);
       if (ev === 'miss') { say('Missed! It\u2019ll be back in your bag after the fight.'); }
@@ -882,8 +960,8 @@ const ADV = (() => {
       const u = FR().u, T = touch(), pad = INPUT.usingPad, R = rig();
       const chips = [];
       if (meta.canCatch) {
-        const p = meta.catchChance ? meta.catchChance() : 0, n = g.count('pokeball');
-        chips.push({ gl: pad ? 'xbox_lt' : 'key_r', s: n ? `Pok\u00E9 Ball \u00D7${n} \u00B7 ${Math.round(p * 100)}%` : 'No Pok\u00E9 Balls', dim: !n || (R && R.busy) });
+        const p = meta.catchChance ? meta.catchChance() : 0, k = loaded(), n = g.count(k), more = haveKinds().length > 1;
+        chips.push({ gl: pad ? 'xbox_lt' : 'key_r', s: n ? `${KIND_NAME[k]} \u00D7${n} \u00B7 ${Math.round(p * 100)}%${more ? (pad ? '  \u00B7 LT+\u2190\u2192' : '  \u00B7 R+wheel') : ''}` : 'No balls', dim: !n || (R && R.busy) });
       }
       const np = g.count('potion');
       chips.push({ gl: pad ? 'xbox_dpad' : 'key_c', s: BI.cd > 0 ? `Potion \u00B7 ${BI.cd.toFixed(1)} s` : `Potion \u00D7${np}`, dim: !np || BI.cd > 0 || BI.uses >= BI.cap });
@@ -895,7 +973,7 @@ const ADV = (() => {
           ctx.save(); ctx.globalAlpha *= c.dim ? 0.55 : 0.92;
           ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.283); ctx.fillStyle = 'rgba(6,32,80,0.62)'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = k === 'ball' ? '#e8463c' : '#7dff8a'; ctx.stroke();
           if (k === 'ball') miniBall(cx, cy - 4, 11); else glyph('ph-fill-heart', cx, cy - 4, 22, '#fff');
-          ctx.font = fB(10); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(k === 'ball' ? '\u00D7' + g.count('pokeball') : '\u00D7' + np, cx, cy + 15);
+          ctx.font = fB(10); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(k === 'ball' ? '\u00D7' + g.count(loaded()) : '\u00D7' + np, cx, cy + 15);
           ctx.restore();
           hot(cx - r, cy - r, 2 * r, 2 * r, { click: () => { if (k === 'ball') BI.tapBall = true; else BI.tapBag = true; } });
         });

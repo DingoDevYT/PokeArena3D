@@ -7,6 +7,8 @@ import type { Slot } from './types';
    - body through clothes: a drawn body point with a worn garment's outside surface just inside it (the garment passes
      under the skin there), deeper than 2 mm;
    - holes: a hidden body triangle that a camera could see (the garment that hid it moved away: you'd see into the body);
+     holesOpen counts those of them with no garment surface facing that camera just behind (within 3 cm): where the
+     builder hid skin it couldn't pull in under a garment (a hand in a tight glove), the glove shows there, not a hole;
    - layers: a point of an inner garment with the outer one's outside surface just inside it, deeper than 2 mm.
    Each counts only where a camera round the trainer sees it: from 10 deg below to 60 deg above, every 30 deg round (the
    turntable and the battle cameras); a crotch seen only from straight below, or a fold inside the pelvis, doesn't.
@@ -97,8 +99,19 @@ function seen(all: RayMesh, p: number[], n: number[]) {
   for (const d of CAMS) { if (n[0] * d[0] + n[1] * d[1] + n[2] * d[2] < 0.15) continue; if (!all.cast([p[0] + d[0] * 1e-3, p[1] + d[1] * 1e-3, p[2] + d[2] * 1e-3], d, 0, 4)) return true; }
   return false;
 }
+/** seen by a camera that, looking through the point, meets no garment surface facing it within 3 cm behind it */
+function seenOpen(all: RayMesh, cloth: RayMesh | null, p: number[], n: number[]) {
+  for (const d of CAMS) {
+    if (n[0] * d[0] + n[1] * d[1] + n[2] * d[2] < 0.15) continue;
+    if (all.cast([p[0] + d[0] * 1e-3, p[1] + d[1] * 1e-3, p[2] + d[2] * 1e-3], d, 0, 4)) continue;
+    const h = cloth?.cast(p, [-d[0], -d[1], -d[2]], 0, 0.03);
+    if (!h || !h.front) return true;
+  }
+  return false;
+}
 
-export interface Check { bodyOut: number; bodyOutMax: number; holes: number; layerOut: number; layerOutMax: number; where: string[] }
+/** where: the first few findings in words; pts: every body point through a garment (world metres) */
+export interface Check { bodyOut: number; bodyOutMax: number; holes: number; holesOpen: number; layerOut: number; layerOutMax: number; where: string[]; pts: number[][] }
 
 /** Check a posed trainer. Depths in metres. */
 export function check(av: AvatarBody, minDepth = 0.002): Check {
@@ -107,11 +120,12 @@ export function check(av: AvatarBody, minDepth = 0.002): Check {
   for (const s of ['body', 'top', 'bottom', 'shoes', 'hair', 'bag', 'hat', 'face'] as Slot[]) posed.set(s, av.meshesOf(s).map(skin));
   const ray = new Map<Slot, RayMesh>();
   for (const [s, ps] of posed) if (ps.length) ray.set(s, new RayMesh(trisOf(ps)));
-  const out: Check = { bodyOut: 0, bodyOutMax: 0, holes: 0, layerOut: 0, layerOutMax: 0, where: [] };
+  const out: Check = { bodyOut: 0, bodyOutMax: 0, holes: 0, holesOpen: 0, layerOut: 0, layerOutMax: 0, where: [], pts: [] };
   // everything drawn (the face too: it hides the neck's top)
   const all = new RayMesh(trisOf([...posed.values()].flat()));
   const body = posed.get('body')?.[0];
   const garments = (['top', 'bottom', 'shoes'] as Slot[]).filter((s) => ray.has(s));
+  const cloth = garments.length ? new RayMesh(trisOf(garments.flatMap((g) => posed.get(g)!))) : null;
   if (body) {
     // body through clothes: a drawn body point with a garment's outside face just behind it
     const drawn = new Uint8Array(body.pos.length / 3);
@@ -121,7 +135,7 @@ export function check(av: AvatarBody, minDepth = 0.002): Check {
       const o = [body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]], d = [-body.nor[i * 3], -body.nor[i * 3 + 1], -body.nor[i * 3 + 2]];
       for (const g of garments) {
         const h = ray.get(g)!.cast(o, d, 1e-5, 0.012);
-        if (h && h.front && h.t > minDepth && seen(all, o, [-d[0], -d[1], -d[2]])) { out.bodyOut++; out.bodyOutMax = Math.max(out.bodyOutMax, h.t); if (out.where.length < 6) out.where.push(`body through ${g} at ${o.map((x) => x.toFixed(3)).join(',')}`); break; }
+        if (h && h.front && h.t > minDepth && seen(all, o, [-d[0], -d[1], -d[2]])) { out.bodyOut++; out.bodyOutMax = Math.max(out.bodyOutMax, h.t); out.pts.push(o); if (out.where.length < 6) out.where.push(`body through ${g} at ${o.map((x) => x.toFixed(3)).join(',')}`); break; }
       }
     }
     // holes: a hidden body triangle with nothing in front of it
@@ -137,7 +151,8 @@ export function check(av: AvatarBody, minDepth = 0.002): Check {
         const o = [0, 1, 2].map((k) => (P[0][k] + P[1][k] + P[2][k]) / 3);
         const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]], e2 = [P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2]];
         const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], l = Math.hypot(...n) || 1;
-        if (seen(all, o, n.map((x) => x / l))) { out.holes++; if (out.where.length < 6) out.where.push(`hole at ${o.map((x) => x.toFixed(3)).join(',')}`); }
+        const nn = n.map((x) => x / l);
+        if (seen(all, o, nn)) { out.holes++; if (seenOpen(all, cloth, o, nn)) out.holesOpen++; if (out.where.length < 6) out.where.push(`hole at ${o.map((x) => x.toFixed(3)).join(',')}`); }
       }
     }
   }

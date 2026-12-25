@@ -1,9 +1,9 @@
-import { AmbientLight, CircleGeometry, Color, DirectionalLight, HemisphereLight, Mesh, ShadowNodeMaterial, Vector3, type Light, type PerspectiveCamera, type Scene } from 'three/webgpu';
+import { AmbientLight, CircleGeometry, Color, DirectionalLight, HemisphereLight, Mesh, ShadowNodeMaterial, Vector3, type AnimationClip, type Light, type PerspectiveCamera, type Scene } from 'three/webgpu';
 import { color, mix, screenUV } from 'three/tsl';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Renderer, View } from '../engine/renderer';
 import { AvatarBody } from './assemble';
-import { avatarGPU, loadAvatarIndex, partById, thumbURL } from './index';
+import { avatarGPU, loadAvatarClips, loadAvatarIndex, partById, thumbURL } from './index';
 import { NATURAL_HAIR, lookKey, lookParts, playerKit, randomLook, resolveLook, tryPick } from './look';
 import { POSE_NAMES, TEST_POSES, type TestPose } from './pose';
 import { check } from './qa';
@@ -413,7 +413,9 @@ export async function avatarLab(c: LabCtx): Promise<(dt: number) => void> {
   /** three views of one look: front, side, back */
   const threeUp = async (L: Look) => { await row([L, L, L], 0.78, [0, 90, 180]); place('full', 0, 1.9, 0.04, false); };
   /** a contact sheet of looks: rows of cells, each framed on a slot */
-  const sheetLooks = async (nm: string, rowsIn: { title: string; items: { look: Look; label: string; prefer?: Slot; pose?: TestPose; turn?: number }[]; frame: Frame; turn?: number; wide?: number }[], cols = 8, cw = 180, ch = 230) => {
+  /** items: a look in a test pose, or `t` seconds into a clip (clip); mark: the body points qa.ts finds through a garment
+   *  are ringed in red and counted in the label */
+  const sheetLooks = async (nm: string, rowsIn: { title: string; items: { look: Look; label: string; prefer?: Slot; pose?: TestPose; turn?: number; clip?: string; t?: number }[]; frame: Frame; turn?: number; wide?: number; mark?: boolean }[], cols = 8, cw = 180, ch = 230) => {
     const pad = 16, titleH = 34, Wd = pad * 2 + cols * cw;
     const Hh = pad + rowsIn.reduce((s, r) => s + titleH + Math.ceil(r.items.length / cols) * ch + 8, 0) + pad;
     const out = document.createElement('canvas'); out.width = Wd; out.height = Hh;
@@ -428,19 +430,31 @@ export async function avatarLab(c: LabCtx): Promise<(dt: number) => void> {
       for (let i = 0; i < r.items.length; i++) {
         const it = r.items[i];
         await av.setLook(it.look, it.prefer);
-        av.setPose(it.pose ?? 'relaxed');
+        const clip = it.clip ? (await clipsOf()).find((c) => c.name === it.clip) : undefined;
         av.root.position.set(0, 0, 0); av.root.rotation.y = (((it.turn ?? r.turn ?? 0) as number) * Math.PI) / 180;
+        if (clip) av.sampleClip(clip, it.t ?? 0); else av.setPose(it.pose ?? 'relaxed');
         place(r.frame, 0, r.wide ?? 1, 0, false);
         await R.renderer.compileAsync(scene, camera);
         tick(0); render(); await sleep(16); tick(0); render();
         const cx = pad + (i % cols) * cw, cy = y + Math.floor(i / cols) * ch;
-        const sh = canvas.height, sw = sh * (cw / (ch - 30));
+        const sh = canvas.height, sw = sh * (cw / (ch - 30)), sx0 = (canvas.width - sw) / 2;
         x.save(); roundRect(x, cx + 3, cy + 3, cw - 6, ch - 6, 10); x.clip();
-        x.drawImage(canvas, (canvas.width - sw) / 2, 0, sw, sh, cx + 3, cy + 3, cw - 6, ch - 36);
+        x.drawImage(canvas, sx0, 0, sw, sh, cx + 3, cy + 3, cw - 6, ch - 36);
+        let label = it.label;
+        if (r.mark) {
+          const pts = check(av).pts, v = new Vector3();
+          x.strokeStyle = '#ff2050'; x.lineWidth = 1.5;
+          for (const p of pts) {
+            v.set(p[0], p[1], p[2]).project(camera);
+            const px = ((v.x + 1) / 2) * canvas.width, py = ((1 - v.y) / 2) * canvas.height;
+            x.beginPath(); x.arc(cx + 3 + ((px - sx0) * (cw - 6)) / sw, cy + 3 + (py * (ch - 36)) / sh, 3, 0, Math.PI * 2); x.stroke();
+          }
+          label = `${pts.length ? `${pts.length} pts` : 'clean'} · ${label}`;
+        }
         x.fillStyle = 'rgba(255,255,255,0.88)'; x.fillRect(cx + 3, cy + ch - 33, cw - 6, 30);
         x.restore();
         x.fillStyle = Z.ink; x.font = "13px LabBody, 'Segoe UI', sans-serif"; x.textAlign = 'center';
-        x.fillText(it.label, cx + cw / 2, cy + ch - 18, cw - 12); x.textAlign = 'left';
+        x.fillText(label, cx + cw / 2, cy + ch - 18, cw - 12); x.textAlign = 'left';
         progress = `${nm}: ${r.title} ${i + 1}/${r.items.length}`;
       }
       y += Math.ceil(r.items.length / cols) * ch + 8;
@@ -475,28 +489,40 @@ export async function avatarLab(c: LabCtx): Promise<(dt: number) => void> {
   };
   const pipelines = () => (R.renderer as unknown as { _pipelines?: { caches?: Map<unknown, unknown> } })._pipelines?.caches?.size ?? -1;
 
-  /** Phase 1 sweep: n random looks, each at rest and in the six test poses, checked on the CPU (qa.ts) */
-  const sweep = async (n = 200, seed0 = 1, save = true) => {
-    const rows: { seed: number; pose: string; bodyOut: number; bodyOutMm: number; holes: number; layerOut: number; layerOutMm: number; where: string[] }[] = [];
-    const poses: TestPose[] = ['relaxed', ...TEST_POSES];
+  /** the clip set (the battle's and the adventure's), for the sweep's motion frames */
+  let clipSet: AnimationClip[] | null = null;
+  const clipsOf = async () => (clipSet ??= await loadAvatarClips(ix));
+  /** Phase 1 sweep: n random looks, each at rest and in the six test poses (opts.poses), and in motion: `phases` frames
+   *  spread over each named clip (opts.clips, e.g. walk and run), checked on the CPU (qa.ts). A clip frame's row is
+   *  'walk@0.25' (its phase). */
+  const sweep = async (n = 200, seed0 = 1, save = true, opts: { poses?: TestPose[]; clips?: string[]; phases?: number; name?: string } = {}) => {
+    const rows: { seed: number; pose: string; bodyOut: number; bodyOutMm: number; holes: number; holesOpen: number; layerOut: number; layerOutMm: number; where: string[] }[] = [];
+    const poses: TestPose[] = opts.poses ?? ['relaxed', ...TEST_POSES];
+    const all2 = await clipsOf(), frames: { name: string; clip: AnimationClip; t: number }[] = [];
+    for (const c of opts.clips ?? []) { const clip = all2.find((x) => x.name === c); if (!clip) continue; const k = opts.phases ?? 6; for (let i = 0; i < k; i++) frames.push({ name: `${c}@${(i / k).toFixed(2)}`, clip, t: (clip.duration * i) / k }); }
+    const push = (s: number, pose: string) => {
+      const r = check(av);
+      rows.push({ seed: s, pose, bodyOut: r.bodyOut, bodyOutMm: +(r.bodyOutMax * 1000).toFixed(1), holes: r.holes, holesOpen: r.holesOpen, layerOut: r.layerOut, layerOutMm: +(r.layerOutMax * 1000).toFixed(1), where: r.where });
+    };
     for (let s = seed0; s < seed0 + n; s++) {
       await av.setLook(randomLook(ix, s));
-      for (const p of poses) {
-        av.setPose(p);
-        const r = check(av);
-        rows.push({ seed: s, pose: p, bodyOut: r.bodyOut, bodyOutMm: +(r.bodyOutMax * 1000).toFixed(1), holes: r.holes, layerOut: r.layerOut, layerOutMm: +(r.layerOutMax * 1000).toFixed(1), where: r.where });
-      }
+      for (const p of poses) { av.setPose(p); push(s, p); }
+      for (const f of frames) { av.sampleClip(f.clip, f.t); push(s, f.name); }
       progress = `sweep ${s - seed0 + 1}/${n}`;
       if ((s - seed0) % 5 === 4) await sleep(0);
     }
     av.setPose('relaxed');
     const agg = (f: (r: typeof rows[number]) => boolean) => rows.filter(f).length;
+    const looksWith = (f: (r: typeof rows[number]) => boolean) => new Set(rows.filter(f).map((r) => r.seed)).size;
+    const names = [...poses, ...frames.map((f) => f.name)];
     const summary = {
       looks: n, checks: rows.length,
-      rest: { bodyOut: agg((r) => r.pose === 'relaxed' && r.bodyOut > 0), holes: agg((r) => r.pose === 'relaxed' && r.holes > 0), layerOut: agg((r) => r.pose === 'relaxed' && r.layerOut > 0) },
-      poses: Object.fromEntries(poses.map((p) => [p, { bodyOut: agg((r) => r.pose === p && r.bodyOut > 0), holes: agg((r) => r.pose === p && r.holes > 0), layerOut: agg((r) => r.pose === p && r.layerOut > 0), worstBodyMm: Math.max(0, ...rows.filter((r) => r.pose === p).map((r) => r.bodyOutMm)), worstLayerMm: Math.max(0, ...rows.filter((r) => r.pose === p).map((r) => r.layerOutMm)) }])),
+      rest: { bodyOut: agg((r) => r.pose === 'relaxed' && r.bodyOut > 0), holes: agg((r) => r.pose === 'relaxed' && r.holes > 0), holesOpen: agg((r) => r.pose === 'relaxed' && r.holesOpen > 0), layerOut: agg((r) => r.pose === 'relaxed' && r.layerOut > 0) },
+      // looks with a finding in any frame of a clip
+      motion: Object.fromEntries((opts.clips ?? []).map((c) => [c, { bodyOut: looksWith((r) => r.pose.startsWith(`${c}@`) && r.bodyOut > 0), holes: looksWith((r) => r.pose.startsWith(`${c}@`) && r.holes > 0), holesOpen: looksWith((r) => r.pose.startsWith(`${c}@`) && r.holesOpen > 0), layerOut: looksWith((r) => r.pose.startsWith(`${c}@`) && r.layerOut > 0), points: rows.filter((r) => r.pose.startsWith(`${c}@`)).reduce((a, r) => a + r.bodyOut, 0) }])),
+      poses: Object.fromEntries(names.map((p) => [p, { bodyOut: agg((r) => r.pose === p && r.bodyOut > 0), holes: agg((r) => r.pose === p && r.holes > 0), layerOut: agg((r) => r.pose === p && r.layerOut > 0), worstBodyMm: Math.max(0, ...rows.filter((r) => r.pose === p).map((r) => r.bodyOutMm)), worstLayerMm: Math.max(0, ...rows.filter((r) => r.pose === p).map((r) => r.layerOutMm)) }])),
     };
-    if (save) await fetch(`/__save?name=${dir}/sweep.json`, { method: 'POST', body: JSON.stringify({ summary, rows }, null, 1) });
+    if (save) await fetch(`/__save?name=${dir}/${opts.name ?? 'sweep'}.json`, { method: 'POST', body: JSON.stringify({ summary, rows }, null, 1) });
     progress = '';
     return summary;
   };

@@ -50,7 +50,7 @@ export interface PartDef {
    *  primitive `prim`), pulled in under whatever hair and hat are worn (index.hairs, index.hats) */
   cap?: { prim: number; from: number };
   dress?: boolean;       // top: reaches over the hips, so the bottom is optional
-  spread?: number;       // top: extra arm spread (degrees) for a bulky robe or cape
+  spread?: number;       // top or bottom: extra arm spread (degrees) for a bulky robe, a cape or a wide skirt (the wider of the two worn wins)
   chain?: 'hair' | 'bag' | 'top' | 'bottom' | 'hat';   // brings its own bones into that range of the skeleton
   tris: number;
   kb: number;

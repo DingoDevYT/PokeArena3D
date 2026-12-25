@@ -1,6 +1,7 @@
 // Dev tool (bake.html): renders the HD trainer avatars from the LGPE trainer models with the game's toon look and saves
 // them into public/assets/hd/trainer/<id>.png through the dev server. ?id=red bakes one; ?save=0 previews only.
-// Afterwards: node tools/import-ui.mjs (points the UI's avatar table at them).
+// Afterwards: node tools/import-ui.mjs (points the UI's avatar table at them). bake.html?looks: the same busts of creator
+// looks (bakeLook below).
 import { Bone, Box3, Color, DirectionalLight, HemisphereLight, PerspectiveCamera, Quaternion, RenderPipeline, Scene, Vector3, type Mesh, type Object3D, type SkinnedMesh } from 'three/webgpu';
 import { toonOutlinePass, vec4, vibrance } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -8,6 +9,8 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { createRenderer } from './engine/renderer';
 import { toonifyProp, materials } from './engine/toon';
 import trainers from './data/hd-trainers.json';
+import { AvatarBody } from './avatar/assemble';
+import type { Look } from './avatar/types';
 
 const SIZE = 512;
 const q = new URLSearchParams(location.search);
@@ -73,7 +76,37 @@ async function bake(t: { id: string; name: string; glb: string }) {
   log.textContent = `baked ${t.id} (bones: ${Object.keys(bones).length}, H ${H.toFixed(2)})`;
 }
 
-const list = q.get('id') ? trainers.filter((t) => t.id === q.get('id')) : trainers;
-for (const t of list) { try { await bake(t); } catch (e) { console.error(t.id, e); log.textContent = `${t.id} failed: ${e}`; } }
-log.textContent = `done: ${list.length}`;
-(window as unknown as { bakeDone: boolean }).bakeDone = true;
+/** The same bust of a creator look (src/avatar): people with no Let's Go model of their own, who wear a look at the
+ *  arena's edge (the adventure's cast, the fighters who stand in as a Let's Go character). Relaxed pose, framed and lit as
+ *  above; the PNG goes back to the caller (bake.html?looks: window.bakeLook(look), which also shows it on the sheet). */
+async function bakeLook(look: Look, name = '') {
+  const av = await AvatarBody.create(look);
+  scene.add(av.root);
+  av.setPose('relaxed'); av.face.hold = 0; av.update(0);
+  av.root.updateMatrixWorld(true);
+  const H = av.height, head = av.locator('Head')!.getWorldPosition(new Vector3());
+  const frame = H * 0.42, centre = head.clone().add(new Vector3(0, H * 0.035, 0));
+  const dist = frame / (2 * Math.tan((cam.fov * Math.PI) / 360));
+  const dir = new Vector3(Math.sin(-0.38), 0.12, Math.cos(-0.38)).normalize();
+  cam.position.copy(centre).addScaledVector(dir, dist); cam.lookAt(centre);
+  cam.near = dist * 0.2; cam.far = dist * 4; cam.updateProjectionMatrix();
+  await renderer.compileAsync(scene, cam);
+  // timers, not animation frames: the page may be hidden
+  for (let i = 0; i < 4; i++) { av.update(0); pipeline.render(); await new Promise((r) => setTimeout(r, 30)); }
+  pipeline.render();
+  const blob = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), 'image/png'));
+  av.dispose();
+  const f = document.createElement('figure'); const im = document.createElement('img'); im.src = URL.createObjectURL(blob);
+  f.append(im, name); sheet.append(f);
+  return blob;
+}
+
+if (q.has('looks')) {
+  (window as unknown as { bakeLook: typeof bakeLook }).bakeLook = bakeLook;
+  log.textContent = 'ready: window.bakeLook(look, name)';
+} else {
+  const list = q.get('id') ? trainers.filter((t) => t.id === q.get('id')) : trainers;
+  for (const t of list) { try { await bake(t); } catch (e) { console.error(t.id, e); log.textContent = `${t.id} failed: ${e}`; } }
+  log.textContent = `done: ${list.length}`;
+  (window as unknown as { bakeDone: boolean }).bakeDone = true;
+}

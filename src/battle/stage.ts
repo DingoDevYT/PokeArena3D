@@ -6,7 +6,7 @@ import { toonRamp } from '../engine/toon';
 import { setArenaOrigin, sx, sy, wx, wz } from '../game/coords';
 import { calm } from '../game/input';
 import { MonView } from './mon';
-import { AvatarTrainer, TrainerModel } from './trainer';
+import { AvatarTrainer, spawnTrainer, type TrainerBody } from './trainer';
 import { lookKey } from '../avatar/look';
 import type { Look } from '../avatar/types';
 import { Vfx } from './vfx';
@@ -72,7 +72,7 @@ export class Stage {
   private vfx: Vfx;
   private lastB: Battle | null = null;
   private show?: { id: string; m?: Model; p: Promise<Model> };
-  private tshow?: { id: string; m?: TrainerModel; p: Promise<TrainerModel> };
+  private tshow?: { id: string; m?: TrainerBody; p: Promise<TrainerBody> };
   private ashow?: { m?: AvatarTrainer; p: Promise<AvatarTrainer>; key: string; worn: string };
   private tclip = '';
   private aclip = '';
@@ -306,7 +306,8 @@ export class Stage {
     return true;
   }
 
-  /** A trainer on the turntable (the Profile's trainer picker), playing clip on a loop (its idle when ''). */
+  /** A ready-made trainer on the turntable (the Profile's trainer picker: a Masters model, or a Let's Go character
+   *  'lgpe:<id>' worn by the creator's avatar), playing clip on a loop (its idle when ''). */
   trainer(id: string, x: number, y: number, w: number, h: number, clip = ''): boolean {
     this.only('trainer');
     const dt = dtS;
@@ -314,7 +315,7 @@ export class Stage {
     this.tint('trainer', false);
     if (this.tshow?.id !== id) {
       this.tshow?.m?.dispose();
-      const s: { id: string; m?: TrainerModel; p: Promise<TrainerModel> } = { id, p: TrainerModel.spawn(id) };
+      const s: { id: string; m?: TrainerBody; p: Promise<TrainerBody> } = { id, p: spawnTrainer(id) };
       s.p.then((m) => { if (this.tshow !== s) { m.dispose(); return; } s.m = m; this.world.add(m.root); this.tclip = '-'; this.appear = 0; }, () => {});
       this.tshow = s; this.spinT = -0.35; this.reacting = false;
     }
@@ -331,13 +332,14 @@ export class Stage {
     return true;
   }
 
-  /** The selected pose on a loop; after a reaction (trainerReact), once its one-shot has played out. */
-  private pose(m: TrainerModel | AvatarTrainer, clip: string, who: 't' | 'a') {
+  /** The selected pose on a loop; after a reaction (trainerReact), once its one-shot has played out. A pose the body has
+   *  no clip for (Walk on a Masters model) shows its idle. */
+  private pose(m: TrainerBody, clip: string, who: 't' | 'a') {
     if (this.reacting) { if (m.busy(0.97)) { if (who === 't') this.tclip = clip; else this.aclip = clip; return; } this.reacting = false; if (clip) { if (who === 't') this.tclip = '-'; else this.aclip = '-'; } }
     const cur = who === 't' ? this.tclip : this.aclip;
     if (clip === cur) return;
     if (who === 't') this.tclip = clip; else this.aclip = clip;
-    m.play(clip || m.rest, false, 0.25);
+    m.play(clip && m.hasClip(clip) ? clip : m.rest, false, 0.25);
   }
 
   /** Play a one-shot clip on the turntable trainer (the creator's Choose: 'yes'), then hand back to the selected pose. */

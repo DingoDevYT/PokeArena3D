@@ -11,7 +11,8 @@
 // refit with per-bone scales into the base bodies (tools/avatar/basebody.mjs). Face parts carry their own face-joint
 // rests (jaw, lips: they differ per character); hair, bag and skirt chains come with the part that uses them. Every NPC
 // outfit splits into a top and a bottom (and shoes), so any top goes with any bottom over the full base body; what each
-// garment covers is hidden from the body by an index rebuild at runtime. Then tools/avatar-check.mjs validates it.
+// garment covers is hidden from the body by an index rebuild at runtime; the body is pulled in under it (checked as the
+// lab's QA checks it: refinePull) and a wide skirt holds the arms out (armSpread). Then tools/avatar-check.mjs validates it.
 //   node tools/build-avatar.mjs            (V=1: every fit test's numbers; MASK_PREVIEW=1: masks as PNG in reports/cu1-dev)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -176,6 +177,7 @@ function mapperFor(D, scales = null) {
 
 // ---------------------------------------------------------------- mesh building
 const MESHES = new Map();   // id -> built mesh
+const MOVED = new Map();    // '<id>#fit' -> a garment as the deepest layering moves can leave it (fitId), for the body's fit
 /** body region of a rig joint (a vertex's strongest one; chains count as the rig joint they hang from) */
 const regionOf = (n) => !n ? 'torso' : headSet.has(n) ? 'head' : /(Arm|Hand|Finger)/.test(n) ? 'arm' : /(Thigh|Leg|Foot|Toe)/.test(n) ? 'leg' : 'torso';
 const kindOf = (tex) => /_skin_col/.test(tex) ? 'skin' : /_eye_col/.test(tex) ? 'eye' : /_hair_col/.test(tex) ? 'hair' : 'cloth';
@@ -183,7 +185,24 @@ const texName = (mat) => mat?.getBaseColorTexture()?.getName() || (() => { try {
 
 /** Map one donor's primitives onto the rig. sel: node names (or node:material). face: a face part (keeps donor face rests). */
 /** keep(node, prim, tri): only those triangles (a garment split into top / bottom / shoes by UV island) */
-function buildMesh(id, donorId, sels, { face = false, chainSlot = null, scales = null, fold = false, temp = false, keep = null, hang = false } = {}) {
+/** follow: a long cape or long hair down the back (sources.json npc.<id>.follow names its meshes) swings back out of the
+ *  legs' way. Its points from the hips down ride more and more (all of it by the knee) on one bone of the part's own,
+ *  '<id>_Sway', made at the pelvis (the Hips joint's rest, so it rides with the pelvis); the runtime turns that bone back
+ *  as far as the leg that reaches furthest back (src/avatar/assemble.ts sway: a cheap procedural lag, no simulation).
+ *  At rest nothing moves. SWAY is the joint name the weights use until buildMesh names it after the part. */
+const SWAY = '@sway';
+const smooth01 = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+function followLegs(list, y) {
+  const Y = (n) => rigWorldM.get(n)[13], hip = Y('LThigh'), knee = Y('LLeg');
+  if (y >= hip) return list;
+  const f = smooth01((hip - y) / (hip - knee));
+  let out = list.map(([nm, w]) => [nm, w * (1 - f)]);
+  out.push([SWAY, f]);
+  out = out.filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const sw = out.reduce((a, [, w]) => a + w, 0);
+  return out.map(([nm, w]) => [nm, w / sw]);
+}
+function buildMesh(id, donorId, sels, { face = false, chainSlot = null, scales = null, fold = false, temp = false, keep = null, hang = false, follow = null } = {}) {
   const D = donors[donorId], M = mapperFor(D, scales);
   const groups = new Map();   // texture name -> group
   const jointKind = new Map();   // part joint name -> { kind, src }
@@ -191,6 +210,7 @@ function buildMesh(id, donorId, sels, { face = false, chainSlot = null, scales =
     // a face joint in a non-face part (a neck under the chin, weighted to the jaw) rides on whatever face is worn: at
     // rest every bone x its inverse is identity, so only the jaw pivot of a later clip differs, by millimetres
     if (rigIndex.has(name)) { jointKind.set(name, { kind: face && headSet.has(name) && name !== 'Head' ? 'face' : 'rig', src: name }); return name; }
+    if (name === SWAY) { const pn = `${id}_Sway`; jointKind.set(pn, { kind: 'sway', src: 'Hips' }); return pn; }
     if (isMeshBone(name)) throw new Error(`${id}: weighted to mesh bone ${name}`);
     const pn = `${id}_${name}`;
     if (!jointKind.has(pn)) {
@@ -250,6 +270,7 @@ function buildMesh(id, donorId, sels, { face = false, chainSlot = null, scales =
           list = list.filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).slice(0, 4);
           const sw = list.reduce((s, [, w]) => s + w, 0); list = list.map(([nm, w]) => [nm, w / sw]);
         }
+        if (follow?.includes(nodeName)) list = followLegs(list, q[1] * CM);
         let nx = nm3[0] * nn[0] + nm3[3] * nn[1] + nm3[6] * nn[2], ny = nm3[1] * nn[0] + nm3[4] * nn[1] + nm3[7] * nn[2], nz = nm3[2] * nn[0] + nm3[5] * nn[1] + nm3[8] * nn[2];
         const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
         g.pos.push(q[0] * CM, q[1] * CM, q[2] * CM); g.nor.push(nx, ny, nz); g.uv.push(u[0], u[1]);
@@ -270,12 +291,14 @@ function buildMesh(id, donorId, sels, { face = false, chainSlot = null, scales =
     const k = jointKind.get(pn);
     let w;
     if (!k || k.kind === 'rig') w = rigWorldM.get(pn);
+    else if (k.kind === 'sway') w = rigWorldM.get('Hips');
     else if (k.kind === 'face') w = toM(mul(M.FH, M.Wd(k.src)));
     else { const f = M.F(k.src), d = decompose(mul(f, M.Wd(k.src))); w = toM(trs(d.t, d.q)); }
     rest.set(pn, w); return w;
   };
   const parentOf = (pn) => {
     const k = jointKind.get(pn);
+    if (k?.kind === 'sway') return 'Hips';
     if (!k || k.kind !== 'chain') return rigParent(pn);
     const p = D.J.get(k.src).parent; return rigIndex.has(p) ? p : `${id}_${p}`;
   };
@@ -289,7 +312,7 @@ function buildMesh(id, donorId, sels, { face = false, chainSlot = null, scales =
     return { name: pn, parent: p, t: d.t, q: d.q, s: d.s, world: w };
   });
   const skinJoints = [...jointKind.keys()].sort((a, b) => (rigIndex.get(a) ?? 1000 + order.indexOf(a)) - (rigIndex.get(b) ?? 1000 + order.indexOf(b)));
-  const chains = skinJoints.filter((n) => jointKind.get(n).kind === 'chain');
+  const chains = skinJoints.filter((n) => ['chain', 'sway'].includes(jointKind.get(n).kind));
   const built = { id, donor: donorId, groups: [...groups.values()], nodes, skinJoints, chains, chainSlot, face, scale: M.s, jointKind, rest };
   if (!temp) MESHES.set(id, built);
   return built;
@@ -818,7 +841,7 @@ for (const [nid, N] of Object.entries(SRC.npc)) {
     const eyeM = await eyeMaskNPC(`${nid}_eye`, eyeFile, skinGuess, eyeG), skinRef = eyeM.ref ?? skinGuess;
     if (!eyeM.iris) log(`face.${nid}: no see-through sclera found, the painted irises stay as they are`);
     // the hair first: its colour finds the hair the face sheet paints over the forehead and scalp
-    const hair = buildMesh(`hair_${nid}`, nid, N.hair, { chainSlot: 'hair', scales, hang: !!scales });
+    const hair = buildMesh(`hair_${nid}`, nid, N.hair, { chainSlot: 'hair', scales, hang: !!scales, follow: N.follow });
     const hm = []; let hairRef = null;
     for (const g of hair.groups) {
       if (g.kind === 'hair') { checkUV(g, hair.id); const f2 = resolveTex(g.tex), t = await texOut(`${nid}_hair`, f2, { max: 512 }), mk = await hairMask(`${nid}_hair`, f2); hairRef = mk.ref; hm.push({ t, m: mk.id, ref: [null, mk.ref, null], g: 'hair' }); }
@@ -843,7 +866,7 @@ for (const [nid, N] of Object.entries(SRC.npc)) {
     const meshId = `${slot}_${baseId}`;
     let m = MESHES.get(meshId);
     if (!m) {
-      m = buildMesh(meshId, baseId, sels, { chainSlot: CHAIN_OF[slot], keep: want(k), scales });
+      m = buildMesh(meshId, baseId, sels, { chainSlot: CHAIN_OF[slot], keep: want(k), scales, follow: BN.follow });
       // a skin piece inside a clothing mesh is the donor's own body: the base body takes its place
       m.groups = m.groups.filter((g) => g.kind !== 'skin');
       if (!m.groups.length) { MESHES.delete(meshId); return null; }
@@ -1001,7 +1024,7 @@ for (const m of MESHES.values()) for (const g of m.groups) optimiseOrder(g);
 // ---------------------------------------------------------------- shared geometry for fits and hiding
 const partsBy = (slot) => PARTS.filter((p) => p.slot === slot);
 const uniqMeshes = (slot) => [...new Set(partsBy(slot).map((p) => p.mesh))];
-const meshOf = (id) => MESHES.get(id);
+const meshOf = (id) => MESHES.get(id) ?? MOVED.get(id);
 const RAY = new Map();   // mesh id -> RayMesh over all its groups
 const rayOf = (id, pred = () => true) => {
   const key = pred.key ? `${id}|${pred.key}` : id;
@@ -1119,7 +1142,43 @@ const qmul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a
 const qrot = (q, v) => { const [x, y, z, w] = q, tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]); return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)]; };
 const restWorldQ = new Map(rigJoints.map((j) => [j.n, decompose(rigWorldM.get(j.n)).q]));
 const sidesOf = (bone) => (bone.startsWith('*') ? [[`L${bone.slice(1)}`, 1], [`R${bone.slice(1)}`, -1]] : [[bone, 1]]);
-/** skinning matrices (rig joint name -> 4x4) of a pose; spread: the top's arm spread */
+// Motion: frames of the clip set (public/avatar/clips.glb, tools/avatar/clips.mjs) as a trainer with clips stands in them
+// (AvatarBody: the relaxed pose, the bones the clip keys over it, a wide top's arms held out), named 'walk@0.333' (the
+// phase). The fits and the hiding hold in these too: the idle a battle trainer rests on, and the adventure's walk and run.
+const CLIP_FRAMES = { idle: 3, walk: 6, run: 6 };
+const CLIPS = new Map();
+{
+  const f = path.join(DST, 'clips.glb');
+  if (fs.existsSync(f)) {
+    for (const a of (await io.read(f)).getRoot().listAnimations()) {
+      if (!(a.getName() in CLIP_FRAMES)) continue;
+      let dur = 0;
+      const tracks = a.listChannels().map((ch) => {
+        const s = ch.getSampler(), inp = s.getInput(), out = s.getOutput();
+        const times = Array.from({ length: inp.getCount() }, (_, i) => inp.getScalar(i)), vals = Array.from({ length: out.getCount() }, (_, i) => out.getElement(i, []));
+        dur = Math.max(dur, times[times.length - 1]);
+        return { joint: ch.getTargetNode().getName(), path: ch.getTargetPath(), times, vals };
+      });
+      CLIPS.set(a.getName(), { dur, tracks });
+    }
+  }
+}
+const CLIP_POSES = [...CLIPS.keys()].flatMap((c) => Array.from({ length: CLIP_FRAMES[c] }, (_, i) => `${c}@${(i / CLIP_FRAMES[c]).toFixed(3)}`));
+/** a track's value at t (linear; rotations normalised, as three's slerp lands within a hair of it at 30 keys a second) */
+function sampleTrack(tr, t) {
+  const T = tr.times, n = T.length;
+  if (n === 1 || t <= T[0]) return tr.vals[0].slice();
+  if (t >= T[n - 1]) return tr.vals[n - 1].slice();
+  let i = 0; while (i < n - 2 && T[i + 1] <= t) i++;
+  const k = (t - T[i]) / (T[i + 1] - T[i]), a = tr.vals[i];
+  let b = tr.vals[i + 1];
+  if (tr.path === 'rotation' && a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0) b = b.map((x) => -x);
+  const v = a.map((x, j) => x + (b[j] - x) * k);
+  if (tr.path !== 'rotation') return v;
+  const l = Math.hypot(...v) || 1; return v.map((x) => x / l);
+}
+/** skinning matrices (rig joint name -> 4x4) of a pose (a test pose, or a clip frame 'walk@0.5'); spread: the top's arm
+ *  spread */
 function poseMatrices(pose, spread = 0) {
   const loc = new Map(rigJoints.map((j) => [j.n, { t: [...j.t], q: [...j.r] }]));
   const apply = (turns, sp) => {
@@ -1130,7 +1189,21 @@ function poseMatrices(pose, spread = 0) {
       L.q = qmul(L.q, [ax[0] * Math.sin(h), ax[1] * Math.sin(h), ax[2] * Math.sin(h), Math.cos(h)]);
     }
   };
-  if (pose !== 'bind') {
+  const [clipName, phase] = pose.split('@');
+  if (phase !== undefined) {
+    const C = CLIPS.get(clipName);
+    apply(POSES.relaxed.turns, spread);
+    for (const tr of C.tracks) { const L = loc.get(tr.joint); if (!L) continue; const v = sampleTrack(tr, +phase * C.dur); if (tr.path === 'rotation') L.q = v; else if (tr.path === 'translation') L.t = v; }
+    // AvatarBody.spreadArms: each upper arm turned about the world's Z by the spread, over the clip
+    if (spread) {
+      const WQ = new Map();
+      for (const j of rigJoints) WQ.set(j.n, j.p < 0 ? loc.get(j.n).q : qmul(WQ.get(rigJoints[j.p].n), loc.get(j.n).q));
+      for (const [side, k] of [['L', 1], ['R', -1]]) {
+        const j = rigJoints.find((x) => x.n === `${side}Arm`), pq = WQ.get(rigJoints[j.p].n), ax = qrot([-pq[0], -pq[1], -pq[2], pq[3]], [0, 0, 1]), h = (k * spread * Math.PI) / 360;
+        loc.get(j.n).q = qmul([ax[0] * Math.sin(h), ax[1] * Math.sin(h), ax[2] * Math.sin(h), Math.cos(h)], loc.get(j.n).q);
+      }
+    }
+  } else if (pose !== 'bind') {
     const rest = new Map([...loc].map(([n, v]) => [n, [...v.q]]));
     apply(POSES.relaxed.turns, spread);
     if (pose !== 'relaxed') {
@@ -1272,7 +1345,15 @@ function capFace(m) {
   return { prim: gi, from, tris: tris.length / 3 };
 }
 const MATS = new Map(), matsOf = (pose, spread) => { const k = `${pose}|${spread}`; let s = MATS.get(k); if (!s) MATS.set(k, (s = poseMatrices(pose, spread))); return s; };
-const spreadOf = (mid) => Math.max(0, ...PARTS.filter((p) => p.mesh === mid).map((p) => p.spread ?? 0));
+/** a top's or bottom's arm spread (degrees): measured (armSpread, below), else as sources.json sets it */
+const SPREAD = new Map();
+const spreadOf = (mid) => { const b = mid.split('#')[0]; return SPREAD.get(b) ?? Math.max(0, ...PARTS.filter((p) => p.mesh === b).map((p) => p.spread ?? 0)); };
+/** every spread a garment is worn at: the runtime holds the arms out by the wider of the top's and the bottom's
+ *  (AvatarBody.spread), so a top is fitted at its own and at each bottom's that is wider */
+const spreadsOf = (mid) => {
+  const b = mid.split('#')[0], s = spreadOf(b);
+  return PARTS.some((p) => p.mesh === b && p.slot === 'top') ? [...new Set([s, ...uniqMeshes('bottom').map((m) => Math.max(s, spreadOf(m)))])].sort((x, y) => x - y) : [s];
+};
 // ---------------------------------------------------------------- layering: the outer layer wins (Phase 1.2)
 // Any top over any bottom, any trouser hem with any shoes, any bag or long hair over any top: for every pair that
 // overlaps, the outer layer stays as it was made and the points of the inner one that would show through it are pulled
@@ -1378,68 +1459,104 @@ function outerOf(a, b) {
 }
 const garmentMeshes = [...uniqMeshes('top'), ...uniqMeshes('bottom'), ...uniqMeshes('shoes')];
 /**
- * The body inside one garment: where the garment covers it, in the bind pose and every test pose, each body point must
- * sit `margin` inside the garment's outward-facing shell, measured along the point's welded normal (ray casts from 3 cm
- * outside to 3 cm inside; faces looking the other way, a lining or the far side of a sleeve, and faces of another body
- * region, an arm's sleeve hanging by the torso, don't count). What each point needs then spreads over the surface as a
+ * The body inside one garment: where the garment covers it, in the bind pose, every test pose and every clip frame (a top
+ * at every spread it is worn at), each body point must sit `margin` inside the garment's outward-facing shell, measured
+ * along the point's welded normal (ray casts from 3 cm outside to 3 cm inside; faces looking the other way, a lining or the
+ * far side of a sleeve, don't count, nor does any part of the garment that isn't the point's own cover: coversAt, an arm's
+ * sleeve hanging by the ribs). The garment is taken as its layering leaves it at its deepest (fitId: a shirt drawn in under
+ * a bag strap). What each point needs then spreads over the surface as a
  * membrane (it never drops below a point's own need and falls off ring by ring), so the body narrows smoothly under the
  * garment, with no step at a seam and no crease. One value per position: every copy of a point moves alike. The runtime
  * moves the point in along its welded normal (src/avatar/fit.ts applyAlong).
  */
-const BODY_FIT = { margin: 0.003, reach: 0.03, max: 0.03, decay: 0.8, iterations: 40 };
-function bodyPull(B, mid) {
-  const W = B.weld, V = B.mesh.V, m = meshOf(mid), toRig = rigOfJoint(m), spread = spreadOf(mid), need = new Float32Array(W.U);
-  // the garment's triangles (in posedRay's order: every group, its index order) and the body region of each
-  const triReg = [];
-  for (const g of m.groups) {
-    const rv = []; for (let i = 0; i < g.pos.length / 3; i++) { const r = [0, 0, 0]; for (let k = 0; k < 4; k++) if (g.jw[i * 4 + k] > 0 && g.jn[i * 4 + k]) r[JREGION(toRig(g.jn[i * 4 + k]))] += g.jw[i * 4 + k]; rv.push(r); }
-    for (let t = 0; t < g.idx.length; t += 3) triReg.push([0, 1, 2].map((k) => (rv[g.idx[t]][k] + rv[g.idx[t + 1]][k] + rv[g.idx[t + 2]][k]) / 3));
-  }
-  for (const pose of ['bind', ...POSE_LIST]) {
-    const S = pose === 'bind' ? null : matsOf(pose, spread), R = posedRay(mid, pose, spread);
-    for (let u = 0; u < W.U; u++) {
-      const v = V[W.first[u]];
-      let p = v.p, n = [W.n[u * 3], W.n[u * 3 + 1], W.n[u * 3 + 2]];
-      if (S) {
-        const M = new Array(16).fill(0); for (let k = 0; k < 4; k++) { const w = v.w[k]; if (!w || !v.j[k]) continue; const s = S.get(v.j[k]); for (let e = 0; e < 16; e++) M[e] += w * s[e]; }
-        p = xfP(M, ...p);
-        const nn = [M[0] * n[0] + M[4] * n[1] + M[8] * n[2], M[1] * n[0] + M[5] * n[1] + M[9] * n[2], M[2] * n[0] + M[6] * n[1] + M[10] * n[2]], l = Math.hypot(...nn) || 1;
-        n = nn.map((x) => x / l);
-      }
-      const o = [p[0] + n[0] * BODY_FIT.reach, p[1] + n[1] * BODY_FIT.reach, p[2] + n[2] * BODY_FIT.reach];
-      let inner = null;
-      for (const h of R.all(o, [-n[0], -n[1], -n[2]], 1e-5, BODY_FIT.reach * 2)) {
-        const tn = R.normal(h.i); if (tn[0] * n[0] + tn[1] * n[1] + tn[2] * n[2] < 0.3) continue;
-        const rg = triReg[h.i]; if (rg[0] * W.reg[u * 3] + rg[1] * W.reg[u * 3 + 1] + rg[2] * W.reg[u * 3 + 2] < 0.2) continue;
-        const s = BODY_FIT.reach - h.t; inner = inner === null ? s : Math.min(inner, s);
-      }
-      if (inner === null) continue;
-      const q = BODY_FIT.margin - inner;
-      if (q > need[u]) need[u] = Math.min(BODY_FIT.max, q);
-    }
-  }
+// isRest: the poses that count as rest (the bind pose, the relaxed pose, the battle's idle): there any part of a garment
+// under the skin shows, whosever cover it is (refinePull)
+const BODY_FIT = { margin: 0.003, reach: 0.03, max: 0.03, decay: 0.8, iterations: 40, corr: 0.045, out: 0.12, in: 0.03 };
+const isRest = (pose) => pose === 'bind' || pose === 'relaxed' || pose.startsWith('idle@');
+/** Is a garment hit (posed, in posedRay's triangle order) the garment's own cover of body point p0 (bind pose, welded
+ *  normal n0 at u)? Where the hit lies on the garment in the bind pose sits over p0: within BODY_FIT.corr of the line out
+ *  of the body along n0, from BODY_FIT.in under the skin to BODY_FIT.out over it (a baggy gi or a flared jacket stands well
+ *  off the body). A shirt's shoulder over the body's shoulder counts in every pose; a sleeve hanging by the ribs (made out
+ *  along the T-posed arm) never does. */
+const coversAt = (bindT, h, p0, n0) => {
+  const b = h.i * 9, w = 1 - h.u - h.v;
+  const d = [0, 1, 2].map((a) => bindT[b + a] * w + bindT[b + 3 + a] * h.u + bindT[b + 6 + a] * h.v - p0[a]);
+  const along = d[0] * n0[0] + d[1] * n0[1] + d[2] * n0[2];
+  if (along < -BODY_FIT.in || along > BODY_FIT.out) return false;
+  return Math.hypot(d[0] - n0[0] * along, d[1] - n0[1] * along, d[2] - n0[2] * along) < BODY_FIT.corr;
+};
+const ALL_POSES = [...POSE_LIST, ...CLIP_POSES];
+/** the membrane: each point's need, spread so the surface narrows smoothly round it */
+function membrane(W, need) {
   const D = Float32Array.from(need);
   for (let it = 0; it < BODY_FIT.iterations; it++) for (let u = 0; u < W.U; u++) { const nb = W.nb[u]; if (!nb.length) continue; let s = 0; for (const j of nb) s += D[j]; D[u] = Math.max(need[u], (s / nb.length) * BODY_FIT.decay); }
   for (let u = 0; u < W.U; u++) if (D[u] < 0.00025) D[u] = 0;   // under the encoding's step
-  const off = new Float32Array(V.length); let n = 0;
-  V.forEach((_, i) => { off[i] = D[W.id[i]]; });
-  for (let u = 0; u < W.U; u++) if (need[u] > 0) n++;
-  return { off, n };
+  return D;
 }
-// the body inside every garment
-for (const mid of garmentMeshes) for (const B of Object.values(BODIES)) {
-  const r = bodyPull(B, mid);
-  (BODY_PULL_BY[mid] ??= {})[B.key] = r.off;
-  const pull = (BODY_PULL[B.key] ??= new Float32Array(B.mesh.V.length));
-  r.off.forEach((o, i) => { if (o > pull[i]) pull[i] = o; });
-  putFit(mid, `body_${B.key}`, [r.off], r.n);
+/** The welded body pulled in by D (metres per welded vertex, along its welded normal) and skinned by S (null: the bind
+ *  pose), into P; N gets the posed surface's normals, area-weighted over every triangle (hidden ones too) and welded, as
+ *  src/avatar/qa.ts takes them. */
+function posedBody(B, D, S, P, N) {
+  const W = B.weld, V = B.mesh.V;
+  for (let u = 0; u < W.U; u++) {
+    const v = V[W.first[u]], d = D ? D[u] : 0;
+    let p = [v.p[0] - W.n[u * 3] * d, v.p[1] - W.n[u * 3 + 1] * d, v.p[2] - W.n[u * 3 + 2] * d];
+    if (S) { const M = new Array(16).fill(0); for (let k = 0; k < 4; k++) { const w = v.w[k]; if (!w || !v.j[k]) continue; const s = S.get(v.j[k]); for (let e = 0; e < 16; e++) M[e] += w * s[e]; } p = xfP(M, ...p); }
+    P[u * 3] = p[0]; P[u * 3 + 1] = p[1]; P[u * 3 + 2] = p[2];
+  }
+  N.fill(0);
+  for (const [a, b, c] of (B.weldTris ??= B.mesh.F.map((f) => f.map((i) => W.id[i])).filter(([x, y, z]) => x !== y && y !== z && x !== z))) {
+    const e1 = [P[b * 3] - P[a * 3], P[b * 3 + 1] - P[a * 3 + 1], P[b * 3 + 2] - P[a * 3 + 2]], e2 = [P[c * 3] - P[a * 3], P[c * 3 + 1] - P[a * 3 + 1], P[c * 3 + 2] - P[a * 3 + 2]];
+    const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    for (const x of [a, b, c]) { N[x * 3] += n[0]; N[x * 3 + 1] += n[1]; N[x * 3 + 2] += n[2]; }
+  }
+  for (let u = 0; u < W.U; u++) { const l = Math.hypot(N[u * 3], N[u * 3 + 1], N[u * 3 + 2]) || 1; N[u * 3] /= l; N[u * 3 + 1] /= l; N[u * 3 + 2] /= l; }
 }
-// garment pairs
+
+// ---------------------------------------------------------------- arm spread: a fit table for the hands
+// A wide skirt, robe or coat that the hanging hands would pass through holds the arms out (PartDef.spread, degrees; the
+// runtime takes the wider of the top's and the bottom's, AvatarBody.spread): the least spread, from the one sources.json
+// sets (npc.<id>.spread) up in 4 degree steps to 16, at which no forearm or hand point of either body meets the garment
+// in the relaxed pose or any clip frame: from the skin straight in, the garment's outside 1 mm to 2 cm under it (the
+// QA's test), where that part of the garment isn't the point's own cover (a sleeve round the forearm is, coversAt). A
+// hand wholly under a cape or a robe is covered, not through it. Where no spread clears every point, the least one that
+// comes within 10% of the fewest.
+const ARM = { poses: ['relaxed', ...CLIP_POSES], step: 4, max: 16 };
+function armHits(mid, sp) {
+  const bindT = rayOf(mid).T;
+  let hits = 0;
+  for (const B of Object.values(BODIES)) {
+    const W = B.weld, V = B.mesh.V, P = new Float64Array(W.U * 3), N = new Float64Array(W.U * 3);
+    const arm = (B.armU ??= [...Array(W.U).keys()].filter((u) => /ForeArm|Hand|Finger/.test(V[W.first[u]].j[0] ?? '')));
+    for (const pose of ARM.poses) {
+      const R = posedRay(mid, pose, sp);
+      posedBody(B, null, matsOf(pose, sp), P, N);
+      for (const u of arm) {
+        const p = [P[u * 3], P[u * 3 + 1], P[u * 3 + 2]], n = [N[u * 3], N[u * 3 + 1], N[u * 3 + 2]], p0 = V[W.first[u]].p;
+        const h = R.cast(p, [-n[0], -n[1], -n[2]], 1e-5, 0.02);
+        if (h && h.det > 0 && h.t > 0.001 && !coversAt(bindT, h, p0, [W.n[u * 3], W.n[u * 3 + 1], W.n[u * 3 + 2]])) hits++;
+      }
+    }
+  }
+  return hits;
+}
+const spreadLog = [];
+for (const mid of [...uniqMeshes('top'), ...uniqMeshes('bottom')]) {
+  const s0 = spreadOf(mid), tried = [{ s: s0, n: armHits(mid, s0) }];
+  for (let s = s0 + ARM.step; tried[tried.length - 1].n > 0 && s <= Math.max(ARM.max, s0); s += ARM.step) tried.push({ s, n: armHits(mid, s) });
+  const fewest = Math.min(...tried.map((t) => t.n)), best = tried.find((t) => t.n <= fewest * 1.1);
+  SPREAD.set(mid, best.s);
+  if (best.s !== s0 || best.n) spreadLog.push(`${mid} ${s0}->${best.s}${best.n ? ` (${best.n} hand points still meet it)` : ''}`);
+}
+for (const p of PARTS) if (p.slot === 'top' || p.slot === 'bottom') { const s = SPREAD.get(p.mesh); if (s) p.spread = s; else delete p.spread; }
+
+// garment pairs (before the body's fit: a garment pulled in under another pulls the body in with it, fitId below)
 const layerLog = [];
 // hair and bags over a top only in the bind and relaxed poses: an arm raised into long hair or a bag is the pose's
 // doing, and shrinking the sleeves for it would only open their cuffs
 const STILL = ['bind', 'relaxed'];
-const pair = (outer, inner, maxOff = 0.06, poses = undefined) => { const r = conform(innerOfMesh(inner), adjByPrim(meshOf(inner)), outer, MARGIN.cloth, maxOff, Math.max(spreadOf(outer), spreadOf(inner)), poses); putFit(outer, inner, r.off, r.n); return r.n; };
+const PAIR_OFF = new Map();   // 'outer|inner' -> per primitive, metres each inner point moves in
+const pair = (outer, inner, maxOff = 0.06, poses = undefined) => { const r = conform(innerOfMesh(inner), adjByPrim(meshOf(inner)), outer, MARGIN.cloth, maxOff, Math.max(spreadOf(outer), spreadOf(inner)), poses); putFit(outer, inner, r.off, r.n); if (r.n) PAIR_OFF.set(`${outer}|${inner}`, r.off); return r.n; };
 for (const tm of uniqMeshes('top')) for (const bm of uniqMeshes('bottom')) {
   const o = isDress(tm) ? { outer: tm, ins: -1, outs: -1 } : outerOf(tm, bm);
   if (!o) continue;
@@ -1456,12 +1573,84 @@ for (const sm of uniqMeshes('shoes')) for (const bm of uniqMeshes('bottom')) {
 }
 for (const bg of uniqMeshes('bag')) { for (const tm of uniqMeshes('top')) pair(bg, tm, 0.04, STILL); for (const hr of uniqMeshes('hair')) pair(bg, hr, 0.04, STILL); }
 for (const hr of uniqMeshes('hair')) for (const tm of uniqMeshes('top')) if (meshOf(tm).donor !== meshOf(hr).donor) pair(hr, tm, 0.03, STILL);
+/**
+ * A garment as the deepest of its layering moves leave it: every point moved in toward its axis by the most any outer
+ * layer asks of it (a bag strap over a shirt's shoulder, a skirt's waistband over a shirt's hem), as the runtime moves it
+ * (src/avatar/fit.ts applyMoves: the axis of the point's strongest joint, by its own name). The body is fitted inside
+ * this one, so a shirt drawn in under a strap never lets the shoulder under it through. The id of that copy ('<id>#fit'),
+ * or the garment's own when nothing moves it.
+ */
+function fitId(mid) {
+  const k = `${mid}#fit`;
+  if (MOVED.has(k)) return k;
+  const m = meshOf(mid), most = m.groups.map((g) => new Float32Array(g.pos.length / 3));
+  let any = false;
+  for (const [key, off] of PAIR_OFF) {
+    if (key.split('|')[1] !== mid) continue;
+    off.forEach((o, gi) => o.forEach((x, i) => { const q = Math.min(255, Math.round(x / 0.00025)) * 0.00025; if (q > most[gi][i]) { most[gi][i] = q; any = true; } }));
+  }
+  if (!any) return mid;
+  const groups = m.groups.map((g, gi) => {
+    const pos = g.pos.slice();
+    most[gi].forEach((o, i) => {
+      if (!o) return;
+      const p = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], a = axisFor(p, g.jn[i * 4] ?? ''), d = Math.hypot(p[0] - a[0], p[1] - a[1], p[2] - a[2]);
+      if (d < 1e-4) return;
+      const f = Math.max(0, d - o) / d;
+      for (let c = 0; c < 3; c++) pos[i * 3 + c] = a[c] + (p[c] - a[c]) * f;
+    });
+    return { ...g, pos };
+  });
+  MOVED.set(k, { ...m, id: k, groups });
+  return k;
+}
+
+function bodyPull(B, mid) {
+  const W = B.weld, V = B.mesh.V, fm = fitId(mid), bindT = rayOf(fm).T, need = new Float32Array(W.U);
+  for (const spread of spreadsOf(mid)) for (const pose of ['bind', ...ALL_POSES]) {
+    const S = pose === 'bind' ? null : matsOf(pose, spread), R = posedRay(fm, pose, spread);
+    for (let u = 0; u < W.U; u++) {
+      const v = V[W.first[u]];
+      let p = v.p, n = [W.n[u * 3], W.n[u * 3 + 1], W.n[u * 3 + 2]];
+      if (S) {
+        const M = new Array(16).fill(0); for (let k = 0; k < 4; k++) { const w = v.w[k]; if (!w || !v.j[k]) continue; const s = S.get(v.j[k]); for (let e = 0; e < 16; e++) M[e] += w * s[e]; }
+        p = xfP(M, ...p);
+        const nn = [M[0] * n[0] + M[4] * n[1] + M[8] * n[2], M[1] * n[0] + M[5] * n[1] + M[9] * n[2], M[2] * n[0] + M[6] * n[1] + M[10] * n[2]], l = Math.hypot(...nn) || 1;
+        n = nn.map((x) => x / l);
+      }
+      const o = [p[0] + n[0] * BODY_FIT.reach, p[1] + n[1] * BODY_FIT.reach, p[2] + n[2] * BODY_FIT.reach];
+      let inner = null;
+      for (const h of R.all(o, [-n[0], -n[1], -n[2]], 1e-5, BODY_FIT.reach * 2)) {
+        const tn = R.normal(h.i); if (tn[0] * n[0] + tn[1] * n[1] + tn[2] * n[2] < 0.3) continue;
+        if (!coversAt(bindT, h, v.p, [W.n[u * 3], W.n[u * 3 + 1], W.n[u * 3 + 2]])) continue;
+        const s = BODY_FIT.reach - h.t; inner = inner === null ? s : Math.min(inner, s);
+      }
+      if (inner === null) continue;
+      const q = BODY_FIT.margin - inner;
+      if (q > need[u]) need[u] = Math.min(BODY_FIT.max, q);
+    }
+  }
+  return { need, D: membrane(W, need) };
+}
+/** per-vertex moves from a welded pull */
+const offOf = (B, D) => { const off = new Float32Array(B.mesh.V.length); B.mesh.V.forEach((_, i) => { off[i] = D[B.weld.id[i]]; }); return off; };
+// the body inside every garment
+const PULL_STATE = {};   // mesh -> body -> { need, D } (welded), for the check after the hiding (refinePull)
+for (const mid of garmentMeshes) for (const B of Object.values(BODIES)) {
+  const r = bodyPull(B, mid);
+  (PULL_STATE[mid] ??= {})[B.key] = r;
+  const off = offOf(B, r.D);
+  (BODY_PULL_BY[mid] ??= {})[B.key] = off;
+  const pull = (BODY_PULL[B.key] ??= new Float32Array(B.mesh.V.length));
+  off.forEach((o, i) => { if (o > pull[i]) pull[i] = o; });
+}
 
 // ---------------------------------------------------------------- hiding: which body triangles each garment covers
 // A body triangle is hidden under a top, bottom or shoe when its corners and centre all meet the garment along their
 // normal (from 2 cm inside to 3 cm outside) at least 1 cm from the garment's open edges, and the garment alone hides it
 // from every camera round the trainer (10 deg below to 60 deg above, every 30 deg: src/avatar/qa.ts uses the same set),
-// in the bind pose AND in every pose of poses.json: skin always continues 1 cm under every hem, so bending never opens a
+// in the bind pose AND in every pose of poses.json and every clip frame (CLIP_POSES; a top at every spread it is worn
+// at): skin always continues 1 cm under every hem, so bending never opens a
 // gap, a neck seen past a collar or a wrist seen up a wide sleeve stays drawn, and a triangle a pose would bring out from
 // under a cuff (curled fingers, a bent elbow) stays drawn too (architecture.md §5.2).
 const CAMS = [];
@@ -1503,11 +1692,11 @@ const bodyPosed = (B, pose, spread, own = null) => {
   return r;
 };
 for (const mid of [...uniqMeshes('top'), ...uniqMeshes('bottom'), ...uniqMeshes('shoes')]) {
-  const m = meshOf(mid), toRig = rigOfJoint(m), edges = bordersOf(m), spread = spreadOf(mid);
+  const m = meshOf(mid), toRig = rigOfJoint(m), edges = bordersOf(m), spreads = spreadsOf(mid);
   OCCL[mid] = {};
   const posedG = new Map();
-  const garment = (pose) => {
-    let r = posedG.get(pose); if (r) return r;
+  const garment = (pose, spread) => {
+    let r = posedG.get(`${pose}|${spread}`); if (r) return r;
     const S = matsOf(pose, spread), T = [], segs = [];
     m.groups.forEach((g, gi) => {
       const { P } = skinPts(S, g.pos, g.nor, g.jn, g.jw, toRig);
@@ -1515,7 +1704,7 @@ for (const mid of [...uniqMeshes('top'), ...uniqMeshes('bottom'), ...uniqMeshes(
       for (const [a, b] of edges[gi]) segs.push([[P[a * 3], P[a * 3 + 1], P[a * 3 + 2]], [P[b * 3], P[b * 3 + 1], P[b * 3 + 2]]]);
     });
     r = { R: new RayMesh(new Float32Array(T)), edge: segGrid(segs) };
-    posedG.set(pose, r); return r;
+    posedG.set(`${pose}|${spread}`, r); return r;
   };
   for (const B of Object.values(BODIES)) {
     const F = B.mesh.F, V = B.mesh.V;
@@ -1524,9 +1713,9 @@ for (const mid of [...uniqMeshes('top'), ...uniqMeshes('bottom'), ...uniqMeshes(
     const isBottom = BOTTOMS.has(mid), waistTop = isBottom ? band(m, null)?.[1] ?? 0 : 0;
     const pelvis = F.map((f) => f.every((i) => /^(Hips|Waist|Spine1)$/.test(V[i].j[0] ?? '')));
     let cand = F.map((_, t) => t);
-    for (const pose of ['bind', ...POSE_LIST]) {
+    for (const spread of spreads) for (const pose of ['bind', ...ALL_POSES]) {
       for (const own of [mid, null]) {
-      const { R, edge } = garment(pose), { P, N } = bodyPosed(B, pose, spread, own);
+      const { R, edge } = garment(pose, spread), { P, N } = bodyPosed(B, pose, spread, own);
       const pt = (i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], nm = (i) => [N[i * 3], N[i * 3 + 1], N[i * 3 + 2]];
       const covered = (p, n) => { const o = [p[0] - n[0] * 0.02, p[1] - n[1] * 0.02, p[2] - n[2] * 0.02]; const h = R.cast(o, n, 0, 0.05); if (!h) return false; return edge([o[0] + n[0] * h.t, o[1] + n[1] * h.t, o[2] + n[2] * h.t]) >= 0.01; };
       const enclosed = (p) => [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].every((d) => R.cast(p, d, 1e-4, 0.06));
@@ -1552,6 +1741,66 @@ for (const mid of [...uniqMeshes('top'), ...uniqMeshes('bottom'), ...uniqMeshes(
     OCCL[mid][B.key] = b64(bits);
     occlStats.push(`${mid}/${B.key} ${cand.length}`);
   }
+}
+
+// ---------------------------------------------------------------- the check: no body through a garment
+// Every body point a garment leaves drawn is checked in the bind pose, every test pose and every clip frame as the lab's
+// QA checks it (src/avatar/qa.ts): from the posed point straight in along the posed surface's normal (area-weighted over
+// every body triangle, welded), the garment's outside must not lie under the skin. The QA flags it from 2 mm; this from
+// 1 mm and down to 2 cm. Where it does, and that part of the garment is the point's own cover (coversAt; at rest any part
+// but a hand's), the point needs that much more pull plus the margin; the membrane spreads it again and the check runs
+// again, up to five rounds. The pulls only grow, so the hiding above (measured with the smaller ones) still holds.
+const refineLog = [];
+const SHOES = new Set(uniqMeshes('shoes'));
+const REFINE = { min: 0.001, reach: 0.02, rounds: 5 };
+function refinePull(B, mid) {
+  const W = B.weld, V = B.mesh.V, st = PULL_STATE[mid][B.key], fm = fitId(mid), bindT = rayOf(fm).T;
+  const bits = Buffer.from(OCCL[mid][B.key], 'base64'), drawn = new Uint8Array(W.U);
+  B.mesh.F.forEach((f, t) => { if (!(bits[t >> 3] & (1 << (t & 7)))) for (const i of f) drawn[W.id[i]] = 1; });
+  const P = new Float64Array(W.U * 3), N = new Float64Array(W.U * 3), found = [];
+  // at rest any part of the garment under the skin shows, whosever cover it is: only a hand or an arm is left to the arm
+  // spread (a hand by a skirt)
+  const limb = (B.limbU ??= Uint8Array.from({ length: W.U }, (_, u) => (/Arm|Hand|Finger/.test(V[W.first[u]].j[0] ?? '') ? 1 : 0)));
+  let other = 0;
+  const why = new Map();   // the last round's points still through: what each needs (V=1 prints them)
+  const atRest = new Set();   // ... and those through it at rest
+  for (let round = 0; round < REFINE.rounds; round++) {
+    const add = new Float32Array(W.U);
+    other = 0; why.clear(); atRest.clear();
+    for (const spread of spreadsOf(mid)) for (const pose of ['bind', ...ALL_POSES]) {
+      const R = posedRay(fm, pose, spread);
+      posedBody(B, st.D, pose === 'bind' ? null : matsOf(pose, spread), P, N);
+      for (let u = 0; u < W.U; u++) {
+        if (!drawn[u]) continue;
+        const h = R.cast([P[u * 3], P[u * 3 + 1], P[u * 3 + 2]], [-N[u * 3], -N[u * 3 + 1], -N[u * 3 + 2]], 1e-5, REFINE.reach);
+        if (!h || h.det <= 0 || h.t <= REFINE.min) continue;
+        if (!coversAt(bindT, h, V[W.first[u]].p, [W.n[u * 3], W.n[u * 3 + 1], W.n[u * 3 + 2]]) && !(isRest(pose) && !limb[u])) { other++; continue; }
+        if (isRest(pose)) atRest.add(u);
+        if (h.t + BODY_FIT.margin > add[u]) { add[u] = h.t + BODY_FIT.margin; why.set(u, `${pose}@${spread} at ${V[W.first[u]].p.map((x) => x.toFixed(3))} ${(h.t * 1000).toFixed(1)}mm in, pulled ${(st.D[u] * 1000).toFixed(1)}`); }
+      }
+    }
+    let bad = 0;
+    for (let u = 0; u < W.U; u++) if (add[u] > 0) { bad++; st.need[u] = Math.min(BODY_FIT.max, Math.max(st.need[u], st.D[u] + add[u])); }
+    found.push(bad);
+    if (!bad) break;
+    st.D = membrane(W, st.need);
+  }
+  // a shoe hides what it can't take in at rest (a teen's ankle in an adult's tall boot: pulled further it would fold in on
+  // itself): every body triangle round such a point leaves the body's index under that shoe. A foot rides with its shoe,
+  // so this stays hidden in motion too (done for every garment, it opened more holes in a walk than it closed at rest)
+  let culled = 0;
+  if (SHOES.has(mid) && found[found.length - 1] && atRest.size) {
+    const bits = Buffer.from(OCCL[mid][B.key], 'base64');
+    B.mesh.F.forEach((f, t) => { if (f.some((i) => atRest.has(W.id[i])) && !(bits[t >> 3] & (1 << (t & 7)))) { bits[t >> 3] |= 1 << (t & 7); culled++; } });
+    OCCL[mid][B.key] = b64(bits);
+  }
+  refineLog.push(`${mid}/${B.key} ${found.join('>')}${culled ? ` (${culled} triangles hidden)` : atRest.size ? ` (${atRest.size} still through at rest)` : ''}${other ? ` (+${other} through parts not its own cover)` : ''}`);
+  if (process.env.V && why.size) for (const w of [...why.values()].slice(0, 6)) fitLog.push(`still through ${mid}/${B.key}: ${w}`);
+}
+for (const mid of garmentMeshes) for (const B of Object.values(BODIES)) {
+  refinePull(B, mid);
+  const st = PULL_STATE[mid][B.key];
+  putFit(mid, `body_${B.key}`, [offOf(B, st.D)], st.need.reduce((s, x) => s + (x > 0 ? 1 : 0), 0));
 }
 
 // ---------------------------------------------------------------- names
@@ -1806,6 +2055,9 @@ log('meshes', MESHES.size, (([...meshInfo.values()].reduce((s, m) => s + m.kb, 0
   '| public/avatar', (dirKB(DST) / 1024).toFixed(2) + ' MB', '| skeleton cap', CAP, JSON.stringify(chainMax), '| default look', defTris, 'tris, height', index.rig.height, 'm');
 log('bodies', Object.values(BODIES).map((B) => `${B.key}: ${B.mesh.V.length} verts ${B.mesh.F.length} tris`).join(', '), '| hidden', occlStats.join(' '));
 log('hair fit', JSON.stringify(Object.fromEntries(hairFit)));
+log('poses', 1 + ALL_POSES.length, `(bind, ${POSE_LIST.length} test poses, clip frames ${CLIP_POSES.join(' ')})`);
+log('arm spread (degrees):', spreadLog.join(', ') || 'none changed');
+log('body check (points through the garment, round by round; the rest are clean at once):', refineLog.filter((l) => !/ 0$/.test(l)).join(', ') || 'none');
 log('layering', fitStats.length, 'pairs pull points in;', layerLog.filter((l) => /outside, 0 points/.test(l) === false).length, 'garment pairs overlap');
 if (process.env.V) for (const l of layerLog) log('  ', l);
 if (process.env.V) for (const l of fitLog) log(' ', l);

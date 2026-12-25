@@ -27,7 +27,7 @@ import type { AvatarIndex, HatClip, Look, MatDef, PartDef, Slot } from './types'
    holds the six test poses). */
 
 const SLOT_KEYS: Slot[] = ['body', 'face', 'hair', 'hat', 'top', 'bottom', 'shoes', 'bag'];
-const _q = new Quaternion(), _ax = new Vector3();
+const _q = new Quaternion(), _q2 = new Quaternion(), _ax = new Vector3(), _m = new Matrix4(), _v = new Vector3(), _w = new Vector3(), _c = new Vector3();
 type FadeFx = ToonFx & { meshes?: Mesh[] };
 type Kind = 'ink' | 'eye' | 'iris';
 interface PoolMat { mat: Material & { map: Texture | null }; fx: ToonFx; kind: Kind; key: string; dye: AvatarDye }
@@ -122,6 +122,15 @@ export class AvatarBody {
     this.spare.name = '_spare'; this.root.add(this.spare);
     this.root.updateMatrixWorld(true);
     for (const b of this.rig) this.restWorld.set(b.name, b.getWorldQuaternion(new Quaternion()));
+    // the sway's rest: the knees and ankles seen from the pelvis, and the trainer's side-to-side axis in the pelvis' frame
+    const hips = this.bones.get('Hips');
+    if (hips) {
+      _m.copy(hips.matrixWorld).invert();
+      this.swayRest = {
+        axis: new Vector3(1, 0, 0).applyQuaternion(this.restWorld.get('Hips')!.clone().invert()),
+        pts: ['LLeg', 'RLeg', 'LFoot', 'RFoot'].filter((n) => this.bones.has(n)).map((n) => [n, new Vector3().setFromMatrixPosition(this.bones.get(n)!.matrixWorld).applyMatrix4(_m)]),
+      };
+    }
     const bones = new Array<Bone>(ix.rig.cap).fill(this.spare), inverses = bones.map(() => new Matrix4());
     this.rig.forEach((b, i) => { bones[i] = b; inverses[i].copy(b.matrixWorld).invert(); });
     this.skeleton = new Skeleton(bones, inverses);
@@ -325,12 +334,14 @@ export class AvatarBody {
     if (w.face) for (const [n, f] of w.face) { const i = this.rig.findIndex((b) => b.name === n); this.skeleton.boneInverses[i].copy(f.ibm); }
     for (const sm of w.meshes) { this.root.add(sm); sm.bind(this.skeleton, new Matrix4()); }
     this.worn.set(slot, w);
+    this.findSways();
   }
 
   private unwear(slot: Slot) {
     const w = this.worn.get(slot);
     if (!w) return;
     this.worn.delete(slot);
+    this.findSways();
     for (let k = 0; k < w.chain.length; k++) { this.skeleton.bones[w.base + k] = this.spare; this.skeleton.boneInverses[w.base + k].identity(); }
     // its meshes are never worn again: their draws go too (the ink and shadow passes' as well: toon.ts releaseDraws)
     for (const sm of w.meshes) { sm.removeFromParent(); releaseDraws(sm); }
@@ -478,8 +489,33 @@ export class AvatarBody {
     this.rig.forEach((b, i) => { b.position.copy(this.restLocal[i].p); b.quaternion.copy(this.restLocal[i].q); });
     const f = this.worn.get('face')?.face;
     if (f) for (const [n, r] of f) { const b = this.bones.get(n)!; b.position.copy(r.p); b.quaternion.copy(r.q); }
-    testPose(this.bones, this.restWorld, this.posed, partById(this.look.top)?.spread ?? 0);
+    testPose(this.bones, this.restWorld, this.posed, this.spread);
     this.root.updateMatrixWorld(true);
+    if (this.sways.length) { this.sway(0); this.root.updateMatrixWorld(true); }
+  }
+
+  // ---- sway: a long cape or long hair down the back swings back out of the legs' way. Its points below the hips ride on
+  // the part's own '<id>_Sway' bone, made at the pelvis (tools/build-avatar.mjs followLegs); this turns that bone back about
+  // the pelvis' side-to-side axis as far as the knee or ankle that reaches furthest behind its rest. A cheap procedural
+  // lag: quick to swing out, slower to settle back. No simulation.
+  private sways: Bone[] = [];
+  private swayA = 0;
+  private swayRest: { axis: Vector3; pts: [string, Vector3][] } | null = null;
+  private findSways() { this.sways = [...this.worn.values()].flatMap((x) => x.chain.filter((b) => b.name.endsWith('_Sway'))); }
+  /** dt 0: at once (a held pose, a QA frame) */
+  private sway(dt: number) {
+    const hips = this.bones.get('Hips'), R = this.swayRest;
+    if (!this.sways.length || !hips || !R) return;
+    _m.copy(hips.matrixWorld).invert();
+    let a = 0;
+    for (const [n, r] of R.pts) {
+      _v.setFromMatrixPosition(this.bones.get(n)!.matrixWorld).applyMatrix4(_m);
+      _v.addScaledVector(R.axis, -_v.dot(R.axis)); _w.copy(r).addScaledVector(R.axis, -r.dot(R.axis));
+      a = Math.max(a, Math.atan2(_c.crossVectors(_w, _v).dot(R.axis), _w.dot(_v)));   // + is back
+    }
+    this.swayA += (a - this.swayA) * (dt <= 0 ? 1 : 1 - Math.exp(-dt * (a > this.swayA ? 24 : 5)));
+    _q.setFromAxisAngle(R.axis, this.swayA);
+    for (const b of this.sways) b.quaternion.copy(_q);
   }
 
   private syncFades() { (this.fx as FadeFx).meshes = [...this.worn.values()].flatMap((w) => w.meshes); }
@@ -523,6 +559,22 @@ export class AvatarBody {
   }
   /** a clip of that name is loaded */
   hasClip(name: string) { return this.actions.has(name); }
+  /** QA (lab.html?avatar's sweep): hold the pose `clip` has `t` seconds in, as a trainer playing it stands: the bones the
+   *  clip keys follow it, the rest keep the relaxed pose, and a wide top holds the arms out. Its own mixer, so it works
+   *  on a trainer made without clips; the next setPose() or setLook() puts the test pose back. */
+  sampleClip(clip: AnimationClip, t: number) {
+    this.posed = 'relaxed'; this.pose();
+    const S = (this.sampler ??= { mixer: new AnimationMixer(this.root), acts: new Map() });
+    S.mixer.stopAllAction();
+    let a = S.acts.get(clip);
+    if (!a) S.acts.set(clip, (a = S.mixer.clipAction(clip)));
+    a.reset(); a.setLoop(LoopRepeat, Infinity); a.play(); a.time = ((t % clip.duration) + clip.duration) % clip.duration;
+    S.mixer.update(0);
+    this.spreadArms();
+    this.root.updateMatrixWorld(true);
+    if (this.sways.length) { this.sway(0); this.root.updateMatrixWorld(true); }
+  }
+  private sampler: { mixer: AnimationMixer; acts: Map<AnimationClip, AnimationAction> } | null = null;
 
   // ---- locomotion: walk, run and sprint (clips.glb, tools/avatar/clips.mjs) blended by ground speed over whatever play()
   // runs, all three on one phase (left foot forward at 0), so the feet stay planted at any speed between the clips' own
@@ -569,15 +621,20 @@ export class AvatarBody {
     }
     for (const a of this.actions.values()) a.weight = 1 - L.w;
   }
-  /** a wide robe or cape (top.spread, degrees) holds the clip's arms out by that much, as the relaxed pose does */
+  /** how far the arms hold out (degrees): the wider of the top's and the bottom's spread (a robe, a cape, a wide skirt the
+   *  hands would pass through; tools/build-avatar.mjs measures it) */
+  get spread() { return Math.max(partById(this.look.top)?.spread ?? 0, partById(this.look.bottom)?.spread ?? 0); }
+  /** a wide garment holds the clip's arms out by its spread, as the relaxed pose does */
   private spreadArms() {
-    const deg = partById(this.look.top)?.spread ?? 0;
+    const deg = this.spread;
     if (!deg) return;
     this.root.updateMatrixWorld(true);
+    // about the trainer's own forward axis (its root's Z), whichever way the trainer faces
+    const rootQ = this.root.getWorldQuaternion(_q2).invert();
     for (const [side, k] of [['L', 1], ['R', -1]] as const) {
       const b = this.bones.get(`${side}Arm`), p = b?.parent;
       if (!b || !p) continue;
-      _ax.set(0, 0, 1).applyQuaternion(p.getWorldQuaternion(_q).invert());
+      _ax.set(0, 0, 1).applyQuaternion(p.getWorldQuaternion(_q).premultiply(rootQ).invert());
       b.quaternion.premultiply(_q.setFromAxisAngle(_ax, (k * deg * Math.PI) / 180));
     }
   }
@@ -601,7 +658,10 @@ export class AvatarBody {
   busy(k = 0.75) { return this.once && !!this.cur && this.cur.time < this.cur.getClip().duration * k; }
 
   update(dt: number) {
-    if (this.mixer) { this.stepLoco(dt); this.mixer.update(dt); this.spreadArms(); this.root.updateMatrixWorld(true); }
+    if (this.mixer) {
+      this.stepLoco(dt); this.mixer.update(dt); this.spreadArms(); this.root.updateMatrixWorld(true);
+      if (this.sways.length) { this.sway(dt); this.root.updateMatrixWorld(true); }
+    }
     this.face.update(dt);
     const m = this.fx;
     for (const { fx: f } of this.allMats) {

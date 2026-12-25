@@ -21,14 +21,28 @@ export interface LensSubject { centre: Vector3; height: number; radius: number }
 /* 3D trainers: the people standing at the arena's edge, reacting to their Pokemon. Each public/trainers/<id>.glb is a
    rigged trainer with the same clip set baked onto its own skeleton (tools/build-trainers.py): idle, idle_fold, throw,
    command, flinch, cheer, yes, sad. */
-export const TRAINER_LIST: { id: string; name: string; idle?: string }[] = [
+const MASTERS: { id: string; name: string; idle?: string }[] = [
   { id: 'red', name: 'Red', idle: 'idle_fold' }, { id: 'ash', name: 'Ash' }, { id: 'hilbert', name: 'Hilbert' }, { id: 'hilda', name: 'Hilda' },
   { id: 'lyra', name: 'Lyra' }, { id: 'rosa', name: 'Rosa' }, { id: 'serena', name: 'Serena' }, { id: 'hau', name: 'Hau' },
   { id: 'iris', name: 'Iris' }, { id: 'elesa', name: 'Elesa' }, { id: 'skyla', name: 'Skyla' }, { id: 'korrina', name: 'Korrina' },
   { id: 'morty', name: 'Morty', idle: 'idle_fold' }, { id: 'marshal', name: 'Marshal', idle: 'idle_fold' }, { id: 'shauntal', name: 'Shauntal' },
   { id: 'hexmaniac', name: 'Hex Maniac' }, { id: 'james', name: 'James' },
 ];
-const IDS = TRAINER_LIST.map((t) => t.id);
+const IDS = MASTERS.map((t) => t.id);
+/** a Let's Go character worn by the creator's avatar (avatar/presets.ts): 'lgpe:<preset id>', e.g. 'lgpe:blue' */
+export const LGPE = 'lgpe:';
+/** The named Let's Go characters the creator's catalogue has whole (their own face, hair and outfit: the index's presets),
+ *  ready-made beside the Masters trainers. Red has a Masters model too: his Let's Go self is listed by its game. */
+const LETS_GO: { id: string; name: string; idle?: string }[] = [
+  ['chase', 'Chase'], ['elaine', 'Elaine'], ['trace', 'Trace'], ['blue', 'Blue'], ['green', 'Green'], ['red', "Red (Let's Go)"],
+  ['misty', 'Misty'], ['sabrina', 'Sabrina'], ['giovanni', 'Giovanni'], ['agatha', 'Agatha'], ['lance', 'Lance'], ['bill', 'Bill'],
+].map(([id, name]) => ({ id: LGPE + id, name, idle: characterIdle(id) }));
+const LGPE_IDS = new Set(LETS_GO.map((t) => t.id));
+/** Every ready-made trainer (R3D.trainers: the Profile's picker, the Loading shot, the online picks): the Masters trainers,
+ *  then the Let's Go characters ('lgpe:<id>') */
+export const TRAINER_LIST: { id: string; name: string; idle?: string }[] = [...MASTERS, ...LETS_GO];
+/** a ready-made trainer's id (a Masters model or a listed Let's Go character) */
+const isReady = (id: unknown): id is string => typeof id === 'string' && (IDS.includes(id) || LGPE_IDS.has(id));
 /** the player's own trainer from the creator (Profile): STORE 'trainer3d' is this, the look is STORE 'avatar3d' */
 export const CUSTOM = 'custom';
 const TRAINER_SCALE = 1.4;
@@ -41,8 +55,6 @@ export function loadTrainer(id: string): Promise<GLTF> {
   if (!p) { p = loader.loadAsync(`${BASE}trainers/${id}.glb`); p.catch(() => cache.delete(id)); cache.set(id, p); }
   return p;
 }
-/** a Let's Go character worn by the creator's avatar (avatar/presets.ts): 'lgpe:<preset id>', e.g. 'lgpe:blue' */
-export const LGPE = 'lgpe:';
 /** an online opponent's own trainer from their creator: 'look:' + its lookKey, registered by peerTrainer as it arrives */
 export const PEER = 'look:';
 const PEER_LOOKS = new Map<string, Look | undefined>();
@@ -54,7 +66,7 @@ export function peerTrainer(tr3d: unknown, look3d?: unknown): string {
     if (!PEER_LOOKS.has(id)) { if (PEER_LOOKS.size >= 16) PEER_LOOKS.delete(PEER_LOOKS.keys().next().value!); PEER_LOOKS.set(id, look); }
     return id;
   }
-  return typeof tr3d === 'string' && IDS.includes(tr3d) ? tr3d : '';
+  return isReady(tr3d) ? tr3d : '';
 }
 const isAvatar = (id: string) => id === CUSTOM || id.startsWith(LGPE) || id.startsWith(PEER);
 /** The download a trainer needs before the fight (an avatar: the creator's catalogue; its parts load with it). */
@@ -72,8 +84,8 @@ export const spawnTrainer = (id: string): Promise<TrainerBody> =>
       return t;
     })
       : TrainerModel.spawn(id);
-/** The player's own pick on the Profile (a Masters id or 'custom'), or '' when they haven't picked. */
-export function ownTrainer(): string { const c = STORE.get<string>('trainer3d', ''); return c === CUSTOM || IDS.includes(c) ? c : ''; }
+/** The player's own pick on the Profile (a ready-made id or 'custom'), or '' when they haven't picked. */
+export function ownTrainer(): string { const c = STORE.get<string>('trainer3d', ''); return c === CUSTOM || isReady(c) ? c : ''; }
 
 /** Which trainer a fighter shows, never the same as `avoid` (the other side) when there's a choice:
  *  1. the player's pick (Profile: a Masters trainer or their own);
@@ -90,8 +102,8 @@ export function trainerFor(p: { cpu?: boolean; remote?: boolean; name?: string; 
   if (p.tr3d) { const t = peerTrainer(p.tr3d, p.look3d); if (t) return t; }
   if (!p.cpu && !p.remote) { const c = ownTrainer(); if (c) return c; }
   const spr = String(p.sprite ?? p.trainerSprite ?? '').split('/').pop()!.replace(/\.\w+$/, '');
-  if (IDS.includes(spr) && spr !== avoid) return spr;
-  const named = TRAINER_LIST.find((t) => foldName(t.name) === foldName(p.name))?.id;
+  if (isReady(spr) && spr !== avoid) return spr;   // a ready-made id (the Loading shot passes the player's pick as it is)
+  const named = MASTERS.find((t) => foldName(t.name) === foldName(p.name))?.id;
   if (named && named !== avoid) return named;
   const who = characterFor(p.name);
   if (who && LGPE + who !== avoid) return LGPE + who;
@@ -118,6 +130,8 @@ export interface TrainerBody extends TrainerActor {
   rest: string;
   current: string;
   busy(k?: number): boolean;
+  /** it has a clip of that name (the creator's avatar walks and runs; a Masters model doesn't) */
+  hasClip(name: string): boolean;
   update(dt: number): void;
   dispose(): void;
 }
@@ -183,6 +197,7 @@ export class AvatarTrainer implements TrainerBody {
     return v;
   }
   busy(k = 0.75) { return this.av.busy(k); }
+  hasClip(name: string) { return this.av.hasClip(name); }
   /** Walk, run or sprint at `speed` (world m/s over the ground; every scale above the body is taken out), blended over the
    *  clip play() runs and back to it at 0. Call each frame before update(). False when the clip set has no locomotion
    *  (keep a procedural gait then). AvatarBody.setLocomotion. */
@@ -225,7 +240,7 @@ export class TrainerModel implements TrainerBody {
     // the throw's release, once per model (before the rest pose plays: the measure leaves the mixer stopped)
     const thr = this.actions.get('throw');
     if (thr && this.hands.R && !RELEASE.has(id + ':throw')) RELEASE.set(id + ':throw', measureRelease(this.mixer, thr, body, this.hands.R));
-    this.rest = TRAINER_LIST.find((t) => t.id === id)?.idle ?? 'idle';
+    this.rest = MASTERS.find((t) => t.id === id)?.idle ?? 'idle';
     this.mixer.addEventListener('finished', (e) => { if (e.action === this.cur && this.once) this.play(this.rest, false, 0.35); });
     this.play(this.rest, false, 0);
     this.mixer.update(Math.random() * 2); // trainers side by side don't breathe in step
@@ -264,6 +279,7 @@ export class TrainerModel implements TrainerBody {
 
   /** a one-shot still in its first `k` of its length (so a lesser reaction doesn't cut it off) */
   busy(k = 0.75) { return this.once && !!this.cur && this.cur.time < this.cur.getClip().duration * k; }
+  hasClip(name: string) { return this.actions.has(name); }
 
   update(dt: number) { this.mixer.update(dt); }
 

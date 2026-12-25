@@ -37,11 +37,11 @@ const ZA = {
   dmg: { normal: '#fff', superEff: '#ffb36b', crit: '#ffd447', weak: '#b9cfe6', heal: '#7cf0a4', poison: '#d8a6ff', burn: '#ffb27a', other: '#e6e6e6' },
   cat: { Physical: '#e2603a', Special: '#4f7ce8', Status: '#8c8ca0' }, wx: { sun: '#d4701f', rain: '#2f64b8', sand: '#a68634', snow: '#4a9cb8' },
   r: { xs: 4, sm: 6, md: 8, lg: 14, xl: 20 },   // radii in u (§1.4); pills use h / 2, gauges 0
-  // ---- faces (§1.3): code asks for these, never a family name. Until the OFL files are approved (K1.2) the stopgap aliases in
-  // za-theme.css stand in: ZADisp -> "Bungee" (M PLUS Rounded 800), ZABody -> "Silkscreen" (700), ZABodyR -> "ZA Body" (500)
-  fD: px => `${px}px ZADisp, Bungee, sans-serif`,         // wide caps: headers, tabs, card titles, pennants, the primary bar's label
-  fB: px => `${px}px ZABody, Silkscreen, sans-serif`,     // labels, names, values, prompts, the description
-  fBR: px => `${px}px ZABodyR, "ZA Body", sans-serif`,    // sentences: card bodies, helper lines, fine print
+  // ---- faces (§1.3, K1.2): code asks for these, never a family name. za-theme.css: ZADisp = Archivo Expanded 800, ZABody = Barlow
+  // Semi Condensed 600, ZABodyR = Barlow Semi Condensed 500 (latin subsets; a glyph outside them falls to the body face, then the system)
+  fD: px => `${px}px ZADisp, ZABody, sans-serif`,         // wide caps: headers, tabs, card titles, pennants, the primary bar's label
+  fB: px => `${px}px ZABody, sans-serif`,                 // labels, names, values, prompts, the description
+  fBR: px => `${px}px ZABodyR, ZABody, sans-serif`,       // sentences: card bodies, helper lines, fine print
   // ---- motion (§1.7)
   c01: x => Math.max(0, Math.min(1, x)),
   ease: x => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3),                                                     // easeOutCubic: entrances
@@ -55,7 +55,9 @@ const ZA = {
 };
 if (_zaRM && _zaRM.addEventListener) _zaRM.addEventListener('change', e => { ZA.calm = e.matches; });
 window.ZA = ZA;   // a top-level const is not a window property: src/ reads the tokens from here
-if (document.fonts) for (const f of ['800 20px Bungee', '700 20px Silkscreen', '500 20px "ZA Body"']) document.fonts.load(f).catch(() => {});
+// load every face at once, not on its first fillText: the three faces, and the generated screens' aliases (the ZABody / ZABodyR files
+// again, so no extra fetch). document.fonts.check() over a family list wants each listed face loaded, so the caches below wait for all
+if (document.fonts) for (const f of ['20px ZADisp', '20px ZABody', '20px ZABodyR', '20px Bungee', '20px Silkscreen', '700 20px Silkscreen', '500 20px "ZA Body"']) document.fonts.load(f).catch(() => {});
 
 // ================================================================ icons ================================================================
 // Every glyph in the UI comes from a real icon set, copied by tools/src/icons-src/build-icons.mjs into assets/ui/icons/ as white-glyph SVGs:
@@ -830,9 +832,12 @@ function zaHLine(x, y, w, h) { const y0 = ZA.px(y), h0 = ZA.lw(h); ctx.fillRect(
 // an exponential follower (τ s) that settles: within eps of its target it lands on it (C1: 0.25 device px by default), so a resting slab,
 // bar or knob stops moving instead of creeping by hundredths of a pixel and shimmering
 ZA.fol = (v, want, tau, dt = zaDt(), eps = 0.25 / DPR) => { if (v == null || ZA.calm || !(tau > 0)) return want; const n = v + (want - v) * (1 - Math.exp(-dt / tau)); return Math.abs(want - n) < eps ? want : n; };
-// re-bake when fonts arrive (premium C2): caches keyed on ZA.fontGen (zaW, zaHollowText) start over when a web font finishes loading
+// re-bake when fonts arrive (premium C2): caches keyed on ZA.fontGen (zaW, zaHollowText, zaTextB, the logo's metrics, the icon,
+// wrap and tab-label caches) start over when a web font finishes loading. 'loadingdone' fires per batch; document.fonts.ready
+// covers a batch that finished before this listener was added
 ZA.fontGen = 0;
 if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { ZA.fontGen++; });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { ZA.fontGen++; });
 
 // ---- colour
 const zaHex = s => { s = String(s); if (s[0] !== '#') return [255, 255, 255]; if (s.length === 4) s = '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]; return [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)); };
@@ -1385,12 +1390,14 @@ ZA_DESC.Credits = 'Who made the icons and models.'; ZA_DESC['Controls'] = 'See e
 // Credits (PLAN F.P3; visual-front §5; VISUAL-PLAN §5 O24). Every item of public/CREDITS.txt, public/trainers/CREDITS.txt and
 // public/assets/ui/icons/CREDITS.txt, plus the sources the build tools name (tools/fetch-home.mjs, fetch-sprites.mjs, the 2D original's
 // build-dex / build-sfx / build-item-icons, package.json). The four CC BY items by title and author, then the CC0 line, as public/CREDITS.txt
-// asks of this screen. Nothing here is guessed: a source the repo doesn't record (the Flowery theme, the author line) stays out until the
-// user names it. { name, tag (the licence pennant), glyph, lines (paragraphs), foot (links) }. The scene and its pieces are in FRONT
+// asks of this screen. Nothing here is guessed: a source the repo doesn't record (the Flowery theme) stays out until the user names it.
+// The author line is the user's own (visual-front §5 content table): their public GitHub name. { name, tag (the licence pennant), glyph,
+// lines (paragraphs), foot (links) }. The scene and its pieces are in FRONT
 const ZA_CREDITS = [
   { name: 'PokeArena 3D', tag: 'GAME', glyph: 'ph-fill-game-controller', foot: 'Fan-made \u00B7 non-commercial \u00B7 not for sale', lines: [
-    'A real-time 3D Pok\u00E9mon arena battler, built on PokeArena, the 2D original.',
-    'A free fan project. Not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pok\u00E9mon Company.'] },
+    'A real-time 3D Pok\u00E9mon arena battler.',
+    'Made by DingoDevYT.',
+    'Built on PokeArena, the 2D original. A free fan project, not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pok\u00E9mon Company.'] },
   { name: 'Pok\u00E9mon', tag: '\u00A9', glyph: 'ph-fill-heart', foot: 'pokeapi.co \u00B7 bulbapedia.bulbagarden.net', lines: [
     'Pok\u00E9mon is a trademark of Nintendo. Pok\u00E9mon, their names, models, cries and music are \u00A9 Nintendo / Creatures Inc. / GAME FREAK inc. / The Pok\u00E9mon Company.',
     'Portraits: Pok\u00E9mon HOME renders, from PokeAPI\u2019s sprites repository.',
@@ -1416,8 +1423,10 @@ const ZA_CREDITS = [
     'game-icons.net icons by Lorc, Carl Olsen, sbed and Delapouite (CC BY 3.0). Phosphor Icons (MIT).',
     'Pok\u00E9mon type icons by duiker101. Item icons from PokeSprite (msikma).',
     'Key prompts: Input Prompts Pixel by Kenney (CC0).'] },
-  { name: 'Fonts', tag: 'OFL', glyph: 'ph-fill-text-aa', foot: 'SIL Open Font License 1.1', lines: [
-    'M PLUS Rounded 1c, under the SIL Open Font License.'] },
+  { name: 'Fonts', tag: 'OFL', glyph: 'ph-fill-text-aa', foot: 'SIL Open Font License 1.1 \u00B7 fonts.google.com', lines: [
+    'Archivo by the Archivo Project Authors (Omnibus-Type).',
+    'Barlow Semi Condensed by the Barlow Project Authors (Jeremy Tribby).',
+    'M PLUS Rounded 1c. All three under the SIL Open Font License 1.1.'] },
   { name: 'Built with', tag: 'MIT \u00B7 APACHE', glyph: 'ph-fill-code', foot: 'threejs.org \u00B7 peerjs.com \u00B7 pokemonshowdown.com', lines: [
     'three.js, three.quarks and PeerJS (MIT).',
     'Battle data from Pok\u00E9mon Showdown, through @pkmn/dex (MIT).',
@@ -1442,7 +1451,7 @@ function zaTextB(s, x, y, o) {
     if (sh) { g.shadowColor = sh[0]; g.shadowBlur = sh[1] * d; g.shadowOffsetX = 0; g.shadowOffsetY = sh[2] * d; }
     g.fillText(s, px, py);
   };
-  const key = [s, o.font, o.color, al, bl, tr, sh, d].join('|');
+  const key = [s, o.font, o.color, al, bl, tr, sh, d, ZA.fontGen].join('|');   // premium C2: a font arriving re-bakes
   let e = _zaTB.get(key);
   if (!e) {
     if (document.fonts && !document.fonts.check(o.font, s)) { ctx.save(); paint(ctx, x, y); ctx.restore(); ctx.letterSpacing = '0px'; return; }
@@ -1475,19 +1484,19 @@ function zaGrad(key, make) { let g = _zaGr.get(key); if (!g) { if (_zaGr.size > 
 // header pose). Every piece is baked once at its largest size (zaTextB's caches at k 1) and blitted scaled, so the header pose and the
 // morph cost no live shadow pass (ui-code #18); at k 1 on the cap 84 the transform is a plain translation and the pixels are exactly the
 // boot splash's.
-const ZA_LOGO_LSB = 0.076;   // P's left side bearing in the display face, in em. #boot .mark pulls back the same .076em; re-fit both when K1.2 swaps the face
+const ZA_LOGO_LSB = 0.076;   // P's left side bearing in the display face, in em. #boot .mark pulls back the same .076em. Re-fit for K1.2: Archivo Expanded 800's P measures .078em, 0.15 px off at 76u, so both stay
 const _zaLogoM = {};
 function zaLogo(F, a = 1, dx = 0, o = {}) {
   if (a <= 0) return;
   const k = o.k ?? 1, cap = o.cap ?? 84, ka = o.kicker ?? 1;
   if (k !== 1 || cap !== 84) { ctx.save(); ctx.translate(F.X(96) + dx, F.Y(cap)); ctx.scale(k, k); ctx.translate(-F.X(96), -F.Y(84)); zaLogo(F, a, 0, { kicker: ka }); ctx.restore(); return; }
   const u = F.u, fs = 76 * u, font = ZA.fD(fs), f3 = ZA.fD(40 * u), tr = 0.04 * fs;
-  let M = _zaLogoM[font];
+  let M = _zaLogoM[font + '|' + ZA.fontGen];
   if (!M) {   // the word's advance, and the face's ascent and descent in em (unrounded: measured at 1000px), as CSS lays the line box out
     ctx.save(); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.font = font; ctx.letterSpacing = tr + 'px'; const w = ctx.measureText('POKEARENA').width;
     ctx.letterSpacing = '0px'; ctx.font = ZA.fD(1000); const big = ctx.measureText('POKEARENA'); ctx.restore(); ctx.letterSpacing = '0px';
     M = { w, a: big.fontBoundingBoxAscent / 1000, d: big.fontBoundingBoxDescent / 1000 };
-    if (!document.fonts || (document.fonts.check(font, 'POKEARENA') && document.fonts.check(f3, '3D'))) _zaLogoM[font] = M;   // a fallback face's metrics are not kept
+    if (!document.fonts || (document.fonts.check(font, 'POKEARENA') && document.fonts.check(f3, '3D'))) _zaLogoM[font + '|' + ZA.fontGen] = M;   // a fallback face's metrics are not kept
   }
   const lb = (y, h, f) => y + (h - (M.a + M.d) * f) / 2 + M.a * f;   // the baseline CSS gives f px text in a box of height h at y (line-height 1, centred)
   const x = F.X(96) - ZA_LOGO_LSB * fs + dx, top = F.Y(74), base = lb(top, fs, fs);
